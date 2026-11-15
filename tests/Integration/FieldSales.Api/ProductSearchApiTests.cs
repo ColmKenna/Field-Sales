@@ -123,7 +123,7 @@ public sealed class ProductSearchApiTests(ProductApiFixture fixture) : IClassFix
         using var api = host.CreateClient();
         api.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ProductPriceApplication.Token());
         var result = await SearchAsync(api, "SUN-0342");
-        Assert.Equal((decimal)amount, Assert.Single(result.Items).CurrentPrice!.Amount);
+        Assert.Equal(decimal.Parse(amount.ToString(System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture), Assert.Single(result.Items).CurrentPrice!.Amount);
     }
 
     [Fact]

@@ -1,18 +1,18 @@
 # iPad Debug development
 
-The production tablet app supports `net10.0-ios` on macOS alongside Android. This workflow builds
+The production tablet app supports `net11.0-ios` on macOS alongside Android. This workflow builds
 **Debug only**. Release signing/distribution, Release trimming/AOT and formal D4 storage/performance
 acceptance remain deferred. See [the implementation results](tablet-ipad-development-results.md).
 
 ## Prerequisites
 
-- .NET 10 SDK, MAUI/iOS workload and a matching Xcode, selected with `xcode-select`.
+- .NET 11 SDK, MAUI/iOS workload and a matching Xcode, selected with `xcode-select`.
 - An iPad running iPadOS **16.4 or newer**, paired with this Mac, unlocked, with Developer Mode enabled.
 - Mac and iPad on a reachable LAN, without client isolation; allow incoming traffic to ports 7201/7204.
 - Docker Desktop running and the existing AppHost database/password setup from the [README](../README.md).
 - `mkcert` (`brew install mkcert`) for a local development CA. No certificate-validation bypass is used.
 
-The centrally pinned MAUI Controls and Blazor WebView packages are **10.0.110**. The scene delegate
+The centrally pinned MAUI Controls and Blazor WebView packages are **11.0.10**. The scene delegate
 and scene manifest are required for Xcode 27 launches; this package version also forwards scene
 authentication callbacks correctly. Cross-platform `Window` lifecycle events continue to enforce
 session access. See [Microsoft's Xcode 27 guidance](https://devblogs.microsoft.com/dotnet/migrate-dotnet-maui-apps-uikit-scene-lifecycle/).
@@ -125,7 +125,7 @@ before the backend is ready:
 
 ```sh
 dotnet build src/FieldSales.Tablet/FieldSales.Tablet.csproj \
-  -f net10.0-ios -c Debug -r iossimulator-arm64 -p:CodesignKey=- -m:1
+  -f net11.0-ios -c Debug -r iossimulator-arm64 -p:CodesignKey=- -m:1
 ```
 
 ## Storage, diagnostics and acceptance

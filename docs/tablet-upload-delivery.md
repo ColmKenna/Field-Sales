@@ -126,7 +126,7 @@ On the Samsung tablet (R52T30AZZXZ) against the demo AppHost, with a dev-trust R
 - **Sign-in returned to the sign-in screen at first.** The APK carried this PC's certificate but a stale network security
   configuration from an earlier build without dev trust, so the app's token request failed TLS while the browser page
   worked. A clean rebuild of the tablet project's Release Android output fixed it; no code changed. Switching between
-  `-DevTrust` and plain builds needs a clean of `obj/Release/net10.0-android`.
+  `-DevTrust` and plain builds needs a clean of `obj/Release/net11.0-android`.
 - **Seen, not part of WI-039:** shop rows on Home are not tappable (only search results open a shop, since WI-034), and
   New Order's fixed footer sits under the Samsung taskbar so Mark Ready to Send is mostly hidden (WI-038).
 

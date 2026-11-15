@@ -3,7 +3,7 @@
 [![CI](https://github.com/ColmKenna/IdentityServerWithAdminTemplate/actions/workflows/ci.yml/badge.svg)](https://github.com/ColmKenna/IdentityServerWithAdminTemplate/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-The Field Sales .NET 10 solution uses **Duende IdentityServer**, **ASP.NET Core Identity**, a staff Razor Pages website and a protected API. The identity host includes the `/Admin` console for users, roles and OIDC configuration.
+The Field Sales .NET 11 solution uses **Duende IdentityServer**, **ASP.NET Core Identity**, a staff Razor Pages website and a protected API. The identity host includes the `/Admin` console for users, roles and OIDC configuration.
 
 The first staff website and business API are now part of this solution. The identity host still owns credentials and the `/Admin` console.
 
@@ -88,7 +88,7 @@ call protected catalogue endpoints; category identities and parent links live in
 
 ### IdentityServer Host & Security
 
-- **Duende IdentityServer 8 on .NET 10**: Fully configured OpenID Connect (OIDC) and OAuth 2.0 authorization server.
+- **Duende IdentityServer 8 on .NET 11**: Fully configured OpenID Connect (OIDC) and OAuth 2.0 authorization server.
 - **ASP.NET Core Identity Integration**: User account store with password hashing, account lockout, role management, and claim handling.
 - **Enterprise Security Defaults**:
   - **Immediate Session Invalidation**: `SecurityStampValidatorOptions.ValidationInterval = TimeSpan.Zero` ensures credentials and tokens revoked in the admin console take effect on the next request.
@@ -168,7 +168,7 @@ The solution separates identity, API configuration, grants, staff sessions, and 
 
 ## Prerequisites
 
-- [.NET 10 SDK](https://dotnet.microsoft.com/download) (feature band `10.0.100` or later, per `global.json`)
+- [.NET 11 SDK](https://dotnet.microsoft.com/download) (feature band `11.0.100` or later, per `global.json`)
 - [Docker Desktop](https://www.docker.com/) or a compatible container runtime — required both for the .NET Aspire SQL Server container and for the SQL Server integration tests
 - [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell) (`pwsh`) — required to run `scripts/Create-MigrationBundles.ps1`. Pre-installed on GitHub Actions' `ubuntu-latest` runners; install locally with `dotnet tool install --global PowerShell` if `pwsh` is not already on your `PATH`.
 - Node.js (v18+) *optional, only needed for the front-end component tests in `FieldSales.Identity`*

@@ -61,7 +61,7 @@ try {
                 $env:DOTNETSDK_WORKLOAD_MANIFEST_IGNORE_DEFAULT_ROOTS = '1'
             }
             try {
-                & dotnet publish src/FieldSales.Tablet/FieldSales.Tablet.csproj -f net10.0-android -c $Configuration -m:1 @properties -o (Join-Path $tabletOutput 'apk')
+                & dotnet publish src/FieldSales.Tablet/FieldSales.Tablet.csproj -f net11.0-android -c $Configuration -m:1 @properties -o (Join-Path $tabletOutput 'apk')
                 if ($LASTEXITCODE -ne 0) { throw 'Android build failed.' }
             } finally {
                 $env:TEMP = $oldTemp; $env:TMP = $oldTmp

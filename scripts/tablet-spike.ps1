@@ -77,7 +77,7 @@ try {
             }
             Push-Location (Join-Path $spikeRepo 'tools/FieldSales.TabletSpike')
             try {
-                & dotnet publish FieldSales.TabletSpike.csproj -f net10.0-android -c Release -m:1 "-p:AndroidSdkDirectory=$AndroidSdk" -o $spikeOutput
+                & dotnet publish FieldSales.TabletSpike.csproj -f net11.0-android -c Release -m:1 "-p:AndroidSdkDirectory=$AndroidSdk" -o $spikeOutput
                 if ($LASTEXITCODE -ne 0) { throw 'Android Release build failed.' }
             } finally {
                 Pop-Location

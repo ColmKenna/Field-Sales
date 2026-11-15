@@ -121,7 +121,7 @@ PY
             [[ -n "$task_identity" && -n "$task_profile" ]] || fail "Physical Debug builds require --identity and --profile from your Xcode development setup."
             task_signing+=("-p:CodesignKey=$task_identity" "-p:CodesignProvision=$task_profile")
         fi
-        dotnet build "$task_project" -f net10.0-ios -c Debug -r "$task_rid" -m:1 \
+        dotnet build "$task_project" -f net11.0-ios -c Debug -r "$task_rid" -m:1 \
             "-p:FieldSalesApiBaseUrl=https://$task_host:7204/" \
             "-p:FieldSalesIdentityBaseUrl=https://$task_host:7201/" \
             "-p:OutputPath=$task_output/$task_rid/" \

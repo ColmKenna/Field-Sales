@@ -104,7 +104,7 @@ public sealed class OrderEditTests : IDisposable
         Guid order = NewOrder(day, 1, (product, (decimal)start));
         string before = Json(Orders().Find(order)!);
 
-        OrderResult refused = Orders().ChangeQuantity(order, Orders().Find(order)!.Lines[0].Id, (decimal)bad);
+        OrderResult refused = Orders().ChangeQuantity(order, Orders().Find(order)!.Lines[0].Id, decimal.Parse(bad.ToString(System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture));
 
         Assert.Equal(message, refused.Error);
         Assert.Equal(before, Json(Orders().Find(order)!));

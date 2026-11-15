@@ -182,7 +182,7 @@ public sealed class OrderModelTests : IDisposable
             .. snapshot.Products.Skip(1)] };
         await tablet.SyncAsync(snapshot);
 
-        OrderResult result = Store().AddLine(Guid.NewGuid(), snapshot.Locations[0].Id, snapshot.Products[0].Id, (decimal)quantity);
+        OrderResult result = Store().AddLine(Guid.NewGuid(), snapshot.Locations[0].Id, snapshot.Products[0].Id, decimal.Parse(quantity.ToString(System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture));
 
         Assert.False(result.Succeeded);
         Assert.Null(result.Order);
