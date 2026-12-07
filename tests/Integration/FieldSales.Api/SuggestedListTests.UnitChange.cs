@@ -28,11 +28,36 @@ public sealed partial class SuggestedListTests
             new { Unit = "kg", QuantityStep = 0.5m, MinimumQuantity = 1.0m });
         TabletSnapshot snapshot = await _app.SyncAsync("colm");
 
-        Assert.Equal(HttpStatusCode.OK, changed.StatusCode); // Today nothing stops it: the API passes hasOrders: false.
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode); // Orders never stopped it at the API; WI-068 removed the domain block too.
         Assert.Equal(bodiesBefore, await OrderBodiesAsync()); // Captured orders are stored exactly as received.
         SnapshotProduct sent = Assert.Single(snapshot.Products, item => item.Id == product[0]);
         Assert.Equal(("kg", (decimal?)0.5m, (decimal?)1.0m), (sent.Unit, sent.QuantityStep, sent.MinimumQuantity));
         Assert.Equal([new(6m, "Each"), new(12m, "Each")],
+            Assert.Single(snapshot.RecentOrderLines!, line => line.ProductId == product[0]).Quantities!);
+    }
+
+    // U3 (S5): after the change is saved, the 12 orders still read in Each and new orders are taken in kg with the new step.
+    [Fact]
+    public async Task Should_KeepThe12OrdersInEachAndUseKgForNewOrders_When_TheUnitChangeIsSaved()
+    {
+        (Guid murphys, Guid[] product) = await MurphysAsync(products: 1);
+        for (int order = 0; order < 12; order++)
+            await ReceiveOrderWithAsync(murphys, new DateOnly(2026, 9, 1).AddDays(order), accepted: true, (product[0], 2m, "Each"));
+        string[] bodiesBefore = await OrderBodiesAsync();
+        using HttpClient headOffice = _app.ClientAs("orla", [BusinessRoles.HeadOfficeUser]);
+
+        using HttpResponseMessage changed = await headOffice.PutAsJsonAsync($"/catalogue/products/{product[0]}/unit",
+            new { Unit = "kg", QuantityStep = 0.5m, MinimumQuantity = 1.0m });
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        Assert.Equal(bodiesBefore, await OrderBodiesAsync());
+        await ReceiveOrderWithAsync(murphys, new DateOnly(2026, 9, 20), accepted: true, (product[0], 1.5m, "kg"));
+        TabletSnapshot snapshot = await _app.SyncAsync("colm");
+        ProductOrderUnit[] units = (await headOffice.GetFromJsonAsync<ProductOrderUnit[]>($"/catalogue/products/{product[0]}/order-units"))!;
+
+        Assert.Equal([new("Each", 12), new("kg", 1)], units);
+        SnapshotProduct sent = Assert.Single(snapshot.Products, item => item.Id == product[0]);
+        Assert.Equal(("kg", (decimal?)0.5m, (decimal?)1.0m), (sent.Unit, sent.QuantityStep, sent.MinimumQuantity));
+        Assert.Equal([new(1.5m, "kg"), new(2m, "Each"), new(2m, "Each")],
             Assert.Single(snapshot.RecentOrderLines!, line => line.ProductId == product[0]).Quantities!);
     }
 
