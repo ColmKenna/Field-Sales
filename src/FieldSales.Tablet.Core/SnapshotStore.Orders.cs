@@ -16,7 +16,10 @@ public sealed partial class SnapshotStore
     /// active generation, even if Sync activates another during the read. The price is the newest
     /// <c>EffectiveFrom</c> on or before the day, so a later-dated price is ignored until its day; a day before the snapshot was
     /// built counts as its build day (WI-059 D2).</summary>
-    public OrderableProduct? ReadOrderableProduct(Guid id, DateOnly today)
+    public OrderableProduct? ReadOrderableProduct(Guid id, DateOnly today) => ReadProductForOrder(id, today, null).Product;
+
+    // On a quantity edit, the product and shop's pricing must come from the same generation and price day.
+    internal (OrderableProduct? Product, LocationPrices? Prices) ReadProductForOrder(Guid id, DateOnly today, Guid? locationId)
     {
         using SqliteConnection connection = Open();
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
@@ -37,7 +40,7 @@ public sealed partial class SnapshotStore
         SnapshotManifest manifest;
         using (SqliteDataReader reader = command.ExecuteReader())
         {
-            if (!reader.Read()) return null;
+            if (!reader.Read()) return (null, null);
             generation = reader.GetString(0);
             product = new(id, reader.GetString(1), reader.GetString(2), Guid.Parse(reader.GetString(3)), reader.GetString(4),
                 Number(reader, 5), Number(reader, 6), reader.IsDBNull(7) ? null : Guid.Parse(reader.GetString(7)));
@@ -45,8 +48,9 @@ public sealed partial class SnapshotStore
             price = Number(reader, 9);
         }
         List<string> breadcrumb = ReadBreadcrumb(connection, transaction, generation, product.CategoryId);
+        LocationPrices? prices = locationId is Guid shop ? ReadLocationPrices(command, generation, shop, day, id) : null;
         transaction.Commit();
-        return new(product, breadcrumb, price, manifest);
+        return (new(product, breadcrumb, price, manifest), prices);
     }
 
     // The day the active snapshot prices on: today, or its build day when the tablet's clock is set before it (WI-059 D2). Read in

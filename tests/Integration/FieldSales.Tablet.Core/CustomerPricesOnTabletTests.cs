@@ -125,6 +125,52 @@ public sealed class CustomerPricesOnTabletTests : IDisposable
     }
 
     [Fact]
+    public async Task Should_CaptureTheNewWinner_When_QuantityCrossesABreakInEitherDirection()
+    {
+        TabletSnapshot snapshot = Catalogue();
+        await tablet.SyncAsync(snapshot);
+        OrderStore orders = new(tablet.Workspace(), tablet.Clock);
+        Guid orderId = Guid.NewGuid();
+        OrderLine original = Assert.Single(orders.AddLine(orderId, snapshot.Locations[0].Id, HandCream, 8m).Order!.Lines);
+
+        OrderLine crossed = Assert.Single(orders.ChangeQuantity(orderId, original.Id, 10m).Order!.Lines);
+        Assert.Equal((10m, 3.50m, PriceKinds.Break, "Break: 10+"),
+            (crossed.Quantity, crossed.Price.Amount, crossed.Price.Kind, crossed.Price.Label));
+        Assert.Equal([new("Break", "Break: 10+", 3.50m, true), new("Tier", "Tier B", 3.68m, false),
+            new(OrderContract.BasePriceKind, OrderContract.BasePriceLabel, 4.00m, false)], crossed.Price.Candidates);
+        Assert.Equal(original.Snapshot, crossed.Snapshot);
+
+        OrderLine lowered = Assert.Single(orders.ChangeQuantity(orderId, original.Id, 8m).Order!.Lines);
+        Assert.Equal((8m, 3.68m, PriceKinds.Tier, "Tier B"),
+            (lowered.Quantity, lowered.Price.Amount, lowered.Price.Kind, lowered.Price.Label));
+        Assert.Equal(original.Price.Candidates, lowered.Price.Candidates);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_KeepTheCapturedPriceAcrossABreak_When_TheActivePriceOrSourceNoLongerMatches(bool changedSource)
+    {
+        TabletSnapshot snapshot = Catalogue();
+        await tablet.SyncAsync(snapshot);
+        OrderStore orders = new(tablet.Workspace(), tablet.Clock);
+        Guid orderId = Guid.NewGuid();
+        OrderLine original = Assert.Single(orders.AddLine(orderId, snapshot.Locations[0].Id, HandCream, 8m).Order!.Lines);
+
+        TabletSnapshot next = Catalogue(tierHeld: !changedSource,
+            terms: changedSource ? [] : [new(TierB, HandCream, null, 3.75m)]);
+        if (changedSource)
+            next = next with { BasePrices = [.. next.BasePrices.Select(price =>
+                price.ProductId == HandCream ? price with { Amount = 3.68m } : price)] };
+        await tablet.SyncAsync(next);
+
+        OrderLine changed = Assert.Single(orders.ChangeQuantity(orderId, original.Id, 10m).Order!.Lines);
+        Assert.Equal(10m, changed.Quantity);
+        Assert.Equal(original.Price with { Candidates = changed.Price.Candidates }, changed.Price);
+        Assert.Equal(original.Price.Candidates, changed.Price.Candidates);
+    }
+
+    [Fact]
     public async Task Should_PriceAtBase_When_TheShopsCustomerHoldsNoTier()
     {
         TabletSnapshot snapshot = Catalogue();
