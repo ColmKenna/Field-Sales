@@ -15,6 +15,7 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
     public DbSet<ReceivedWork> ReceivedWork => Set<ReceivedWork>();
     public DbSet<ReceivedOrder> Orders => Set<ReceivedOrder>();
     public DbSet<OrderLifecycleEvent> OrderLifecycleEvents => Set<OrderLifecycleEvent>();
+    public DbSet<OrderReleaseRequest> ReleaseRequests => Set<OrderReleaseRequest>();
     public DbSet<ReceivedCall> Calls => Set<ReceivedCall>();
     public DbSet<ReceivedCallStockEntry> CallStockEntries => Set<ReceivedCallStockEntry>();
     public DbSet<ReceivedCallCompetitorNote> CallCompetitorNotes => Set<ReceivedCallCompetitorNote>();
@@ -49,7 +50,8 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
         });
         orders.HasKey(item => item.Id);
         orders.Property(item => item.Id).ValueGeneratedNever();
-        orders.Property(item => item.Status).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
+        // A status change applies only to the status it was read in, so two acceptance runs can't both accept an order.
+        orders.Property(item => item.Status).HasConversion<string>().HasMaxLength(20).IsUnicode(false).IsConcurrencyToken();
         orders.Property(item => item.CapturingRep).HasMaxLength(450).UseCollation(SubjectCollation);
         orders.Property(item => item.SnapshotVersion).HasMaxLength(20).IsUnicode(false);
         orders.HasOne<ReceivedWork>().WithOne().HasForeignKey<ReceivedOrder>(item => item.Id).OnDelete(DeleteBehavior.Restrict);
@@ -74,6 +76,20 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
         lifecycle.Property(item => item.ToStatus).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
         lifecycle.Property(item => item.Cause).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
         lifecycle.HasOne<ReceivedOrder>().WithMany().HasForeignKey(item => item.OrderId).OnDelete(DeleteBehavior.Restrict);
+
+        // T-7.1.1: one release per accepted order, never split, waiting to be sent to the warehouse.
+        var releases = modelBuilder.Entity<OrderReleaseRequest>();
+        releases.ToTable("OrderReleaseRequests", table => table.HasCheckConstraint("CK_OrderReleaseRequests_Request", """
+            [Id] <> '00000000-0000-0000-0000-000000000000' AND LEN([Body]) > 0 AND [Attempts] >= 0
+            AND DATEPART(TZOFFSET, [CreatedUtc]) = 0 AND DATEPART(TZOFFSET, [NextAttemptUtc]) = 0
+            """.ReplaceLineEndings("\n")));
+        releases.HasKey(item => item.Id);
+        releases.Property(item => item.Id).ValueGeneratedNever();
+        releases.Property(item => item.Status).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
+        releases.HasOne<ReceivedOrder>().WithOne().HasForeignKey<OrderReleaseRequest>(item => item.OrderId).OnDelete(DeleteBehavior.Restrict);
+        releases.HasIndex(item => item.OrderId).IsUnique();
+        // The sender reads Pending releases whose next attempt is due.
+        releases.HasIndex(item => new { item.Status, item.NextAttemptUtc });
 
         var calls = modelBuilder.Entity<ReceivedCall>();
         calls.ToTable("ReceivedCalls", table => table.HasCheckConstraint("CK_ReceivedCalls_Received", """

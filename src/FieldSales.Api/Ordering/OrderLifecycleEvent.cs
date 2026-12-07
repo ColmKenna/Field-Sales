@@ -1,8 +1,7 @@
 namespace FieldSales.Api.Ordering;
 
 /// <summary>Why an order moved in its lifecycle.</summary>
-/// <remarks>Acceptance at the cut-off adds its own cause with T-7.1.1's later increments (WI-067).</remarks>
-public enum OrderLifecycleCause { TabletUpload }
+public enum OrderLifecycleCause { TabletUpload, CutOff }
 
 /// <summary>One step an order took in its lifecycle, kept for audit (T-7.1.1). Events are only ever appended: the
 /// database refuses to change or remove one.</summary>
@@ -27,5 +26,15 @@ public sealed class OrderLifecycleEvent
     {
         OrderId = order.Id, Sequence = FirstSequence, FromStatus = null, ToStatus = OrderLifecycleStatus.Pending,
         Cause = OrderLifecycleCause.TabletUpload, OccurredUtc = order.ReceivedUtc
+    };
+
+    /// <summary>The order's acceptance at its cut-off, after its last recorded step.</summary>
+    /// <remarks>An order received before the audit existed has no first step; its acceptance is still step 2, so the
+    /// missing step 1 shows that its earlier history wasn't recorded (WI-067 D4.2).</remarks>
+    public static OrderLifecycleEvent Accepted(ReceivedOrder order, int lastSequence) => new()
+    {
+        OrderId = order.Id, Sequence = Math.Max(lastSequence + 1, FirstSequence + 1), FromStatus = OrderLifecycleStatus.Pending,
+        ToStatus = OrderLifecycleStatus.Accepted, Cause = OrderLifecycleCause.CutOff,
+        OccurredUtc = order.AcceptedUtc ?? throw new InvalidOperationException($"Order {order.Id} hasn't been accepted.")
     };
 }

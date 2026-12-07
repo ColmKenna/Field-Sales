@@ -62,6 +62,46 @@ namespace FieldSales.Api.Ordering.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("FieldSales.Api.Ordering.OrderReleaseRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Body")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("NextAttemptUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OrderId")
+                        .IsUnique();
+
+                    b.HasIndex("Status", "NextAttemptUtc");
+
+                    b.ToTable("OrderReleaseRequests", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_OrderReleaseRequests_Request", "[Id] <> '00000000-0000-0000-0000-000000000000' AND LEN([Body]) > 0 AND [Attempts] >= 0\nAND DATEPART(TZOFFSET, [CreatedUtc]) = 0 AND DATEPART(TZOFFSET, [NextAttemptUtc]) = 0");
+                        });
+                });
+
             modelBuilder.Entity("FieldSales.Api.Ordering.ReceivedCall", b =>
                 {
                     b.Property<Guid>("Id")
@@ -224,6 +264,7 @@ namespace FieldSales.Api.Ordering.Migrations
                         .HasColumnType("varchar(20)");
 
                     b.Property<string>("Status")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(20)
                         .IsUnicode(false)
@@ -298,6 +339,15 @@ namespace FieldSales.Api.Ordering.Migrations
                     b.HasOne("FieldSales.Api.Ordering.ReceivedOrder", null)
                         .WithMany()
                         .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FieldSales.Api.Ordering.OrderReleaseRequest", b =>
+                {
+                    b.HasOne("FieldSales.Api.Ordering.ReceivedOrder", null)
+                        .WithOne()
+                        .HasForeignKey("FieldSales.Api.Ordering.OrderReleaseRequest", "OrderId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

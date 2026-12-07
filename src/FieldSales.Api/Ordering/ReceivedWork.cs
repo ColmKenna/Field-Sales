@@ -65,6 +65,18 @@ public sealed class ReceivedOrder
         SnapshotVersion = order.Snapshot.Version, SnapshotBuiltUtc = order.Snapshot.BuiltUtc,
         ReceivedUtc = receivedUtc.ToUniversalTime(), DueUtc = dueUtc?.ToUniversalTime()
     };
+
+    /// <summary>Accepts the order at or after its cut-off, without a person (BR-NEW-009). The caller records the step in
+    /// the lifecycle and saves the warehouse release in the same transaction.</summary>
+    public void Accept(DateTimeOffset acceptedUtc)
+    {
+        if (Status != OrderLifecycleStatus.Pending)
+            throw new InvalidOperationException($"Only a Pending order can be accepted; order {Id} is {Status}.");
+        if (DueUtc is not { } due || acceptedUtc < due)
+            throw new InvalidOperationException($"Order {Id} isn't due until its cut-off.");
+        Status = OrderLifecycleStatus.Accepted;
+        AcceptedUtc = acceptedUtc.ToUniversalTime();
+    }
 }
 
 /// <summary>A Call received from a tablet (T-5.3.1). Its full record stays in the received body; this row and its stock
