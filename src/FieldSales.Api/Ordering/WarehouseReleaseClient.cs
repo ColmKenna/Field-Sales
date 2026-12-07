@@ -45,7 +45,7 @@ public sealed record WarehouseSendResult(WarehouseSendOutcome Outcome, string? W
 
 /// <summary>Sends one whole-order release to the warehouse (T-7.1.1) and says how it ended. It never retries itself: the
 /// caller decides when to send again, always with the same id and body, which the warehouse de-duplicates by release id.</summary>
-/// <remarks>Provisional contract (MI-04): <c>POST releases</c> with the release as JSON, the release id in
+/// <remarks>The warehouse's confirmed contract (MI-04, 2026-12-07): <c>POST releases</c> with the release as JSON, the release id in
 /// <c>Idempotency-Key</c> and the key in <c>X-Api-Key</c>; a success names the release and gives the warehouse's reference.</remarks>
 public sealed class WarehouseReleaseClient(HttpClient http, IOptions<WarehouseReleaseOptions> options)
 {

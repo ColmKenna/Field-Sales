@@ -5,7 +5,7 @@ namespace FieldSales.Api.Ordering;
 
 /// <summary>One whole order handed to the warehouse (T-7.1.1): what to send and where. The release id is the warehouse's
 /// de-duplication key, so the same id and body may be sent again safely.</summary>
-/// <remarks>Provisional: the field names are ours until the warehouse confirms its contract (MI-04). An order is never
+/// <remarks>The field names are the release contract the warehouse confirmed on 2026-12-07 (MI-04). An order is never
 /// split, so each line carries its full accepted quantity in the unit it was ordered in.</remarks>
 public sealed record WarehouseRelease(Guid ReleaseId, Guid OrderId, Guid DeliveryLocationId, Guid OrderedById, DateOnly TakenOn,
     IReadOnlyList<WarehouseReleaseLine> Lines);

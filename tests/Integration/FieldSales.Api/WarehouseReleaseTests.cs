@@ -11,7 +11,7 @@ namespace FieldSales.Api.Tests;
 
 // WI-067 (T-7.1.1) increment 6: each accepted order's release reaches the warehouse once, a failure is retried or put in
 // front of Operations, and nothing is lost silently. The warehouse is a stub that de-duplicates by release id, as the real
-// one must before live release is switched on (MI-04).
+// one confirmed it does (MI-04).
 [Collection(SqlServerCollection.Name)]
 [Trait("Category", "Integration")]
 [Trait("Requires", "SqlServer")]

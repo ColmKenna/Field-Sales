@@ -3,9 +3,9 @@
 This covers T-7.1.1, BR-NEW-009 and stories HO-US-008, HO-US-001 and HO-US-003. The work is on branch
 `feature/wi-067-accept-orders-automatically-cut-off`, created from `main` at `5453dee`.
 
-**Status: built, with both switches off.** Orders wait as Pending until they are switched on. Live warehouse release
-also waits until the warehouse confirms the endpoint, the acknowledgement and de-duplication by release id (MI-04).
-The console marks WI-067 `needs-followup` for that reason.
+**Status: done (2026-12-07), with both switches off.** The warehouse has confirmed the release contract below,
+including de-duplication by release id (MI-04). Orders wait as Pending, and nothing is sent, until Operations carries
+out [Before switching on](#before-switching-on).
 
 ## What it does
 
@@ -46,9 +46,9 @@ The console marks WI-067 `needs-followup` for that reason.
 
 The API refuses to start if any of these values is invalid.
 
-## Provisional warehouse contract
+## Warehouse contract
 
-This contract is our proposal. The warehouse has not confirmed it, and nothing is sent until it does.
+The warehouse confirmed this contract on 2026-12-07, unchanged from our proposal.
 
 - `POST {BaseAddress}releases`, one whole order per request, with header `Idempotency-Key: <releaseId>` and the JSON
   body below.
@@ -66,15 +66,15 @@ This contract is our proposal. The warehouse has not confirmed it, and nothing i
 
 ## Before switching on
 
-1. **Warehouse:**
-   - confirm the endpoint, field names and identifier mapping (product, location);
-   - confirm the acknowledgement and de-duplication by release id;
-   - then set the base address and the API key and turn on `WarehouseRelease:Enabled`.
-
-   Turning release on without de-duplication risks a duplicate order whenever an acknowledgement is lost.
+1. **Warehouse:** set `WarehouseRelease:BaseAddress` and the API key in the secret store for the environment, then turn
+   on `WarehouseRelease:Enabled`. The contract is confirmed, so the warehouse ignores a release id it has already seen,
+   and a lost acknowledgement can't create a second order.
 2. **Backlog:** Operations reviews the existing Pending orders before turning on `OrderAcceptance:Enabled`. When it is
    turned on, those orders are due at the first cut-off after activation, not straight away (S7).
-3. **Linux hosts:** `Europe/Dublin` comes from the host's tzdata. The schedule tests have been run only on Windows.
+3. **Linux hosts:** `Europe/Dublin` comes from the host's tzdata. The API unit tests, including the clock-change
+   scenarios, passed on Ubuntu 24.04 in the .NET 10 SDK image (359 of 359, 2026-12-07). A host image without tzdata
+   (a chiseled or Alpine image without the package) would fail to start, because the time zone setting is checked
+   at start-up.
 
 ## Data
 
