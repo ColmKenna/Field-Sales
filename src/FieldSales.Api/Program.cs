@@ -47,6 +47,22 @@ builder.Services.AddSingleton(services =>
 builder.Services.AddOptions<OrderAcceptanceOptions>().Bind(builder.Configuration.GetSection(OrderAcceptanceOptions.Section));
 builder.Services.AddScoped<OrderAcceptance>();
 builder.Services.AddHostedService<OrderAcceptanceWorker>();
+builder.Services.AddOptions<WarehouseReleaseOptions>().Bind(builder.Configuration.GetSection(WarehouseReleaseOptions.Section))
+    .ValidateDataAnnotations()
+    .Validate(options => options.IsComplete,
+        $"{WarehouseReleaseOptions.Section} needs an https BaseAddress and an ApiKey from the secret store when it is Enabled.")
+    .ValidateOnStart();
+// The ServiceDefaults resilience handler is removed: retries follow the release's own schedule, always
+// with the same release id and body, and one attempt is bounded by the configured timeout alone.
+#pragma warning disable EXTEXP0001
+builder.Services.AddHttpClient<WarehouseReleaseClient>((services, http) =>
+{
+    WarehouseReleaseOptions warehouse = services.GetRequiredService<IOptions<WarehouseReleaseOptions>>().Value;
+    if (Uri.TryCreate(warehouse.BaseAddress, UriKind.Absolute, out Uri? address))
+        http.BaseAddress = address.AbsoluteUri.EndsWith('/') ? address : new Uri(address.AbsoluteUri + "/");
+    http.Timeout = TimeSpan.FromSeconds(warehouse.TimeoutSeconds);
+}).RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddLocationCoordinates(builder.Configuration);
 builder.Services.AddScoped<ContactStore>();
