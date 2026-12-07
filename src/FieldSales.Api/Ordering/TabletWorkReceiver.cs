@@ -6,6 +6,7 @@ using FieldSales.Calls.Contracts;
 using FieldSales.Ordering.Contracts;
 using FieldSales.Snapshot.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace FieldSales.Api.Ordering;
 
@@ -28,7 +29,8 @@ public sealed record ReceiveResult(ReceiveOutcome Outcome, string? Fault = null,
 /// key, so a re-send is answered "already received" and never stored twice, even when two copies arrive at once.
 /// The rep is the signed-in caller; an item naming anyone else is refused.
 /// </remarks>
-public sealed class TabletWorkReceiver(OrderingDbContext db, TimeProvider clock)
+public sealed class TabletWorkReceiver(OrderingDbContext db, TimeProvider clock, OrderCutOffSchedule cutOffs,
+    IOptions<OrderAcceptanceOptions> acceptance)
 {
     public async Task<ReceiveResult> ReceiveOrderAsync(Guid id, string repSubject, byte[] body, CancellationToken ct)
     {
@@ -59,11 +61,19 @@ public sealed class TabletWorkReceiver(OrderingDbContext db, TimeProvider clock)
 
         DateTimeOffset now = clock.GetUtcNow();
         db.ReceivedWork.Add(ReceivedWork.Create(id, kind, repSubject, now, hash, Encoding.UTF8.GetString(body)));
-        if (order is not null) db.Orders.Add(ReceivedOrder.Pending(order, now));
+        if (order is not null)
+        {
+            // The cut-off is fixed at first receipt, so a later schedule change never moves it (BR-NEW-009).
+            DateTimeOffset? due = acceptance.Value.Enabled ? cutOffs.NextAfter(now) : null;
+            ReceivedOrder pending = ReceivedOrder.Pending(order, now, due);
+            db.Orders.Add(pending);
+            db.OrderLifecycleEvents.Add(OrderLifecycleEvent.Received(pending));
+        }
         if (call is not null) db.Calls.Add(ReceivedCall.From(call, now));
         try
         {
-            // One SaveChanges is one transaction: the ledger row and its order or Call row are stored together or not at all.
+            // One SaveChanges is one transaction: the ledger row, its order or Call row, and an order's first lifecycle
+            // event are stored together or not at all.
             await db.SaveChangesAsync(ct);
             return ReceiveResult.Received;
         }

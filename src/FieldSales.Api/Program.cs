@@ -9,6 +9,7 @@ using FieldSales.Api.TabletSync;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
@@ -38,6 +39,32 @@ builder.Services.AddScoped<TabletSnapshotBuilder>();
 builder.Services.AddOptions<TabletSnapshotOptions>().Bind(builder.Configuration.GetSection(TabletSnapshotOptions.Section))
     .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddScoped<TabletWorkReceiver>();
+builder.Services.AddOptions<OrderCutOffOptions>().Bind(builder.Configuration.GetSection(OrderCutOffOptions.Section)).ValidateOnStart();
+builder.Services.AddSingleton<IValidateOptions<OrderCutOffOptions>, OrderCutOffOptionsValidator>();
+// Validated at start-up above, so the schedule always reads.
+builder.Services.AddSingleton(services =>
+    OrderCutOffSchedule.From(services.GetRequiredService<IOptions<OrderCutOffOptions>>().Value, out _)!);
+builder.Services.AddOptions<OrderAcceptanceOptions>().Bind(builder.Configuration.GetSection(OrderAcceptanceOptions.Section));
+builder.Services.AddScoped<OrderAcceptance>();
+builder.Services.AddHostedService<OrderAcceptanceWorker>();
+builder.Services.AddScoped<WarehouseReleaseSender>();
+builder.Services.AddHostedService<WarehouseReleaseWorker>();
+builder.Services.AddOptions<WarehouseReleaseOptions>().Bind(builder.Configuration.GetSection(WarehouseReleaseOptions.Section))
+    .ValidateDataAnnotations()
+    .Validate(options => options.IsComplete,
+        $"{WarehouseReleaseOptions.Section} needs an https BaseAddress and an ApiKey from the secret store when it is Enabled.")
+    .ValidateOnStart();
+// The ServiceDefaults resilience handler is removed: retries follow the release's own schedule, always
+// with the same release id and body, and one attempt is bounded by the configured timeout alone.
+#pragma warning disable EXTEXP0001
+builder.Services.AddHttpClient<WarehouseReleaseClient>((services, http) =>
+{
+    WarehouseReleaseOptions warehouse = services.GetRequiredService<IOptions<WarehouseReleaseOptions>>().Value;
+    if (Uri.TryCreate(warehouse.BaseAddress, UriKind.Absolute, out Uri? address))
+        http.BaseAddress = address.AbsoluteUri.EndsWith('/') ? address : new Uri(address.AbsoluteUri + "/");
+    http.Timeout = TimeSpan.FromSeconds(warehouse.TimeoutSeconds);
+}).RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddLocationCoordinates(builder.Configuration);
 builder.Services.AddScoped<ContactStore>();
@@ -140,6 +167,11 @@ builder.Services.AddAuthorization(options =>
         .RequireAuthenticatedUser()
         .RequireRole(BusinessRoles.HeadOfficeUser)
         .RequireAssertion(context => context.User.HasScope(StaffApiContract.Scope)));
+    // WI-067: Operations' view of warehouse releases is head office's.
+    options.AddPolicy(OrderReleaseEndpoints.Policy, policy => policy
+        .RequireAuthenticatedUser()
+        .RequireRole(BusinessRoles.HeadOfficeUser)
+        .RequireAssertion(context => context.User.HasScope(StaffApiContract.Scope)));
     options.AddPolicy("HeadOfficeDirectory", policy => policy
         .RequireAuthenticatedUser()
         .RequireRole(BusinessRoles.HeadOfficeUser)
@@ -189,6 +221,7 @@ app.MapCoverageEndpoints();
 app.MapDirectoryTypeEndpoints();
 app.MapContactEndpoints();
 app.MapTabletSyncEndpoints();
+app.MapOrderReleaseEndpoints();
 app.MapDefaultEndpoints();
 app.Run();
 

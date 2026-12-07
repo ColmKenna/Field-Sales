@@ -9,9 +9,16 @@ namespace FieldSales.Api.Ordering;
 public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> options) : DbContext(options)
 {
     private const string SubjectCollation = "Latin1_General_100_BIN2";
+    /// <summary>Refuses any change to or removal of a lifecycle event with error 51067 (created by its migration).</summary>
+    public const string OrderLifecycleAppendOnlyTrigger = "TR_OrderLifecycleEvents_AppendOnly";
+    /// <summary>Refuses any change to or removal of a release log entry with error 51068 (created by its migration).</summary>
+    public const string OrderReleaseLogAppendOnlyTrigger = "TR_OrderReleaseLog_AppendOnly";
 
     public DbSet<ReceivedWork> ReceivedWork => Set<ReceivedWork>();
     public DbSet<ReceivedOrder> Orders => Set<ReceivedOrder>();
+    public DbSet<OrderLifecycleEvent> OrderLifecycleEvents => Set<OrderLifecycleEvent>();
+    public DbSet<OrderReleaseRequest> ReleaseRequests => Set<OrderReleaseRequest>();
+    public DbSet<OrderReleaseLogEntry> ReleaseLog => Set<OrderReleaseLogEntry>();
     public DbSet<ReceivedCall> Calls => Set<ReceivedCall>();
     public DbSet<ReceivedCallStockEntry> CallStockEntries => Set<ReceivedCallStockEntry>();
     public DbSet<ReceivedCallCompetitorNote> CallCompetitorNotes => Set<ReceivedCallCompetitorNote>();
@@ -31,19 +38,87 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
         work.Property(item => item.Body);
 
         var orders = modelBuilder.Entity<ReceivedOrder>();
-        orders.ToTable("Orders", table => table.HasCheckConstraint("CK_Orders_Received", """
-            [LocationId] <> '00000000-0000-0000-0000-000000000000' AND [OrderedById] <> '00000000-0000-0000-0000-000000000000'
-            AND LEN([CapturingRep]) > 0 AND LEN([SnapshotVersion]) > 0 AND DATEPART(TZOFFSET, [ReceivedUtc]) = 0
-            """.ReplaceLineEndings("\n")));
+        orders.ToTable("Orders", table =>
+        {
+            table.HasCheckConstraint("CK_Orders_Received", """
+                [LocationId] <> '00000000-0000-0000-0000-000000000000' AND [OrderedById] <> '00000000-0000-0000-0000-000000000000'
+                AND LEN([CapturingRep]) > 0 AND LEN([SnapshotVersion]) > 0 AND DATEPART(TZOFFSET, [ReceivedUtc]) = 0
+                """.ReplaceLineEndings("\n"));
+            // T-7.1.1: an order is Accepted exactly when it has an acceptance time; both times are UTC.
+            table.HasCheckConstraint("CK_Orders_Acceptance", """
+                ([DueUtc] IS NULL OR DATEPART(TZOFFSET, [DueUtc]) = 0)
+                AND (([Status] = 'Accepted' AND [AcceptedUtc] IS NOT NULL AND DATEPART(TZOFFSET, [AcceptedUtc]) = 0)
+                    OR ([Status] <> 'Accepted' AND [AcceptedUtc] IS NULL))
+                """.ReplaceLineEndings("\n"));
+        });
         orders.HasKey(item => item.Id);
         orders.Property(item => item.Id).ValueGeneratedNever();
-        orders.Property(item => item.Status).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
+        // A status change applies only to the status it was read in, so two acceptance runs can't both accept an order.
+        orders.Property(item => item.Status).HasConversion<string>().HasMaxLength(20).IsUnicode(false).IsConcurrencyToken();
         orders.Property(item => item.CapturingRep).HasMaxLength(450).UseCollation(SubjectCollation);
         orders.Property(item => item.SnapshotVersion).HasMaxLength(20).IsUnicode(false);
         orders.HasOne<ReceivedWork>().WithOne().HasForeignKey<ReceivedOrder>(item => item.Id).OnDelete(DeleteBehavior.Restrict);
         orders.HasIndex(item => new { item.Status, item.ReceivedUtc });
+        // The acceptance job reads Pending orders that are due (T-7.1.1).
+        orders.HasIndex(item => new { item.Status, item.DueUtc });
         // The Suggested List reads a Location's newest Accepted orders (T-5.4.1).
         orders.HasIndex(item => new { item.LocationId, item.Status, item.TakenOn });
+
+        // T-7.1.1: each order's lifecycle steps, append-only. The first step has no earlier status; every later one has.
+        var lifecycle = modelBuilder.Entity<OrderLifecycleEvent>();
+        lifecycle.ToTable("OrderLifecycleEvents", table =>
+        {
+            table.HasCheckConstraint("CK_OrderLifecycleEvents_Step", """
+                [Sequence] >= 1 AND DATEPART(TZOFFSET, [OccurredUtc]) = 0
+                AND (([Sequence] = 1 AND [FromStatus] IS NULL) OR ([Sequence] > 1 AND [FromStatus] IS NOT NULL))
+                """.ReplaceLineEndings("\n"));
+            table.HasTrigger(OrderLifecycleAppendOnlyTrigger);
+        });
+        lifecycle.HasKey(item => new { item.OrderId, item.Sequence });
+        lifecycle.Property(item => item.FromStatus).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
+        lifecycle.Property(item => item.ToStatus).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
+        lifecycle.Property(item => item.Cause).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
+        lifecycle.HasOne<ReceivedOrder>().WithMany().HasForeignKey(item => item.OrderId).OnDelete(DeleteBehavior.Restrict);
+
+        // T-7.1.1: one release per accepted order, never split, waiting to be sent to the warehouse.
+        var releases = modelBuilder.Entity<OrderReleaseRequest>();
+        releases.ToTable("OrderReleaseRequests", table =>
+        {
+            table.HasCheckConstraint("CK_OrderReleaseRequests_Request", """
+                [Id] <> '00000000-0000-0000-0000-000000000000' AND LEN([Body]) > 0 AND [Attempts] >= 0
+                AND DATEPART(TZOFFSET, [CreatedUtc]) = 0 AND DATEPART(TZOFFSET, [NextAttemptUtc]) = 0
+                """.ReplaceLineEndings("\n"));
+            // A confirmed release has its time and the warehouse's reference; a refused one its time; neither otherwise.
+            table.HasCheckConstraint("CK_OrderReleaseRequests_Outcome", """
+                (([Status] = 'Confirmed' AND [ConfirmedUtc] IS NOT NULL AND LEN([WarehouseReference]) > 0)
+                    OR ([Status] <> 'Confirmed' AND [ConfirmedUtc] IS NULL AND [WarehouseReference] IS NULL))
+                AND (([Status] = 'Rejected' AND [RejectedUtc] IS NOT NULL) OR ([Status] <> 'Rejected' AND [RejectedUtc] IS NULL))
+                """.ReplaceLineEndings("\n"));
+        });
+        releases.HasKey(item => item.Id);
+        releases.Property(item => item.Id).ValueGeneratedNever();
+        // A change applies only to the status it was read in, so a replay and an attempt can't both win.
+        releases.Property(item => item.Status).HasConversion<string>().HasMaxLength(20).IsUnicode(false).IsConcurrencyToken();
+        releases.Property(item => item.LastFailure).HasMaxLength(OrderReleaseRequest.MaximumFailureLength);
+        releases.Property(item => item.WarehouseReference).HasMaxLength(OrderReleaseRequest.MaximumReferenceLength);
+        releases.HasOne<ReceivedOrder>().WithOne().HasForeignKey<OrderReleaseRequest>(item => item.OrderId).OnDelete(DeleteBehavior.Restrict);
+        releases.HasIndex(item => item.OrderId).IsUnique();
+        // The sender reads Pending releases whose next attempt is due.
+        releases.HasIndex(item => new { item.Status, item.NextAttemptUtc });
+
+        // T-7.1.1: every attempt and replay of a release, append-only.
+        var releaseLog = modelBuilder.Entity<OrderReleaseLogEntry>();
+        releaseLog.ToTable("OrderReleaseLog", table =>
+        {
+            table.HasCheckConstraint("CK_OrderReleaseLog_Entry", "DATEPART(TZOFFSET, [OccurredUtc]) = 0");
+            table.HasTrigger(OrderReleaseLogAppendOnlyTrigger);
+        });
+        releaseLog.HasKey(item => item.Id);
+        releaseLog.Property(item => item.Kind).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
+        releaseLog.Property(item => item.Detail).HasMaxLength(OrderReleaseRequest.MaximumFailureLength);
+        releaseLog.Property(item => item.Actor).HasMaxLength(450).UseCollation(SubjectCollation);
+        releaseLog.HasOne<OrderReleaseRequest>().WithMany().HasForeignKey(item => item.ReleaseId).OnDelete(DeleteBehavior.Restrict);
+        releaseLog.HasIndex(item => new { item.ReleaseId, item.OccurredUtc });
 
         var calls = modelBuilder.Entity<ReceivedCall>();
         calls.ToTable("ReceivedCalls", table => table.HasCheckConstraint("CK_ReceivedCalls_Received", """

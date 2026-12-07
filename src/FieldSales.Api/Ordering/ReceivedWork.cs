@@ -31,7 +31,8 @@ public sealed class ReceivedWork
 
 /// <summary>Where a received order stands in the order lifecycle.</summary>
 /// <remarks><see cref="Accepted"/> feeds the Suggested List's "Ordered recently" (T-5.4.1). Nothing sets it yet: acceptance at
-/// the cut-off arrives with T-7.1.1 (WI-067), so until then every received order stays Pending (WI-049 D1).</remarks>
+/// the cut-off arrives with T-7.1.1 (WI-067), so until then every received order stays Pending (WI-049 D1). Every move
+/// between these is recorded as an <see cref="OrderLifecycleEvent"/>.</remarks>
 public enum OrderLifecycleStatus { Pending, Accepted }
 
 /// <summary>An order received from a tablet. Its lines stay in the received body; this row holds what the order
@@ -50,14 +51,32 @@ public sealed class ReceivedOrder
     public string SnapshotVersion { get; private set; } = "";
     public DateTimeOffset SnapshotBuiltUtc { get; private set; }
     public DateTimeOffset ReceivedUtc { get; private set; }
+    /// <summary>The cut-off this order is accepted at (T-7.1.1): the first one after its first receipt, kept when the
+    /// schedule later changes. Empty while acceptance is switched off; the acceptance job then gives it the first cut-off
+    /// after it next runs.</summary>
+    public DateTimeOffset? DueUtc { get; private set; }
+    /// <summary>When the order was actually accepted, which is later than <see cref="DueUtc"/> after an outage.</summary>
+    public DateTimeOffset? AcceptedUtc { get; private set; }
 
-    public static ReceivedOrder Pending(TabletOrder order, DateTimeOffset receivedUtc) => new()
+    public static ReceivedOrder Pending(TabletOrder order, DateTimeOffset receivedUtc, DateTimeOffset? dueUtc) => new()
     {
         Id = order.Id, Status = OrderLifecycleStatus.Pending, LocationId = order.LocationId, OrderedById = order.OrderedById,
         CapturingRep = order.CapturingRep, TakenOn = order.TakenOn, CallId = order.CallId,
         SnapshotVersion = order.Snapshot.Version, SnapshotBuiltUtc = order.Snapshot.BuiltUtc,
-        ReceivedUtc = receivedUtc.ToUniversalTime()
+        ReceivedUtc = receivedUtc.ToUniversalTime(), DueUtc = dueUtc?.ToUniversalTime()
     };
+
+    /// <summary>Accepts the order at or after its cut-off, without a person (BR-NEW-009). The caller records the step in
+    /// the lifecycle and saves the warehouse release in the same transaction.</summary>
+    public void Accept(DateTimeOffset acceptedUtc)
+    {
+        if (Status != OrderLifecycleStatus.Pending)
+            throw new InvalidOperationException($"Only a Pending order can be accepted; order {Id} is {Status}.");
+        if (DueUtc is not { } due || acceptedUtc < due)
+            throw new InvalidOperationException($"Order {Id} isn't due until its cut-off.");
+        Status = OrderLifecycleStatus.Accepted;
+        AcceptedUtc = acceptedUtc.ToUniversalTime();
+    }
 }
 
 /// <summary>A Call received from a tablet (T-5.3.1). Its full record stays in the received body; this row and its stock
