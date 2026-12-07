@@ -9,9 +9,12 @@ namespace FieldSales.Api.Ordering;
 public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> options) : DbContext(options)
 {
     private const string SubjectCollation = "Latin1_General_100_BIN2";
+    /// <summary>Refuses any change to or removal of a lifecycle event with error 51067 (created by its migration).</summary>
+    public const string OrderLifecycleAppendOnlyTrigger = "TR_OrderLifecycleEvents_AppendOnly";
 
     public DbSet<ReceivedWork> ReceivedWork => Set<ReceivedWork>();
     public DbSet<ReceivedOrder> Orders => Set<ReceivedOrder>();
+    public DbSet<OrderLifecycleEvent> OrderLifecycleEvents => Set<OrderLifecycleEvent>();
     public DbSet<ReceivedCall> Calls => Set<ReceivedCall>();
     public DbSet<ReceivedCallStockEntry> CallStockEntries => Set<ReceivedCallStockEntry>();
     public DbSet<ReceivedCallCompetitorNote> CallCompetitorNotes => Set<ReceivedCallCompetitorNote>();
@@ -44,6 +47,22 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
         orders.HasIndex(item => new { item.Status, item.ReceivedUtc });
         // The Suggested List reads a Location's newest Accepted orders (T-5.4.1).
         orders.HasIndex(item => new { item.LocationId, item.Status, item.TakenOn });
+
+        // T-7.1.1: each order's lifecycle steps, append-only. The first step has no earlier status; every later one has.
+        var lifecycle = modelBuilder.Entity<OrderLifecycleEvent>();
+        lifecycle.ToTable("OrderLifecycleEvents", table =>
+        {
+            table.HasCheckConstraint("CK_OrderLifecycleEvents_Step", """
+                [Sequence] >= 1 AND DATEPART(TZOFFSET, [OccurredUtc]) = 0
+                AND (([Sequence] = 1 AND [FromStatus] IS NULL) OR ([Sequence] > 1 AND [FromStatus] IS NOT NULL))
+                """.ReplaceLineEndings("\n"));
+            table.HasTrigger(OrderLifecycleAppendOnlyTrigger);
+        });
+        lifecycle.HasKey(item => new { item.OrderId, item.Sequence });
+        lifecycle.Property(item => item.FromStatus).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
+        lifecycle.Property(item => item.ToStatus).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
+        lifecycle.Property(item => item.Cause).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
+        lifecycle.HasOne<ReceivedOrder>().WithMany().HasForeignKey(item => item.OrderId).OnDelete(DeleteBehavior.Restrict);
 
         var calls = modelBuilder.Entity<ReceivedCall>();
         calls.ToTable("ReceivedCalls", table => table.HasCheckConstraint("CK_ReceivedCalls_Received", """

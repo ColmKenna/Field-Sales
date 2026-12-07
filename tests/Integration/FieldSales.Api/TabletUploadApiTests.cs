@@ -54,6 +54,10 @@ public sealed class TabletUploadApiTests(TabletSnapshotFixture fixture) : IClass
             (pending.Id, pending.Status, pending.LocationId, pending.OrderedById, pending.CapturingRep, pending.TakenOn, pending.CallId,
                 pending.SnapshotVersion, pending.SnapshotBuiltUtc));
         Assert.Equal(work.ReceivedUtc, pending.ReceivedUtc);
+        // WI-067 (T-7.1.1): the order's entry into Pending is audited with its first receipt time and its cause.
+        OrderLifecycleEvent entered = Assert.Single(await LifecycleAsync());
+        Assert.Equal((order.Id, 1, (OrderLifecycleStatus?)null, OrderLifecycleStatus.Pending, OrderLifecycleCause.TabletUpload, work.ReceivedUtc),
+            (entered.OrderId, entered.Sequence, entered.FromStatus, entered.ToStatus, entered.Cause, entered.OccurredUtc));
     }
 
     [Fact]
@@ -67,8 +71,10 @@ public sealed class TabletUploadApiTests(TabletSnapshotFixture fixture) : IClass
         Assert.Equal((HttpStatusCode.Created, HttpStatusCode.OK), (first.StatusCode, again.StatusCode));
         Assert.Equal(new UploadReceipt(order.Id, UploadReceiptStatus.AlreadyReceived),
             await again.Content.ReadFromJsonAsync(UploadJsonContext.Default.UploadReceipt));
-        Assert.Equal(0, Assert.Single(await WorkAsync()).ResentWithChangesCount);
+        ReceivedWork work = Assert.Single(await WorkAsync());
+        Assert.Equal(0, work.ResentWithChangesCount);
         Assert.Single(await OrdersAsync());
+        Assert.Equal(work.ReceivedUtc, Assert.Single(await LifecycleAsync()).OccurredUtc);
     }
 
     [Fact]
@@ -88,6 +94,7 @@ public sealed class TabletUploadApiTests(TabletSnapshotFixture fixture) : IClass
         Assert.Equal((firstBody, 1), (work.Body, work.ResentWithChangesCount));
         Assert.NotNull(work.LastResentWithChangesUtc);
         Assert.Single(await OrdersAsync());
+        Assert.Equal(work.ReceivedUtc, Assert.Single(await LifecycleAsync()).OccurredUtc);
     }
 
     [Fact]
@@ -105,8 +112,9 @@ public sealed class TabletUploadApiTests(TabletSnapshotFixture fixture) : IClass
                 response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
         }
         finally { foreach (HttpResponseMessage response in responses) response.Dispose(); }
-        Assert.Single(await WorkAsync());
+        Assert.Equal(body, Assert.Single(await WorkAsync()).Body);
         Assert.Single(await OrdersAsync());
+        Assert.Single(await LifecycleAsync());
     }
 
     [Fact]
@@ -201,6 +209,7 @@ public sealed class TabletUploadApiTests(TabletSnapshotFixture fixture) : IClass
         ReceivedWork work = Assert.Single(await WorkAsync());
         Assert.Equal((ReceivedWorkKind.Call, "colm", body, 0), (work.Kind, work.RepSubject, work.Body, work.ResentWithChangesCount));
         Assert.Empty(await OrdersAsync());
+        Assert.Empty(await LifecycleAsync());
     }
 
     [Theory]
@@ -246,6 +255,7 @@ public sealed class TabletUploadApiTests(TabletSnapshotFixture fixture) : IClass
         Assert.Equal((HttpStatusCode.BadRequest, expected), (response.StatusCode, await FaultAsync(response)));
         Assert.Empty(await WorkAsync());
         Assert.Empty(await OrdersAsync());
+        Assert.Empty(await LifecycleAsync());
     }
 
     [Fact]
@@ -349,5 +359,11 @@ public sealed class TabletUploadApiTests(TabletSnapshotFixture fixture) : IClass
     {
         await using AsyncServiceScope scope = _app.Api.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<OrderingDbContext>().Orders.AsNoTracking().ToArrayAsync();
+    }
+
+    private async Task<OrderLifecycleEvent[]> LifecycleAsync()
+    {
+        await using AsyncServiceScope scope = _app.Api.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<OrderingDbContext>().OrderLifecycleEvents.AsNoTracking().ToArrayAsync();
     }
 }

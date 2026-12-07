@@ -31,7 +31,8 @@ public sealed class ReceivedWork
 
 /// <summary>Where a received order stands in the order lifecycle.</summary>
 /// <remarks><see cref="Accepted"/> feeds the Suggested List's "Ordered recently" (T-5.4.1). Nothing sets it yet: acceptance at
-/// the cut-off arrives with T-7.1.1 (WI-067), so until then every received order stays Pending (WI-049 D1).</remarks>
+/// the cut-off arrives with T-7.1.1 (WI-067), so until then every received order stays Pending (WI-049 D1). Every move
+/// between these is recorded as an <see cref="OrderLifecycleEvent"/>.</remarks>
 public enum OrderLifecycleStatus { Pending, Accepted }
 
 /// <summary>An order received from a tablet. Its lines stay in the received body; this row holds what the order

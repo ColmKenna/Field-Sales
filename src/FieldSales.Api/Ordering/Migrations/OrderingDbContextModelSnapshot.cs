@@ -22,6 +22,46 @@ namespace FieldSales.Api.Ordering.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("FieldSales.Api.Ordering.OrderLifecycleEvent", b =>
+                {
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Cause")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("FromStatus")
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<DateTimeOffset>("OccurredUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ToStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.HasKey("OrderId", "Sequence");
+
+                    b.ToTable("OrderLifecycleEvents", null, t =>
+                        {
+                            t.HasTrigger("TR_OrderLifecycleEvents_AppendOnly");
+
+                            t.HasCheckConstraint("CK_OrderLifecycleEvents_Step", "[Sequence] >= 1 AND DATEPART(TZOFFSET, [OccurredUtc]) = 0\nAND (([Sequence] = 1 AND [FromStatus] IS NULL) OR ([Sequence] > 1 AND [FromStatus] IS NOT NULL))");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("FieldSales.Api.Ordering.ReceivedCall", b =>
                 {
                     b.Property<Guid>("Id")
@@ -241,6 +281,15 @@ namespace FieldSales.Api.Ordering.Migrations
                         {
                             t.HasCheckConstraint("CK_ReceivedWork_Item", "[Id] <> '00000000-0000-0000-0000-000000000000' AND LEN([RepSubject]) > 0\nAND LEN([ContentSha256]) = 64 AND [ResentWithChangesCount] >= 0 AND DATEPART(TZOFFSET, [ReceivedUtc]) = 0");
                         });
+                });
+
+            modelBuilder.Entity("FieldSales.Api.Ordering.OrderLifecycleEvent", b =>
+                {
+                    b.HasOne("FieldSales.Api.Ordering.ReceivedOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("FieldSales.Api.Ordering.ReceivedCall", b =>
