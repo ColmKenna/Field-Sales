@@ -3,6 +3,9 @@ using System.Text.Json;
 using FieldSales.Api.Ordering;
 using FieldSales.Ordering.Contracts;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 
 namespace FieldSales.Api.Tests;
@@ -192,6 +195,78 @@ public sealed class OrderAcceptanceTests(SqlServerFixture sql)
 
         OrderLifecycleEvent only = await db.OrderLifecycleEvents.AsNoTracking().SingleAsync();
         Assert.Equal((2, OrderLifecycleStatus.Accepted), (only.Sequence, only.ToStatus));
+    }
+
+    [Fact] // S6 on restart, then the next cut-off from the one-minute timer
+    public async Task Should_CatchUpAtStartAndThenAcceptEachCutOff_When_TheJobIsSwitchedOn()
+    {
+        await using OrderingDbContext db = await OrderingTestSupport.MigratedAsync(sql, Owner);
+        FakeTimeProvider clock = new(Utc("2026-12-10T12:00:00Z"));
+        Guid overdue = Guid.NewGuid(), friday = Guid.NewGuid();
+        await OrderingTestSupport.ReceiveAsync(db, overdue, clock, acceptance: true);
+        clock.SetUtcNow(Utc("2026-12-10T16:05:00Z"));
+        await OrderingTestSupport.ReceiveAsync(db, friday, clock, acceptance: true);
+        clock.SetUtcNow(Utc("2026-12-10T16:20:00Z"));
+        await using ServiceProvider services = JobServices(db, clock);
+        OrderAcceptanceWorker worker = Worker(services, clock, enabled: true);
+
+        await worker.StartAsync(CancellationToken.None);
+        try
+        {
+            await AcceptedAsync(db, overdue);
+            Assert.Equal(OrderLifecycleStatus.Pending, await StatusAsync(db, friday));
+            clock.SetUtcNow(Utc("2026-12-11T12:59:30Z"));
+            clock.Advance(OrderAcceptanceWorker.Interval);
+            await AcceptedAsync(db, friday);
+        }
+        finally { await worker.StopAsync(CancellationToken.None); }
+    }
+
+    [Fact]
+    public async Task Should_AcceptNothing_When_TheJobIsSwitchedOff()
+    {
+        await using OrderingDbContext db = await OrderingTestSupport.MigratedAsync(sql, Owner);
+        FakeTimeProvider clock = new(Utc("2026-12-10T12:00:00Z"));
+        Guid id = Guid.NewGuid();
+        await OrderingTestSupport.ReceiveAsync(db, id, clock, acceptance: true);
+        clock.SetUtcNow(Utc("2026-12-10T16:20:00Z"));
+        await using ServiceProvider services = JobServices(db, clock);
+        OrderAcceptanceWorker worker = Worker(services, clock, enabled: false);
+
+        await worker.StartAsync(CancellationToken.None);
+        await worker.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(10));
+        clock.Advance(TimeSpan.FromHours(1));
+
+        Assert.Equal(OrderLifecycleStatus.Pending, await StatusAsync(db, id));
+        await worker.StopAsync(CancellationToken.None);
+    }
+
+    // The job's own services, as the API registers them, on the test's catalog and clock.
+    private static ServiceProvider JobServices(OrderingDbContext db, TimeProvider clock)
+    {
+        string connection = db.Database.GetConnectionString()!;
+        ServiceCollection services = new();
+        services.AddLogging();
+        services.AddDbContext<OrderingDbContext>(options => options.UseSqlServer(connection));
+        services.AddSingleton(OrderingTestSupport.Company);
+        services.AddSingleton(clock);
+        services.AddScoped<OrderAcceptance>();
+        return services.BuildServiceProvider();
+    }
+
+    private static OrderAcceptanceWorker Worker(ServiceProvider services, TimeProvider clock, bool enabled) =>
+        new(services.GetRequiredService<IServiceScopeFactory>(), Options.Create(new OrderAcceptanceOptions { Enabled = enabled }), clock,
+            NullLogger<OrderAcceptanceWorker>.Instance);
+
+    private static async Task<OrderLifecycleStatus> StatusAsync(OrderingDbContext db, Guid id) =>
+        await db.Orders.AsNoTracking().Where(order => order.Id == id).Select(order => order.Status).SingleAsync();
+
+    // The worker runs on its own thread; wait for it rather than for a fixed time.
+    private static async Task AcceptedAsync(OrderingDbContext db, Guid id)
+    {
+        using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(15));
+        while (await StatusAsync(db, id) != OrderLifecycleStatus.Accepted)
+            await Task.Delay(TimeSpan.FromMilliseconds(50), timeout.Token);
     }
 
     private static DateTimeOffset Utc(string value) => DateTimeOffset.Parse(value, System.Globalization.CultureInfo.InvariantCulture);

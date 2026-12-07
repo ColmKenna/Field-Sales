@@ -46,6 +46,7 @@ builder.Services.AddSingleton(services =>
     OrderCutOffSchedule.From(services.GetRequiredService<IOptions<OrderCutOffOptions>>().Value, out _)!);
 builder.Services.AddOptions<OrderAcceptanceOptions>().Bind(builder.Configuration.GetSection(OrderAcceptanceOptions.Section));
 builder.Services.AddScoped<OrderAcceptance>();
+builder.Services.AddHostedService<OrderAcceptanceWorker>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddLocationCoordinates(builder.Configuration);
 builder.Services.AddScoped<ContactStore>();
