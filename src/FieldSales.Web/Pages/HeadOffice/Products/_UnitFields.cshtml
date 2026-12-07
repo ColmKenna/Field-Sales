@@ -20,4 +20,8 @@
     </fieldset>
     <p data-resulting-price aria-live="polite">@(Model.PriceAmount is null ? $"Price per {Model.Unit}" : $"Resulting price: {Model.FormattedPrice} per {Model.Unit}")</p>
     <p data-price-basis-change role="status" hidden="@(!Model.PriceBasisChanged)">Price basis changes from @Model.FormattedPrice per @Model.OriginalUnit to @Model.FormattedPrice per @Model.Unit. The amount stays the same.</p>
+    @foreach (var orders in Model.OrderUnits ?? [])
+    {
+        <p data-order-unit="@orders.Unit" role="status" hidden="@(!Model.ShowsOrders(orders))">@FieldSales.Web.Catalogue.ProductUnitFields.OrdersUnchanged(orders)</p>
+    }
 </div>

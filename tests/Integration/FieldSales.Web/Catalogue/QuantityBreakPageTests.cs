@@ -130,6 +130,8 @@ public sealed class QuantityBreakPageTests
             string path = request.RequestUri!.AbsolutePath;
             if (request.Method == HttpMethod.Get && path == $"/catalogue/products/{Id}")
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(Details) };
+            if (request.Method == HttpMethod.Get && path == $"/catalogue/products/{Id}/order-units")
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(Array.Empty<ProductOrderUnit>()) }; // WI-068: no orders.
             if (request.Method == HttpMethod.Put && path == $"/catalogue/products/{Id}/quantity-breaks")
             {
                 SetProductQuantityBreaksRequest body = (await request.Content!.ReadFromJsonAsync<SetProductQuantityBreaksRequest>(cancellationToken))!;

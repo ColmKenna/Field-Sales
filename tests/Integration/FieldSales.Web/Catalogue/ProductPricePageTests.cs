@@ -296,6 +296,8 @@ public sealed class ProductPricePageTests
             Assert.Equal("test-access-token", request.Headers.Authorization.Parameter);
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == $"/catalogue/products/{Id}")
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(Details) };
+            if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == $"/catalogue/products/{Id}/order-units")
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(Array.Empty<ProductOrderUnit>()) }; // WI-068: no orders.
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == $"/catalogue/products/{Id}/base-prices")
             {
                 SaveCount++;

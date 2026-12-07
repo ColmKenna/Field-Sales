@@ -27,6 +27,7 @@ using Testcontainers.MsSql;
 using CatalogueDbContext = CatalogueApi::FieldSales.Api.Catalogue.CatalogueDbContext;
 using CategoryTree = CatalogueApi::FieldSales.Api.Catalogue.CategoryTree;
 using Category = CatalogueApi::FieldSales.Api.Catalogue.Category;
+using OrderingDbContext = CatalogueApi::FieldSales.Api.Ordering.OrderingDbContext;
 
 namespace FieldSales.Web.Tests;
 
@@ -45,6 +46,8 @@ public sealed class ProductApplication(CatalogueSqlServerFixture sql) : IAsyncLi
         _api = NewApi();
         await using var scope = Api.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<CatalogueDbContext>().Database.MigrateAsync();
+        // The product record counts the orders that keep a product's old unit (WI-068), so the API has the Ordering database too.
+        await scope.ServiceProvider.GetRequiredService<OrderingDbContext>().Database.MigrateAsync();
     }, DisposeAsync);
 
     public async Task DisposeAsync()
@@ -67,6 +70,9 @@ public sealed class ProductApplication(CatalogueSqlServerFixture sql) : IAsyncLi
             {
                 services.RemoveAll<CatalogueDbContext>();
                 services.AddScoped(_ => new CatalogueDbContext(new DbContextOptionsBuilder<CatalogueDbContext>()
+                    .UseSqlServer(ConnectionString).Options));
+                services.RemoveAll<OrderingDbContext>();
+                services.AddScoped(_ => new OrderingDbContext(new DbContextOptionsBuilder<OrderingDbContext>()
                     .UseSqlServer(ConnectionString).Options));
                 services.RemoveAll<IStaffRoleLookup>();
                 services.AddSingleton<IStaffRoleLookup>(Roles);
