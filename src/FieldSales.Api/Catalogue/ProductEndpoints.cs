@@ -67,6 +67,7 @@ public static class ProductEndpoints
 
         products.MapGet("/search", ProductSearchQuery.SearchAsync);
         products.MapPost("/", CreateAsync);
+        products.MapGet("/{id:guid}/order-units", ProductOrderUnits.ReadAsync);
         products.MapPut("/{id:guid}/unit", SetUnitAsync);
         products.MapPost("/{id:guid}/base-prices", AddBasePriceAsync);
         products.MapPut("/{id:guid}/quantity-breaks", SetQuantityBreaksAsync);
