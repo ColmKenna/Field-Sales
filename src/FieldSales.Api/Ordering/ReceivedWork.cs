@@ -51,13 +51,19 @@ public sealed class ReceivedOrder
     public string SnapshotVersion { get; private set; } = "";
     public DateTimeOffset SnapshotBuiltUtc { get; private set; }
     public DateTimeOffset ReceivedUtc { get; private set; }
+    /// <summary>The cut-off this order is accepted at (T-7.1.1): the first one after its first receipt, kept when the
+    /// schedule later changes. Empty while acceptance is switched off; the acceptance job then gives it the first cut-off
+    /// after it next runs.</summary>
+    public DateTimeOffset? DueUtc { get; private set; }
+    /// <summary>When the order was actually accepted, which is later than <see cref="DueUtc"/> after an outage.</summary>
+    public DateTimeOffset? AcceptedUtc { get; private set; }
 
-    public static ReceivedOrder Pending(TabletOrder order, DateTimeOffset receivedUtc) => new()
+    public static ReceivedOrder Pending(TabletOrder order, DateTimeOffset receivedUtc, DateTimeOffset? dueUtc) => new()
     {
         Id = order.Id, Status = OrderLifecycleStatus.Pending, LocationId = order.LocationId, OrderedById = order.OrderedById,
         CapturingRep = order.CapturingRep, TakenOn = order.TakenOn, CallId = order.CallId,
         SnapshotVersion = order.Snapshot.Version, SnapshotBuiltUtc = order.Snapshot.BuiltUtc,
-        ReceivedUtc = receivedUtc.ToUniversalTime()
+        ReceivedUtc = receivedUtc.ToUniversalTime(), DueUtc = dueUtc?.ToUniversalTime()
     };
 }
 

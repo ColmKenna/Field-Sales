@@ -34,10 +34,19 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
         work.Property(item => item.Body);
 
         var orders = modelBuilder.Entity<ReceivedOrder>();
-        orders.ToTable("Orders", table => table.HasCheckConstraint("CK_Orders_Received", """
-            [LocationId] <> '00000000-0000-0000-0000-000000000000' AND [OrderedById] <> '00000000-0000-0000-0000-000000000000'
-            AND LEN([CapturingRep]) > 0 AND LEN([SnapshotVersion]) > 0 AND DATEPART(TZOFFSET, [ReceivedUtc]) = 0
-            """.ReplaceLineEndings("\n")));
+        orders.ToTable("Orders", table =>
+        {
+            table.HasCheckConstraint("CK_Orders_Received", """
+                [LocationId] <> '00000000-0000-0000-0000-000000000000' AND [OrderedById] <> '00000000-0000-0000-0000-000000000000'
+                AND LEN([CapturingRep]) > 0 AND LEN([SnapshotVersion]) > 0 AND DATEPART(TZOFFSET, [ReceivedUtc]) = 0
+                """.ReplaceLineEndings("\n"));
+            // T-7.1.1: an order is Accepted exactly when it has an acceptance time; both times are UTC.
+            table.HasCheckConstraint("CK_Orders_Acceptance", """
+                ([DueUtc] IS NULL OR DATEPART(TZOFFSET, [DueUtc]) = 0)
+                AND (([Status] = 'Accepted' AND [AcceptedUtc] IS NOT NULL AND DATEPART(TZOFFSET, [AcceptedUtc]) = 0)
+                    OR ([Status] <> 'Accepted' AND [AcceptedUtc] IS NULL))
+                """.ReplaceLineEndings("\n"));
+        });
         orders.HasKey(item => item.Id);
         orders.Property(item => item.Id).ValueGeneratedNever();
         orders.Property(item => item.Status).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
@@ -45,6 +54,8 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
         orders.Property(item => item.SnapshotVersion).HasMaxLength(20).IsUnicode(false);
         orders.HasOne<ReceivedWork>().WithOne().HasForeignKey<ReceivedOrder>(item => item.Id).OnDelete(DeleteBehavior.Restrict);
         orders.HasIndex(item => new { item.Status, item.ReceivedUtc });
+        // The acceptance job reads Pending orders that are due (T-7.1.1).
+        orders.HasIndex(item => new { item.Status, item.DueUtc });
         // The Suggested List reads a Location's newest Accepted orders (T-5.4.1).
         orders.HasIndex(item => new { item.LocationId, item.Status, item.TakenOn });
 

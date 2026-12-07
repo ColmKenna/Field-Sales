@@ -41,6 +41,10 @@ builder.Services.AddOptions<TabletSnapshotOptions>().Bind(builder.Configuration.
 builder.Services.AddScoped<TabletWorkReceiver>();
 builder.Services.AddOptions<OrderCutOffOptions>().Bind(builder.Configuration.GetSection(OrderCutOffOptions.Section)).ValidateOnStart();
 builder.Services.AddSingleton<IValidateOptions<OrderCutOffOptions>, OrderCutOffOptionsValidator>();
+// Validated at start-up above, so the schedule always reads.
+builder.Services.AddSingleton(services =>
+    OrderCutOffSchedule.From(services.GetRequiredService<IOptions<OrderCutOffOptions>>().Value, out _)!);
+builder.Services.AddOptions<OrderAcceptanceOptions>().Bind(builder.Configuration.GetSection(OrderAcceptanceOptions.Section));
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddLocationCoordinates(builder.Configuration);
 builder.Services.AddScoped<ContactStore>();

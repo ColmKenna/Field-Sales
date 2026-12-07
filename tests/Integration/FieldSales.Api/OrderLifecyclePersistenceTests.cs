@@ -1,4 +1,3 @@
-using System.Text.Json;
 using FieldSales.Api.Ordering;
 using FieldSales.Ordering.Contracts;
 using Microsoft.Data.SqlClient;
@@ -16,7 +15,7 @@ namespace FieldSales.Api.Tests;
 public sealed class OrderLifecyclePersistenceTests(SqlServerFixture sql)
 {
     private const string Predecessor = "20261105210001_AddCompetitorNotesToReceivedCalls";
-    private static readonly OrderSnapshotRef Morning = new("1.2", new DateTimeOffset(2026, 10, 1, 6, 42, 0, TimeSpan.Zero));
+    private static readonly OrderSnapshotRef Morning = OrderingTestSupport.Morning;
 
     [Fact]
     public async Task Should_RefuseUpdatesAndDeletes_When_AnythingTriesToChangeALifecycleEvent()
@@ -62,25 +61,9 @@ public sealed class OrderLifecyclePersistenceTests(SqlServerFixture sql)
         Assert.Equal(later, Assert.Single(await db.OrderLifecycleEvents.AsNoTracking().ToArrayAsync()).OrderId);
     }
 
-    private OrderingDbContext Create() => new(new DbContextOptionsBuilder<OrderingDbContext>()
-        .UseSqlServer(sql.CreateConnectionString("OrderLifecycle")).Options);
+    private OrderingDbContext Create() => OrderingTestSupport.Create(sql, "OrderLifecycle");
 
-    private async Task<OrderingDbContext> MigratedAsync()
-    {
-        OrderingDbContext db = Create();
-        await db.Database.MigrateAsync();
-        return db;
-    }
+    private Task<OrderingDbContext> MigratedAsync() => OrderingTestSupport.MigratedAsync(sql, "OrderLifecycle");
 
-    private static Task<ReceiveResult> ReceiveAsync(OrderingDbContext db, Guid id)
-    {
-        OrderLine line = new(Guid.NewGuid(), Guid.NewGuid(), "VD-1000", "Vitamin D 1000IU 90s", 12m, "Each",
-            new OrderLinePrice(8.95m, OrderContract.BasePriceKind, OrderContract.BasePriceLabel,
-                [new OrderPriceCandidate(OrderContract.BasePriceKind, OrderContract.BasePriceLabel, 8.95m, true)]), Morning);
-        Guid location = Guid.NewGuid();
-        TabletOrder order = new(OrderContract.Schema, OrderContract.CurrentVersion, id, OrderState.ReadyToSend, location, location, "colm",
-            new DateOnly(2026, 12, 7), null, Morning, [line]);
-        byte[] body = JsonSerializer.SerializeToUtf8Bytes(order, OrderJsonContext.Default.TabletOrder);
-        return new TabletWorkReceiver(db, TimeProvider.System).ReceiveOrderAsync(id, "colm", body, CancellationToken.None);
-    }
+    private static Task<ReceiveResult> ReceiveAsync(OrderingDbContext db, Guid id) => OrderingTestSupport.ReceiveAsync(db, id);
 }

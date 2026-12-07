@@ -216,7 +216,8 @@ public sealed partial class SuggestedListTests(TabletSnapshotFixture fixture) : 
         await using AsyncServiceScope scope = _app.Api.Services.CreateAsyncScope();
         Assert.Equal(orderIds.Length, await scope.ServiceProvider.GetRequiredService<OrderingDbContext>().Orders
             .Where(order => orderIds.Contains(order.Id))
-            .ExecuteUpdateAsync(set => set.SetProperty(order => order.Status, OrderLifecycleStatus.Accepted)));
+            .ExecuteUpdateAsync(set => set.SetProperty(order => order.Status, OrderLifecycleStatus.Accepted)
+                .SetProperty(order => order.AcceptedUtc, order => order.ReceivedUtc)));
     }
 
     // Received through the same receiver the upload endpoint uses.

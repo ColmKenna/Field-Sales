@@ -287,7 +287,8 @@ public sealed class CustomerTierPricingTests(TabletSnapshotFixture fixture) : IC
         Assert.Equal(ReceiveOutcome.Received, received.Outcome);
         if (accepted)
             Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<OrderingDbContext>().Orders.Where(row => row.Id == id)
-                .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, OrderLifecycleStatus.Accepted)));
+                .ExecuteUpdateAsync(set => set.SetProperty(row => row.Status, OrderLifecycleStatus.Accepted)
+                    .SetProperty(row => row.AcceptedUtc, row => row.ReceivedUtc)));
         return id;
     }
 }

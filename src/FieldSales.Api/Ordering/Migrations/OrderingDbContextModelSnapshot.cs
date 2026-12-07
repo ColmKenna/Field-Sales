@@ -190,6 +190,9 @@ namespace FieldSales.Api.Ordering.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("AcceptedUtc")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<Guid?>("CallId")
                         .HasColumnType("uniqueidentifier");
 
@@ -198,6 +201,9 @@ namespace FieldSales.Api.Ordering.Migrations
                         .HasMaxLength(450)
                         .HasColumnType("nvarchar(450)")
                         .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTimeOffset?>("DueUtc")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<Guid>("LocationId")
                         .HasColumnType("uniqueidentifier");
@@ -228,12 +234,16 @@ namespace FieldSales.Api.Ordering.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Status", "DueUtc");
+
                     b.HasIndex("Status", "ReceivedUtc");
 
                     b.HasIndex("LocationId", "Status", "TakenOn");
 
                     b.ToTable("Orders", null, t =>
                         {
+                            t.HasCheckConstraint("CK_Orders_Acceptance", "([DueUtc] IS NULL OR DATEPART(TZOFFSET, [DueUtc]) = 0)\nAND (([Status] = 'Accepted' AND [AcceptedUtc] IS NOT NULL AND DATEPART(TZOFFSET, [AcceptedUtc]) = 0)\n    OR ([Status] <> 'Accepted' AND [AcceptedUtc] IS NULL))");
+
                             t.HasCheckConstraint("CK_Orders_Received", "[LocationId] <> '00000000-0000-0000-0000-000000000000' AND [OrderedById] <> '00000000-0000-0000-0000-000000000000'\nAND LEN([CapturingRep]) > 0 AND LEN([SnapshotVersion]) > 0 AND DATEPART(TZOFFSET, [ReceivedUtc]) = 0");
                         });
                 });
