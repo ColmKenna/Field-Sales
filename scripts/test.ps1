@@ -20,7 +20,7 @@ SQL Server runs use sqlserver.runsettings and run one project at a time, as CI d
 param (
     [ValidateSet("Fast", "WorkItem", "SqlServer", "All")]
     [string]$Tier = "Fast",
-    # Catalogue, Directory, Coverage, TabletSync or Identity; several may be given, comma-separated.
+    # Catalogue, Directory, Coverage, Pricing, TabletSync or Identity; several may be given, comma-separated.
     [string[]]$Area = @(),
     [switch]$NoBuild,
     [string]$ResultsDirectory = ""
@@ -50,7 +50,7 @@ $integrationProjects = @(
 # The projects holding each area's SQL Server classes.
 $areaProjects = @{
     Catalogue = @($api, $web); Directory = @($api, $web); Coverage = @($api, $web)
-    TabletSync = @($api); Identity = @($admin)
+    Pricing = @($api, $web); TabletSync = @($api); Identity = @($admin)
 }
 
 # `pwsh -File` passes "A,B" as one string, so split here rather than relying on PowerShell's array parsing.

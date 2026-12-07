@@ -390,6 +390,32 @@ Use the provided PowerShell script to build self-contained EF Core migration exe
 
 ## Testing
 
+### Focused tests during a work item
+
+From the repository root, run the command for the behavior you are editing. All three groups run without Docker.
+
+```pwsh
+# Price calculation and quantity-break selection
+dotnet test tests/Unit/FieldSales.Pricing --filter "FullyQualifiedName~PriceResolverTests"
+
+# Quantity-break Razor page, including rendered warnings and submitted form values
+# Omit --no-restore on the first run and after dependency or SDK changes.
+dotnet test tests/Integration/FieldSales.Web --no-restore --filter "FullyQualifiedName~QuantityBreakPageTests"
+
+# Tablet order quantity marker, including its threshold and missing-history cases
+dotnet test tests/Unit/FieldSales.Tablet.Core --filter "FullyQualifiedName~QuantityMarkerTests"
+```
+
+Run the matching SQL tests when a change reaches one of the boundaries below, and include them at handoff for that work item. These commands require Docker.
+
+| What changed | Work-item command | What SQL coverage verifies |
+|---|---|---|
+| How EF saves or loads prices and quantity breaks, or how stored values become pricing-engine inputs | `./scripts/test.ps1 -Tier WorkItem -Area Pricing` | Saved break rows reload and produce the expected winning price. |
+| The quantity-break form's API contract or how an edit is persisted | `./scripts/test.ps1 -Tier WorkItem -Area Pricing` | The website saves through the real API, displays the warning and lets the user correct the stored break. |
+| Order upload, accepted-order history selection, snapshot format or tablet sync | `./scripts/test.ps1 -Tier WorkItem -Area TabletSync` | Accepted quantities reach the snapshot and the tablet uses the synced history to mark an unusual order quantity. |
+
+### Test tiers
+
 `scripts/test.ps1` runs one tier (PowerShell 7):
 
 ```pwsh
@@ -402,7 +428,7 @@ Use the provided PowerShell script to build self-contained EF Core migration exe
 
 | Tier | Runs | Docker | Time on the development workstation |
 |---|---|---|---|
-| `Fast` | `FieldSales.Fast.slnx`: the four unit projects, tablet components and Tablet.Core storage tests | no | 12–24 s after an edit, build included |
+| `Fast` | `FieldSales.Fast.slnx`: the unit projects, tablet components and Tablet.Core storage tests | no | 12–24 s after an edit, build included |
 | `WorkItem` | `Fast`, then every Docker-free integration class in the API, Admin and Web projects | no | 50–80 s |
 | `WorkItem -Area …` | ... plus the SQL Server classes tagged with those areas | yes | + 0.5–3 min per area |
 | `SqlServer` | every class tagged `Requires=SqlServer`, migration and adoption tests included | yes | 7–16 min |
@@ -414,7 +440,7 @@ thread cap protects SQL Server memory. The tiers select by trait:
 
 - `Category`: `Unit` or `Integration`. CI's split is `Category=Unit` / `Category!=Unit`.
 - `Requires=SqlServer`: the class starts a SQL Server container through Testcontainers.
-- `Area`: `Catalogue`, `Directory`, `Coverage`, `TabletSync` or `Identity`, on SQL Server
+- `Area`: `Catalogue`, `Directory`, `Coverage`, `Pricing`, `TabletSync` or `Identity`, on SQL Server
   behaviour classes. Migration, adoption and demo-seed classes carry no area: only `SqlServer`,
   `All` and CI run them.
 
