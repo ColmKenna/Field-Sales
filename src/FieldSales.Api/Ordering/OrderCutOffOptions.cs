@@ -21,6 +21,33 @@ public sealed class OrderCutOffOptions
 /// <summary>A validated weekly cut-off schedule: the business time zone and the days that have a cut-off.</summary>
 public sealed record OrderCutOffSchedule(TimeZoneInfo TimeZone, IReadOnlyDictionary<DayOfWeek, TimeOnly> Days)
 {
+    /// <summary>The first cut-off strictly after <paramref name="instant"/>, in UTC (BR-NEW-009 rule 4).</summary>
+    /// <remarks>
+    /// An instant exactly at a cut-off waits for the next one. Days are read in the business time zone; a day without a
+    /// cut-off is skipped. Each date has one cut-off: a time the spring clock change skips moves to the first valid local
+    /// time after the gap, and a time the autumn change repeats is its later occurrence.
+    /// </remarks>
+    public DateTimeOffset NextAfter(DateTimeOffset instant)
+    {
+        DateOnly today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, TimeZone).DateTime);
+        // Yesterday too: a late cut-off moved forward by a clock change can land on today. A week ahead always reaches
+        // each configured day again.
+        for (DateOnly date = today.AddDays(-1); date <= today.AddDays(7); date = date.AddDays(1))
+            if (Days.TryGetValue(date.DayOfWeek, out TimeOnly time) && At(date, time) is var cutOff && cutOff > instant)
+                return cutOff;
+        throw new InvalidOperationException("The cut-off schedule has no days.");
+    }
+
+    private DateTimeOffset At(DateOnly date, TimeOnly time)
+    {
+        DateTime local = date.ToDateTime(time);
+        // Clock changes fall on whole minutes, so the first valid minute is the end of the gap.
+        while (TimeZone.IsInvalidTime(local)) local = local.AddMinutes(1);
+        // The later of two occurrences is the one with the smaller offset, whichever way the zone labels its seasons.
+        TimeSpan offset = TimeZone.IsAmbiguousTime(local) ? TimeZone.GetAmbiguousTimeOffsets(local).Min() : TimeZone.GetUtcOffset(local);
+        return new DateTimeOffset(local, offset).ToUniversalTime();
+    }
+
     /// <summary>Reads the configured schedule, or says everything wrong with it.</summary>
     public static OrderCutOffSchedule? From(OrderCutOffOptions options, out IReadOnlyList<string> problems)
     {
