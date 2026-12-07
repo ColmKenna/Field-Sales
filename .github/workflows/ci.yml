@@ -59,7 +59,7 @@ jobs:
 
   integration:
     name: Integration (${{ matrix.id }})
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -68,8 +68,11 @@ jobs:
           - id: api
             projects: tests/Integration/FieldSales.Api/FieldSales.Api.IntegrationTests.csproj
           - id: admin
+            # Ubuntu 26.04 runners exhaust inotify instances in the hosted Identity and Web tests.
+            runner: ubuntu-24.04
             projects: tests/Integration/FieldSales.Identity.Admin/FieldSales.Identity.Admin.IntegrationTests.csproj
           - id: web
+            runner: ubuntu-24.04
             projects: tests/Integration/FieldSales.Web/FieldSales.Web.IntegrationTests.csproj
             # Three SQL Server collections (Catalogue, Directory, Coverage) run at once on this runner.
             settings: sqlserver-web.runsettings

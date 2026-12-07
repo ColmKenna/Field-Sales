@@ -114,6 +114,10 @@
                             @if (editingLine == line.Id) { @ChangeLine(line) }
                             else if (CanChangeLines && confirm is null)
                             {
+                                @if (index?.Find(line.ProductId) is { } product && prices.BreakPrompt(product, line.Quantity, line) is { } prompt)
+                                {
+                                    <p class="break-prompt">@prompt</p>
+                                }
                                 <div class="line-actions">
                                     <button type="button" class="secondary" aria-label="@($"Change {line.ProductName}")" disabled="@busy"
                                             @onclick="() => StartChange(line)">Change</button>
@@ -283,6 +287,19 @@
                 <button type="button" class="secondary" aria-label="Increase new quantity" disabled="@(busy || EditStep(rules, true) is null)"
                         @onclick="() => StepEdit(rules, true)">+</button>
             </div>
+        }
+        @{ decimal quantity = ParseQuantity(editText); }
+        @if (index?.Find(line.ProductId) is { } product && product.Unit == line.Unit
+            && EditRules(line) is { } editRules && editRules.ValidateOrder(quantity).IsValid)
+        {
+            @if (prices.PriceAfterQuantityChange(line, product.ListPrice ?? product.Price, quantity) is { } quote)
+            {
+                <p class="quantity-quote">At this quantity: @QuantityPopover.PriceText(quote.Winner.Amount, line.Unit, quote.Winner)</p>
+            }
+            @if (prices.BreakPrompt(product, quantity, line) is { } prompt)
+            {
+                <p class="break-prompt">@prompt</p>
+            }
         }
         <div class="order-actions">
             <button type="button" class="primary" disabled="@busy" @onclick="() => SaveChangeAsync(line)">Save</button>

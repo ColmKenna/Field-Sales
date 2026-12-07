@@ -4,8 +4,7 @@
 @using FieldSales.Tablet.Core
 
 @* T-5.5.1 (UX T7.7): the quantity popover a Low item opens to go on the order. The quantity starts empty every time, and Add
-   to order stays unavailable until the product's own rules accept it. Shared with the order's Low tab (T-5.1.4); break prompts
-   (T-6.5.1) go in its slot under the price. *@
+   to order stays unavailable until the product's own rules accept it. Shared with the order's Low tab (T-5.1.4). *@
 <section class="quantity-popover" role="dialog" aria-modal="true" aria-labelledby="quantity-popover-heading">
     <header class="quantity-popover-header">
         <h2 id="quantity-popover-heading">@Product.Name</h2>
@@ -14,6 +13,10 @@
     @if (Recorded.Length > 0) { <p class="popover-recorded">@Recorded</p> }
     @if (Quote is { } quote) { <p class="popover-price">@PriceText(quote.Winner.Amount, Product.Unit, quote.Winner)</p> }
     else { <p class="problem" role="status">@OrderStore.NoPrice</p> }
+    @if (Priced && text.Length > 0 && Prices.BreakPrompt(Product, Amount) is { } prompt)
+    {
+        <p class="break-prompt">@prompt</p>
+    }
     @ChildContent
     <label for="popover-quantity">Quantity@(Product.Unit == "Each" ? "" : $" ({Product.Unit})")</label>
     <input id="popover-quantity" type="text" inputmode="decimal" autocomplete="off" value="@text" @oninput="Changed"

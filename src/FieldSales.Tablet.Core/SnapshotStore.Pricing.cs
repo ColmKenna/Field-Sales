@@ -23,6 +23,14 @@ public sealed partial class SnapshotStore
             transaction.Commit();
             return new(day, [], new Dictionary<Guid, IReadOnlyList<QuantityBreak>>());
         }
+        LocationPrices prices = ReadLocationPrices(command, generation, locationId, day);
+        transaction.Commit();
+        return prices;
+    }
+
+    private static LocationPrices ReadLocationPrices(SqliteCommand command, string generation, Guid locationId, DateOnly day,
+        Guid? productId = null)
+    {
         command.Parameters.AddWithValue("$g", generation);
         command.Parameters.AddWithValue("$location", locationId.ToString());
 
@@ -51,6 +59,11 @@ public sealed partial class SnapshotStore
                 term => new TierOverride(term.Value.PercentOff, term.Value.FixedPrice))))];
 
         command.CommandText = "SELECT product_id, from_quantity, price FROM quantity_breaks WHERE generation=$g";
+        if (productId is Guid productFilter)
+        {
+            command.CommandText += " AND product_id=$product";
+            command.Parameters.AddWithValue("$product", productFilter.ToString());
+        }
         Dictionary<Guid, List<QuantityBreak>> breaks = [];
         using (SqliteDataReader reader = command.ExecuteReader())
             while (reader.Read())
@@ -59,7 +72,6 @@ public sealed partial class SnapshotStore
                 if (!breaks.TryGetValue(product, out List<QuantityBreak>? list)) breaks[product] = list = [];
                 list.Add(new(decimal.Parse(reader.GetString(1), CultureInfo.InvariantCulture), decimal.Parse(reader.GetString(2), CultureInfo.InvariantCulture)));
             }
-        transaction.Commit();
         return new(day, tiers, breaks.ToDictionary(entry => entry.Key, entry => (IReadOnlyList<QuantityBreak>)entry.Value));
     }
 }

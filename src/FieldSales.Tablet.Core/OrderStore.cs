@@ -236,21 +236,24 @@ public sealed class OrderStore
     public OrderResult Reopen(Guid orderId) =>
         Change(orderId, OrderAction.Reopen, (_, order) => Saved(order with { State = OrderState.InProgress }));
 
-    /// <summary>Sets a line of an In Progress order to <paramref name="quantity"/> (US-013 S1). The line keeps the price,
-    /// unit and snapshot it captured (D6); the quantity must follow the product's rules on the current snapshot, so a
-    /// product no longer downloaded can only be removed (D5). The shop needn't still be assigned (D4).</summary>
+    /// <summary>Sets a line of an In Progress order to <paramref name="quantity"/> (US-013 S1). The quantity follows the
+    /// active product rules. Crossing a break updates the price only when the original quote is still reproducible (WI-066).
+    /// The line keeps its unit and snapshot reference.</summary>
     public OrderResult ChangeQuantity(Guid orderId, Guid lineId, decimal quantity) =>
         Change(orderId, OrderAction.ChangeQuantity, (saved, order) =>
         {
             if (order.Lines.FirstOrDefault(line => line.Id == lineId) is not { } line) return OrderResult.Failure(NoSuchLine);
-            OrderableProduct? product = new SnapshotStore(workspace, clock).ReadOrderableProduct(line.ProductId, PriceToday());
+            (OrderableProduct? product, LocationPrices? prices) = new SnapshotStore(workspace, clock)
+                .ReadProductForOrder(line.ProductId, PriceToday(), quantity != line.Quantity ? order.LocationId : null);
             if (product is null) return OrderResult.Failure(CantChangeMissing);
             if (!QuantityRules.TryCreate(product.Product.Unit, product.Product.QuantityStep, product.Product.MinimumQuantity,
                     out QuantityRules? rules, out _)) return OrderResult.Failure(RulesUnreadable);
             if (rules.Unit.ToCode() != line.Unit) return OrderResult.Failure(UnitChanged);
             QuantityValidationResult valid = rules.ValidateOrder(quantity);
             if (!valid.IsValid) return OrderResult.Failure(valid.Error!);
-            return Saved(order with { Lines = [.. order.Lines.Select(each => each.Id == lineId ? each with { Quantity = quantity } : each)] });
+            OrderLinePrice price = prices?.PriceAfterQuantityChange(line, product.Price, quantity) is { } changed ? Captured(changed) : line.Price;
+            OrderLine updated = line with { Quantity = quantity, Price = price };
+            return Saved(order with { Lines = [.. order.Lines.Select(each => each.Id == lineId ? updated : each)] });
         });
 
     /// <summary>Takes a line off an In Progress order. The last line goes only with the order: without
@@ -297,13 +300,10 @@ public sealed class OrderStore
     /// marked. A list price is captured as the base price it always was, so an order at list price reads as before.</summary>
     internal static OrderLinePrice Captured(ResolvedPrice resolved)
     {
-        static (string Kind, string Label) Source(PriceCandidate candidate) => candidate.Kind == PriceKinds.List
-            ? (OrderContract.BasePriceKind, OrderContract.BasePriceLabel)
-            : (candidate.Kind, candidate.Label);
-        (string kind, string label) = Source(resolved.Winner);
+        (string kind, string label) = LocationPrices.CapturedSource(resolved.Winner);
         return new(resolved.Winner.Amount, kind, label, [.. resolved.Candidates.Select((candidate, index) =>
         {
-            (string candidateKind, string candidateLabel) = Source(candidate);
+            (string candidateKind, string candidateLabel) = LocationPrices.CapturedSource(candidate);
             return new OrderPriceCandidate(candidateKind, candidateLabel, candidate.Amount, index == 0);
         })]);
     }
