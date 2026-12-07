@@ -9,6 +9,7 @@ using FieldSales.Api.TabletSync;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
@@ -38,6 +39,8 @@ builder.Services.AddScoped<TabletSnapshotBuilder>();
 builder.Services.AddOptions<TabletSnapshotOptions>().Bind(builder.Configuration.GetSection(TabletSnapshotOptions.Section))
     .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddScoped<TabletWorkReceiver>();
+builder.Services.AddOptions<OrderCutOffOptions>().Bind(builder.Configuration.GetSection(OrderCutOffOptions.Section)).ValidateOnStart();
+builder.Services.AddSingleton<IValidateOptions<OrderCutOffOptions>, OrderCutOffOptionsValidator>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddLocationCoordinates(builder.Configuration);
 builder.Services.AddScoped<ContactStore>();
