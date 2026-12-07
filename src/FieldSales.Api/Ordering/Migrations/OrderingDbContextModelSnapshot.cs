@@ -62,6 +62,49 @@ namespace FieldSales.Api.Ordering.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("FieldSales.Api.Ordering.OrderReleaseLogEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Actor")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<string>("Detail")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<DateTimeOffset>("OccurredUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("ReleaseId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReleaseId", "OccurredUtc");
+
+                    b.ToTable("OrderReleaseLog", null, t =>
+                        {
+                            t.HasTrigger("TR_OrderReleaseLog_AppendOnly");
+
+                            t.HasCheckConstraint("CK_OrderReleaseLog_Entry", "DATEPART(TZOFFSET, [OccurredUtc]) = 0");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("FieldSales.Api.Ordering.OrderReleaseRequest", b =>
                 {
                     b.Property<Guid>("Id")
@@ -74,8 +117,18 @@ namespace FieldSales.Api.Ordering.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateTimeOffset?>("ConfirmedUtc")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<DateTimeOffset>("CreatedUtc")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("LastAttemptUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("LastFailure")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
 
                     b.Property<DateTimeOffset>("NextAttemptUtc")
                         .HasColumnType("datetimeoffset");
@@ -83,11 +136,19 @@ namespace FieldSales.Api.Ordering.Migrations
                     b.Property<Guid>("OrderId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("RejectedUtc")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("Status")
+                        .IsConcurrencyToken()
                         .IsRequired()
                         .HasMaxLength(20)
                         .IsUnicode(false)
                         .HasColumnType("varchar(20)");
+
+                    b.Property<string>("WarehouseReference")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.HasKey("Id");
 
@@ -98,6 +159,8 @@ namespace FieldSales.Api.Ordering.Migrations
 
                     b.ToTable("OrderReleaseRequests", null, t =>
                         {
+                            t.HasCheckConstraint("CK_OrderReleaseRequests_Outcome", "(([Status] = 'Confirmed' AND [ConfirmedUtc] IS NOT NULL AND LEN([WarehouseReference]) > 0)\n    OR ([Status] <> 'Confirmed' AND [ConfirmedUtc] IS NULL AND [WarehouseReference] IS NULL))\nAND (([Status] = 'Rejected' AND [RejectedUtc] IS NOT NULL) OR ([Status] <> 'Rejected' AND [RejectedUtc] IS NULL))");
+
                             t.HasCheckConstraint("CK_OrderReleaseRequests_Request", "[Id] <> '00000000-0000-0000-0000-000000000000' AND LEN([Body]) > 0 AND [Attempts] >= 0\nAND DATEPART(TZOFFSET, [CreatedUtc]) = 0 AND DATEPART(TZOFFSET, [NextAttemptUtc]) = 0");
                         });
                 });
@@ -339,6 +402,15 @@ namespace FieldSales.Api.Ordering.Migrations
                     b.HasOne("FieldSales.Api.Ordering.ReceivedOrder", null)
                         .WithMany()
                         .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FieldSales.Api.Ordering.OrderReleaseLogEntry", b =>
+                {
+                    b.HasOne("FieldSales.Api.Ordering.OrderReleaseRequest", null)
+                        .WithMany()
+                        .HasForeignKey("ReleaseId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

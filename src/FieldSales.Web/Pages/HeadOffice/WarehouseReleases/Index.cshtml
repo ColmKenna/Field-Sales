@@ -1,0 +1,69 @@
+@page
+@model FieldSales.Web.Pages.HeadOffice.WarehouseReleases.IndexModel
+@using FieldSales.Web.Pages.HeadOffice.WarehouseReleases
+@{
+    ViewData["Title"] = "Warehouse releases";
+}
+<p><a asp-page="/HeadOffice/Index">Back to catalogue</a></p>
+<h1>Warehouse releases</h1>
+@if (Model.Message is not null)
+{
+    <p role="status">@Model.Message</p>
+}
+@if (Model.NothingToShow)
+{
+    <p>Every accepted order's release has been confirmed by the warehouse.</p>
+}
+else
+{
+    <section aria-labelledby="refused-heading">
+        <h2 id="refused-heading">Refused by the warehouse (@Model.Refused.Count)</h2>
+        @if (Model.Refused.Count == 0)
+        {
+            <p>None.</p>
+        }
+        else
+        {
+            <p>Correct the cause with the warehouse, then send the release again. It is sent under the same release id, so the warehouse never receives the order twice.</p>
+            <ul aria-label="Refused releases">
+                @foreach (var release in Model.Refused)
+                {
+                    <li data-release="@release.ReleaseId">
+                        Order @release.OrderId · release @release.ReleaseId · @release.Attempts @(release.Attempts == 1 ? "attempt" : "attempts")
+                        @if (release.LastAttemptUtc is { } refusedAt)
+                        {
+                            <text> · refused @IndexModel.Dublin(refusedAt)</text>
+                        }
+                        <p>@release.LastFailure</p>
+                        <form method="post" asp-page-handler="Replay">
+                            <input type="hidden" name="releaseId" value="@release.ReleaseId" />
+                            <button type="submit" class="button">Send again</button>
+                        </form>
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+    <section aria-labelledby="waiting-heading">
+        <h2 id="waiting-heading">Waiting to be sent (@Model.Waiting.Count)</h2>
+        @if (Model.Waiting.Count == 0)
+        {
+            <p>None.</p>
+        }
+        else
+        {
+            <ul aria-label="Releases waiting to be sent">
+                @foreach (var release in Model.Waiting)
+                {
+                    <li data-release="@release.ReleaseId">
+                        Order @release.OrderId · next attempt @IndexModel.Dublin(release.NextAttemptUtc)
+                        @if (release.Attempts > 0)
+                        {
+                            <text> · @release.Attempts failed @(release.Attempts == 1 ? "attempt" : "attempts"): @release.LastFailure</text>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </section>
+}

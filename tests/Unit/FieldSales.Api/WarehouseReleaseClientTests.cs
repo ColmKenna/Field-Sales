@@ -42,6 +42,7 @@ public sealed class WarehouseReleaseClientTests
     [InlineData("""{"releaseId":"00000000-0000-0000-0000-000000000002","warehouseReference":"WH-1"}""")]
     [InlineData("""{"releaseId":"0f8e6c1a-0000-0000-0000-000000000001","warehouseReference":""}""")]
     [InlineData("""{"releaseId":"0f8e6c1a-0000-0000-0000-000000000001"}""")]
+    [InlineData("""{"releaseId":"0f8e6c1a-0000-0000-0000-000000000001","warehouseReference":"WH-12345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901"}""")]
     [InlineData("accepted")]
     [InlineData("")]
     public async Task Should_NotConfirm_When_TheAcknowledgementDoesNotNameThisReleaseWithAReference(string acknowledgement)

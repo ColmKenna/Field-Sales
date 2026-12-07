@@ -81,8 +81,10 @@ public sealed class WarehouseReleaseClient(HttpClient http, IOptions<WarehouseRe
     {
         string text = await response.Content.ReadAsStringAsync(cancellationToken);
         if (response.IsSuccessStatusCode)
+            // A reference too long to keep would leave a confirmed release looking unconfirmed, so it doesn't confirm.
             return Confirmation(text) is { } confirmation && confirmation.ReleaseId == releaseId
                     && !string.IsNullOrWhiteSpace(confirmation.WarehouseReference)
+                    && confirmation.WarehouseReference.Trim().Length <= OrderReleaseRequest.MaximumReferenceLength
                 ? new(WarehouseSendOutcome.Confirmed, confirmation.WarehouseReference.Trim())
                 : new(WarehouseSendOutcome.Rejected, Failure: Describe(
                     $"The warehouse answered {(int)response.StatusCode} without confirming release {releaseId}", text));
