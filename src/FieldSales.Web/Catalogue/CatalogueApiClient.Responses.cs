@@ -50,6 +50,8 @@ public sealed partial class CatalogueApiClient
             && list.Orders.All(order => order is not null && order.Reference is not null && order.Location is not null
                 && order.Rep is not null && order.Status is not null)
             && list.Locations.Concat(list.Reps).All(choice => choice is not null && choice.Value is not null && choice.Name is not null),
+        FieldSales.Ordering.Contracts.HeldOrderList held => held.Orders is not null
+            && held.Orders.All(order => order is not null && order.Reference is not null && order.Location is not null && order.Note is not null),
         FieldSales.Ordering.Contracts.OrderRecord order => order.Reference is not null && order.Location is not null
             && order.CapturedBy is not null && order.Status is not null && order.Notes is not null && order.Lines is not null
             && order.Notes.All(note => note is not null)

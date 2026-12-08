@@ -64,13 +64,18 @@ public sealed class ProductApplication(CatalogueSqlServerFixture sql) : IAsyncLi
             builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Authentication:Authority"] = Issuer,
-                ["ConnectionStrings:CatalogueDb"] = ConnectionString
+                ["ConnectionStrings:CatalogueDb"] = ConnectionString,
+                ["ConnectionStrings:DirectoryDb"] = ConnectionString
             }));
             builder.ConfigureTestServices(services =>
             {
                 services.RemoveAll<CatalogueDbContext>();
                 services.AddScoped(_ => new CatalogueDbContext(new DbContextOptionsBuilder<CatalogueDbContext>()
                     .UseSqlServer(ConnectionString).Options));
+                // H-01 counts held orders (WI-071), which names their Locations from the directory.
+                services.RemoveAll<CatalogueApi::FieldSales.Api.Directory.DirectoryDbContext>();
+                services.AddScoped(_ => new CatalogueApi::FieldSales.Api.Directory.DirectoryDbContext(
+                    new DbContextOptionsBuilder<CatalogueApi::FieldSales.Api.Directory.DirectoryDbContext>().UseSqlServer(ConnectionString).Options));
                 services.RemoveAll<OrderingDbContext>();
                 services.AddScoped(_ => new OrderingDbContext(new DbContextOptionsBuilder<OrderingDbContext>()
                     .UseSqlServer(ConnectionString).Options));

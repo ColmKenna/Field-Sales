@@ -231,6 +231,7 @@ public sealed partial class OrderViewPageTests
             foreach (Guid id in new[] { Byrnes, Careys })
                 if (request.Method == HttpMethod.Get && path == OrderViewContract.OrderPath(id))
                     return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(Record(id)) };
+            if (HeldReply(request) is { } held) return held;
             if (await DecideAsync(request, cancellationToken) is { } decided) return decided;
             throw new InvalidOperationException($"Unexpected request: {request.Method} {request.RequestUri}");
         }

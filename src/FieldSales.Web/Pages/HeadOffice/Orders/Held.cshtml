@@ -1,0 +1,69 @@
+@page "/HeadOffice/Orders/Held"
+@model FieldSales.Web.Pages.HeadOffice.Orders.HeldModel
+@using FieldSales.Web.Pages.HeadOffice.Orders
+@{
+    ViewData["Title"] = "Held orders";
+}
+<p><a asp-page="/HeadOffice/Index">&lt; Worklist</a></p>
+<h1>Held orders (@Model.List.Total)</h1>
+@if (Model.Message is not null)
+{
+    <p role="status">@Model.Message</p>
+}
+@if (Model.List.Orders.Count == 0)
+{
+    <p data-held-empty>No orders on hold.</p>
+}
+else
+{
+    <table class="order-list held-orders" aria-label="Held orders">
+        <thead>
+            <tr><th scope="col">Order</th><th scope="col">Location</th><th scope="col">Hold note</th><th scope="col">Held</th><th scope="col"><span class="visually-hidden">Decisions</span></th></tr>
+        </thead>
+        <tbody>
+            @foreach (var order in Model.List.Orders)
+            {
+                bool refused = Model.OpenReject == order.Id;
+                <tr data-held-order="@order.Id">
+                    <td><a asp-page="Detail" asp-route-id="@order.Id">@order.Reference</a></td>
+                    <td>@order.Location</td>
+                    <td>@order.Note</td>
+                    <td>@Model.HeldFor(order)</td>
+                    <td class="held-decisions">
+                        <details data-decision="Reject" open="@refused">
+                            <summary class="button secondary">Reject...</summary>
+                            <form method="post" asp-page-handler="Reject" asp-route-id="@order.Id">
+                                <label for="reason-@order.Id">Reason (required, the rep and customer see it)</label>
+                                <input id="reason-@order.Id" name="Reason" value="@(refused ? Model.Reason : null)" maxlength="200"
+                                       placeholder="Account on hold" aria-describedby="reason-help-@order.Id" />
+                                @if (refused)
+                                {
+                                    <span class="field-validation-error">@Model.ReasonError</span>
+                                }
+                                <p id="reason-help-@order.Id">Give a reason about the order itself, never a rule or price that changed after it was captured.</p>
+                                <button type="submit" class="button">Reject order</button>
+                            </form>
+                        </details>
+                        <form method="post" asp-page-handler="Release" asp-route-id="@order.Id">
+                            <button type="submit" class="button">Release</button>
+                        </form>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <p>Release accepts the order now and sends it to the warehouse, whatever its cut-off.</p>
+}
+@if (Model.HasPrevious || Model.HasNext)
+{
+    <nav aria-label="Held order pages">
+        @if (Model.HasPrevious)
+        {
+            <a asp-page="Held" asp-route-p="@(Model.List.Page - 1)">Previous</a>
+        }
+        @if (Model.HasNext)
+        {
+            <a asp-page="Held" asp-route-p="@(Model.List.Page + 1)">Next</a>
+        }
+    </nav>
+}

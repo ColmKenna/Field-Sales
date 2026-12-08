@@ -136,8 +136,8 @@ public static class OrderViewEndpoints
             .Skip((pageNumber - 1) * OrderViewContract.PageSize).Take(OrderViewContract.PageSize)
             .Select(order => new { order.Id, order.LocationId, order.HoldNote, order.HeldUtc })
             .ToArrayAsync(cancellationToken);
-        IReadOnlyDictionary<Guid, string> locations = await LocationNamesAsync(directory, [.. rows.Select(row => row.LocationId).Distinct()],
-            cancellationToken);
+        IReadOnlyDictionary<Guid, string> locations = rows.Length == 0 ? new Dictionary<Guid, string>()
+            : await LocationNamesAsync(directory, [.. rows.Select(row => row.LocationId).Distinct()], cancellationToken);
         HeldOrderItem[] items = [.. rows.Select(row => new HeldOrderItem(row.Id, OrderViewContract.Reference(row.Id),
             LocationName(locations, row.LocationId), row.HoldNote!, row.HeldUtc!.Value))];
         return Results.Ok(new HeldOrderList(pageNumber, total, items, clock.GetUtcNow().ToUniversalTime()));
