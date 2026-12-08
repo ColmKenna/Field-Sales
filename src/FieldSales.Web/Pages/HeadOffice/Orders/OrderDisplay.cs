@@ -23,6 +23,14 @@ public static class OrderDisplay
 
     public static string DayAndTime(DateTimeOffset instant) => Dublin(instant).ToString("d MMM HH:mm", CultureInfo.InvariantCulture);
 
+    /// <summary>How long an order has been held, as H-06 reads it: "2d 3h", "2d", "5h" or "35m" (at least "1m").</summary>
+    public static string HeldFor(TimeSpan held)
+    {
+        if (held.TotalDays >= 1) return held.Hours == 0 ? $"{(int)held.TotalDays}d" : $"{(int)held.TotalDays}d {held.Hours}h";
+        if (held.TotalHours >= 1) return $"{(int)held.TotalHours}h";
+        return $"{Math.Max(1, (int)held.TotalMinutes)}m";
+    }
+
     /// <summary>"Pending - 4pm" while a Pending order has its cut-off, otherwise the status itself.</summary>
     public static string Status(string status, DateTimeOffset? dueUtc) =>
         status == OrderViewContract.Pending && dueUtc is DateTimeOffset due

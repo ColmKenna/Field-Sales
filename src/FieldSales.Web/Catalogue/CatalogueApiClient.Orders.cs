@@ -28,6 +28,10 @@ public sealed partial class CatalogueApiClient
     public Task<CatalogueReadResult<OrderRecord>> ReadOrderAsync(Guid id, CancellationToken cancellationToken) =>
         ReadAsync<OrderRecord>(OrderViewContract.OrderPath(id), cancellationToken);
 
+    /// <summary>One page of every Held order, oldest hold first (H-06, T-7.2.2).</summary>
+    public Task<CatalogueReadResult<HeldOrderList>> ReadHeldOrdersAsync(int page, CancellationToken cancellationToken) =>
+        ReadAsync<HeldOrderList>(OrderViewContract.HeldPagePath(page), cancellationToken);
+
     public Task<OrderDecisionResult> HoldOrderAsync(Guid id, string? note, CancellationToken cancellationToken) =>
         DecideAsync(OrderViewContract.HoldPath(id), new OrderHoldRequest(note), cancellationToken);
 

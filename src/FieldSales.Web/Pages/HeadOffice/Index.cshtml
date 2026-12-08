@@ -10,6 +10,10 @@
 </header>
 <section aria-label="Needs a decision" class="worklist">
     <p data-worklist-empty>Nothing needs a decision.</p>
+    @if (Model.HeldLine is not null)
+    {
+        <p class="worklist-orders" data-worklist-held><a asp-page="/HeadOffice/Orders/Held">@Model.HeldLine &gt;</a></p>
+    }
     <p class="worklist-orders"><a asp-page="/HeadOffice/Orders/Index">View orders &gt;</a></p>
 </section>
 

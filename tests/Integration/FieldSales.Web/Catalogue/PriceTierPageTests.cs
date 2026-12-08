@@ -117,6 +117,8 @@ public sealed class PriceTierPageTests
         {
             Assert.Equal("test-access-token", request.Headers.Authorization!.Parameter);
             string path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Get && path == FieldSales.Ordering.Contracts.OrderViewContract.HeldPath) // H-01's count
+                return Json(new FieldSales.Ordering.Contracts.HeldOrderList(1, 0, [], DateTimeOffset.UnixEpoch));
             if (request.Method == HttpMethod.Get && path == "/pricing/tiers")
                 return Json(new[] { new PriceTierListItem(Guid.NewGuid(), "Suncare Deal", 12.5m, 0, PriceTierShapes.Percentage), new PriceTierListItem(TierB, "Tier B", 8m, 2, PriceTierShapes.Percentage) });
             if (request.Method == HttpMethod.Get && path == $"/pricing/tiers/{TierB}") return Json(Details);
