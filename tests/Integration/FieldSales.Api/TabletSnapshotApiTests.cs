@@ -471,6 +471,8 @@ public sealed class TabletSnapshotApplication(string connectionString) : IAsyncL
     public SnapshotRoleLookup Roles { get; } = new();
     /// <summary>The API's clock: 30 September 23:30 UTC (1 October in Dublin) unless a test moves it; each reset puts it back.</summary>
     public SnapshotClock Clock { get; } = new();
+    /// <summary>The staff directory the API reads rep names from (WI-069); empty and readable after each reset.</summary>
+    public SnapshotStaffDirectory Staff { get; } = new();
     private WebApplicationFactory<Program>? _api;
     private OwnedCatalogReset? _reset;
     public WebApplicationFactory<Program> Api => _api ?? throw new InvalidOperationException("Snapshot application is not initialized.");
@@ -505,6 +507,8 @@ public sealed class TabletSnapshotApplication(string connectionString) : IAsyncL
                     services.AddSingleton<IStaffRoleLookup>(Roles);
                     services.RemoveAll<TimeProvider>();
                     services.AddSingleton<TimeProvider>(Clock);
+                    services.RemoveAll<IStaffDirectory>();
+                    services.AddSingleton<IStaffDirectory>(Staff);
                     services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
                     {
                         OpenIdConnectConfiguration configuration = new() { Issuer = Issuer };
@@ -532,6 +536,7 @@ public sealed class TabletSnapshotApplication(string connectionString) : IAsyncL
     {
         await (_reset ?? throw new InvalidOperationException("Snapshot schema is not initialized.")).ResetAsync();
         Roles.Reset();
+        Staff.Reset();
         Clock.UtcNow = SnapshotClock.Start;
     }
 
@@ -781,6 +786,25 @@ public sealed class TabletSnapshotApplication(string connectionString) : IAsyncL
         {
             if (Unavailable) throw new HttpRequestException("Identity host unavailable");
             lock (_roles) return Task.FromResult(StaffRoleLookupResult.Found(_roles.GetValueOrDefault(subject, [])));
+        }
+    }
+
+    public sealed class SnapshotStaffDirectory : IStaffDirectory
+    {
+        private readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
+        public bool Unavailable { get; set; }
+        public void Reset() { lock (_names) { _names.Clear(); Unavailable = false; } }
+        public void Name(string subject, string displayName) { lock (_names) _names[subject] = displayName; }
+        public Task<IReadOnlyList<StaffDirectoryEntry>> ListAsync(string accessToken, CancellationToken ct) => Entries(_ => true);
+        public Task<IReadOnlyList<StaffDirectoryEntry>> LookupAsync(string accessToken, IReadOnlyCollection<string> subjects, CancellationToken ct) =>
+            Entries(subjects.Contains);
+
+        private Task<IReadOnlyList<StaffDirectoryEntry>> Entries(Func<string, bool> wanted)
+        {
+            if (Unavailable) throw new HttpRequestException("Staff directory unavailable");
+            lock (_names)
+                return Task.FromResult<IReadOnlyList<StaffDirectoryEntry>>([.. _names.Where(pair => wanted(pair.Key))
+                    .Select(pair => new StaffDirectoryEntry(pair.Key, pair.Value, [BusinessRoles.FieldSalesperson], true))]);
         }
     }
 
