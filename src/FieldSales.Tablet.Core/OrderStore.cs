@@ -231,6 +231,13 @@ public sealed class OrderStore
     public OrderResult MarkReadyToSend(Guid orderId) => Change(orderId, OrderAction.MarkReady, (_, order) =>
         order.Lines.Count == 0 ? OrderResult.Failure(EmptyOrder) : Saved(order with { State = OrderState.ReadyToSend }));
 
+    /// <summary>Asks head office to look at an In Progress order, with an optional note, or takes the request back (T-7.4.2,
+    /// WI-074 D2–D4). The note is trimmed; a blank one is none. Clearing the flag clears its note.</summary>
+    public OrderResult SetFlag(Guid orderId, bool flagged, string? note) => Change(orderId, OrderAction.Flag, (_, order) =>
+        !flagged ? Saved(order with { Flag = null })
+        : OrderRepFlag.Problem(note) is { } problem ? OrderResult.Failure(problem)
+        : Saved(order with { Flag = OrderRepFlag.For(note) }));
+
     /// <summary>Returns an unsynced Ready to Send order to In Progress so the rep can change it (US-013 S2). Refused once an
     /// upload has claimed it: it stays locked until a Sync gets the server's answer.</summary>
     public OrderResult Reopen(Guid orderId) =>

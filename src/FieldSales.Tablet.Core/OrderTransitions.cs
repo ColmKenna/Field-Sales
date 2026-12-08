@@ -20,7 +20,8 @@ public enum OrderStanding
     Deleted
 }
 
-public enum OrderAction { AddLine, ChangeQuantity, RemoveLine, MarkReady, Reopen, Delete }
+/// <summary>Flag sets or clears the rep's "please look at this" and its note (WI-074 D2, D3).</summary>
+public enum OrderAction { AddLine, ChangeQuantity, RemoveLine, MarkReady, Reopen, Delete, Flag }
 
 /// <summary>The order state machine (T-5.1.1, T-5.2.1): every change a rep can make, from each standing. Anything not in
 /// <see cref="Allowed"/> is refused with <see cref="Refusal"/>.</summary>
@@ -42,6 +43,8 @@ public static class OrderTransitions
             [(OrderStanding.InProgress, OrderAction.ChangeQuantity)] = OrderStanding.InProgress,
             // The last line can go only with the order, after the rep confirms: then the result is Deleted.
             [(OrderStanding.InProgress, OrderAction.RemoveLine)] = OrderStanding.InProgress,
+            // WI-074 D2: like its lines, the flag changes only while the order is In Progress; Reopen allows it again.
+            [(OrderStanding.InProgress, OrderAction.Flag)] = OrderStanding.InProgress,
             [(OrderStanding.InProgress, OrderAction.MarkReady)] = OrderStanding.ReadyToSend,
             [(OrderStanding.InProgress, OrderAction.Delete)] = OrderStanding.Deleted,
             [(OrderStanding.ReadyToSend, OrderAction.Reopen)] = OrderStanding.InProgress,

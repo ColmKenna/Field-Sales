@@ -249,6 +249,9 @@ public sealed class TabletApp : IDisposable
 
     public OrderResult ReopenOrder(string rep, Guid orderId) => new OrderStore(device.Workspace(rep), clock).Reopen(orderId);
 
+    public OrderResult FlagOrder(string rep, Guid orderId, bool flagged, string? note) =>
+        new OrderStore(device.Workspace(rep), clock).SetFlag(orderId, flagged, note);
+
     public OrderResult DeleteOrder(string rep, Guid orderId, bool confirmed) =>
         new OrderStore(device.Workspace(rep), clock).Delete(orderId, confirmed);
 
