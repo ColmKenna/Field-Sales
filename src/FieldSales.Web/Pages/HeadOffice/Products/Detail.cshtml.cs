@@ -32,6 +32,8 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
     public IReadOnlyList<ProductReferenceItem> BrandChoices { get; private set; } = [];
     public IReadOnlyList<ProductReferenceItem> SupplierChoices { get; private set; } = [];
     public IReadOnlyList<ProductReferenceItem> RestrictionGroupChoices { get; private set; } = [];
+    /// <summary>The orders that keep the unit they were taken in, shown before a unit change is saved (WI-068).</summary>
+    public IReadOnlyList<ProductOrderUnit> OrderUnits { get; private set; } = [];
 
     public Task<IActionResult> OnGetAsync(Guid id) => ShowAsync(id, populate: true);
 
@@ -147,6 +149,10 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
         var read = await catalogue.ProductDetailsAsync(id, HttpContext.RequestAborted);
         if (!read.Found) return read.FailureResult();
         ProductDetails details = read.Value!;
+        // Without the count the warning would be missing silently, so the page fails as the record read does.
+        var orders = await catalogue.ProductOrderUnitsAsync(id, HttpContext.RequestAborted);
+        if (!orders.Found) return orders.FailureResult();
+        OrderUnits = orders.Value!;
         Details = details;
         AttributeNameChoices = details.AttributeNameChoices ?? [];
         Attribute ??= new();

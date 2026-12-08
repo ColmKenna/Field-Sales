@@ -24,6 +24,10 @@
             flag.textContent = amount
                 ? `Price basis changes from ${amount} per ${fields.dataset.originalUnit} to ${amount} per ${unit.value}. The amount stays the same.`
                 : `Price basis changes from per ${fields.dataset.originalUnit} to per ${unit.value}.`;
+            // WI-068: while the unit is changing, name the orders taken in any other unit; they keep it.
+            for (const orders of fields.querySelectorAll('[data-order-unit]')) {
+                orders.hidden = flag.hidden || orders.dataset.orderUnit === unit.value;
+            }
         }
         unit.addEventListener('change', update);
         if (price) price.addEventListener('input', update);
