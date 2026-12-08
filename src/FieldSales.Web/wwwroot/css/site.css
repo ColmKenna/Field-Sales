@@ -180,3 +180,7 @@ p { line-height: 1.6; }
 .order-line-code { color: #5b6773; font-size: .85rem; }
 .order-totals { display: grid; grid-template-columns: max-content max-content; gap: .25rem 2rem; justify-content: end; margin-block: 1.5rem; }
 .order-totals dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
+/* WI-070: head office's decisions on H-02. */
+.order-decisions { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: end; margin-block: 1rem; }
+.order-decisions details[open] { flex-basis: 100%; padding: 1rem; border: 1px solid #d7dee6; border-radius: .6rem; background: #fff; }
+.order-decisions form { display: grid; gap: .5rem; margin-top: .75rem; }
