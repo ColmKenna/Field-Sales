@@ -115,6 +115,11 @@ public sealed class ReleasePageTests
                             new DateTimeOffset(2026, 7, 9, 15, 5, 0, TimeSpan.Zero), "The warehouse answered 503 Service Unavailable.")
                     })
                 });
+            if (request.Method == HttpMethod.Get && path == FieldSales.Ordering.Contracts.OrderViewContract.HeldPath) // H-01's count
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new FieldSales.Ordering.Contracts.HeldOrderList(1, 0, [], DateTimeOffset.UnixEpoch))
+                });
             if (request.Method == HttpMethod.Post && path == OrderReleaseContract.ReplayPath(Refused))
             {
                 Replayed = Refused;

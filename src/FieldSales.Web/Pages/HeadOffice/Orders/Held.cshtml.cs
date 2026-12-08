@@ -31,7 +31,7 @@ public sealed class HeldModel(CatalogueApiClient api) : PageModel
 
     public async Task<IActionResult> OnPostReleaseAsync(Guid id) =>
         Decided(await api.ReleaseOrderAsync(id, HttpContext.RequestAborted),
-            "Released: the order is accepted and will be sent to the warehouse shortly.") ?? await RefusedAsync(id);
+            "Released: the order is accepted and will be sent to the warehouse shortly.") ?? await LoadAsync() ?? Page();
 
     public async Task<IActionResult> OnPostRejectAsync(Guid id)
     {
@@ -39,7 +39,7 @@ public sealed class HeldModel(CatalogueApiClient api) : PageModel
         if (Decided(result, "Rejected: the rep and customer will see the reason.") is { } done) return done;
         OpenReject = id;
         ReasonError = string.Join(" ", result.Errors!.SelectMany(pair => pair.Value));
-        return await RefusedAsync(id);
+        return await LoadAsync() ?? Page();
     }
 
     /// <summary>"2d 3h" since the order was held, by the API's clock.</summary>
@@ -61,8 +61,6 @@ public sealed class HeldModel(CatalogueApiClient api) : PageModel
                 return StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
     }
-
-    private async Task<IActionResult> RefusedAsync(Guid id) => await LoadAsync() ?? Page();
 
     private async Task<IActionResult?> LoadAsync()
     {
