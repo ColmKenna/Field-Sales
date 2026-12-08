@@ -157,7 +157,7 @@ public sealed class OrderDecisionTests(SqlServerFixture sql)
         Func<OrderDecisions, Task<OrderDecisionOutcome>> decide)
     {
         await using OrderingDbContext own = OrderingTestSupport.Another(db);
-        return await decide(new OrderDecisions(own, clock, NullLogger<OrderDecisions>.Instance));
+        return await decide(new OrderDecisions(own, OrderingTestSupport.Annotations(own), clock, NullLogger<OrderDecisions>.Instance));
     }
 
     private static async Task<OrderLifecycleStatus> StatusAsync(OrderingDbContext db, Guid id) =>

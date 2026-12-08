@@ -16,6 +16,8 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
     /// <summary>Refuse any change to or removal of a despatch or its lines with error 51072 (created by their migration).</summary>
     public const string OrderDespatchesAppendOnlyTrigger = "TR_OrderDespatches_AppendOnly";
     public const string OrderDespatchLinesAppendOnlyTrigger = "TR_OrderDespatchLines_AppendOnly";
+    /// <summary>Refuses any change to or removal of an order annotation with error 51073 (created by its migration).</summary>
+    public const string OrderAnnotationsAppendOnlyTrigger = "TR_OrderAnnotations_AppendOnly";
 
     public DbSet<ReceivedWork> ReceivedWork => Set<ReceivedWork>();
     public DbSet<ReceivedOrder> Orders => Set<ReceivedOrder>();
@@ -24,6 +26,7 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
     public DbSet<OrderReleaseLogEntry> ReleaseLog => Set<OrderReleaseLogEntry>();
     public DbSet<OrderDespatch> Despatches => Set<OrderDespatch>();
     public DbSet<OrderDespatchLine> DespatchLines => Set<OrderDespatchLine>();
+    public DbSet<OrderAnnotation> OrderAnnotations => Set<OrderAnnotation>();
     public DbSet<ReceivedCall> Calls => Set<ReceivedCall>();
     public DbSet<ReceivedCallStockEntry> CallStockEntries => Set<ReceivedCallStockEntry>();
     public DbSet<ReceivedCallCompetitorNote> CallCompetitorNotes => Set<ReceivedCallCompetitorNote>();
@@ -170,6 +173,19 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
         });
         despatchLines.HasKey(line => new { line.OrderId, line.Number, line.LineId });
         despatchLines.Property(line => line.Quantity).HasPrecision(18, 6);
+
+        // T-7.4.1: the notes recorded on an order at acceptance, most consequential first, append-only.
+        var annotations = modelBuilder.Entity<OrderAnnotation>();
+        annotations.ToTable("OrderAnnotations", table =>
+        {
+            table.HasCheckConstraint("CK_OrderAnnotations_Note",
+                "[Position] >= 1 AND LEN([Kind]) > 0 AND LEN([Text]) > 0 AND DATEPART(TZOFFSET, [RecordedUtc]) = 0");
+            table.HasTrigger(OrderAnnotationsAppendOnlyTrigger);
+        });
+        annotations.HasKey(note => new { note.OrderId, note.Position });
+        annotations.Property(note => note.Kind).HasMaxLength(OrderAnnotation.MaximumKindLength).IsUnicode(false);
+        annotations.Property(note => note.Text).HasMaxLength(OrderAnnotation.MaximumTextLength);
+        annotations.HasOne<ReceivedOrder>().WithMany().HasForeignKey(note => note.OrderId).OnDelete(DeleteBehavior.Restrict);
 
         var calls = modelBuilder.Entity<ReceivedCall>();
         calls.ToTable("ReceivedCalls", table => table.HasCheckConstraint("CK_ReceivedCalls_Received", """

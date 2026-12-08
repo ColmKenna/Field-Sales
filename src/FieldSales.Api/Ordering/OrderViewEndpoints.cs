@@ -145,9 +145,9 @@ public static partial class OrderViewEndpoints
         return Results.Ok(new HeldOrderList(pageNumber, total, items, clock.GetUtcNow().ToUniversalTime()));
     }
 
-    /// <summary>The order record (H-02): who captured it, when it was received and accepted, its notes, its lines as captured
-    /// and both totals. Annotations arrive with T-7.4.1 and removed lines with E8, so until then the notes are empty and the
-    /// accepted total is the captured one.</summary>
+    /// <summary>The order record (H-02): who captured it, when it was received and accepted, the notes recorded at its acceptance
+    /// (T-7.4.1), its lines as captured and both totals. Removed lines arrive with E8, so until then the accepted total is the
+    /// captured one.</summary>
     private static async Task<IResult> ReadAsync(Guid id, OrderingDbContext db, DirectoryDbContext directory, HttpContext http,
         IStaffDirectory staff, ILogger<OrderListItem> logger, CancellationToken cancellationToken)
     {
@@ -176,9 +176,12 @@ public static partial class OrderViewEndpoints
             line.Quantity, line.Unit, line.Price.Amount, line.Price.Label, Amount(line),
             fulfilment is null ? null : Sent(fulfilment.Lines[index]), fulfilment?.Lines[index].Outstanding))];
         decimal total = lines.Sum(line => line.Amount);
+        // The notes recorded at acceptance, most consequential first (T-7.4.1, H2.7).
+        string[] notes = await db.OrderAnnotations.AsNoTracking().Where(note => note.OrderId == id).OrderBy(note => note.Position)
+            .Select(note => note.Text).ToArrayAsync(cancellationToken);
         return Results.Ok(new OrderRecord(id, OrderViewContract.Reference(id), LocationName(locations, order.LocationId),
             Name(order.CapturingRep), order.TakenOn, order.ReceivedUtc, order.Status.ToString(),
-            order.DueUtc, order.AcceptedUtc, [], lines, total, order.Status == OrderLifecycleStatus.Accepted ? total : null,
+            order.DueUtc, order.AcceptedUtc, notes, lines, total, order.Status == OrderLifecycleStatus.Accepted ? total : null,
             order is { HoldNote: { } note, HeldBy: { } heldBy, HeldUtc: { } heldAt } ? new OrderDecisionRecord(note, Name(heldBy), heldAt) : null,
             order is { RejectionReason: { } reason, RejectedBy: { } rejectedBy, RejectedUtc: { } rejectedAt }
                 ? new OrderDecisionRecord(reason, Name(rejectedBy), rejectedAt) : null,

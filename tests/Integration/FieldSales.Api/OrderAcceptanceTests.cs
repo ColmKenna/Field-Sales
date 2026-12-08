@@ -250,8 +250,11 @@ public sealed class OrderAcceptanceTests(SqlServerFixture sql)
         services.AddDbContext<OrderingDbContext>(options => options.UseSqlServer(connection));
         services.AddSingleton(OrderingTestSupport.Company);
         services.AddSingleton(clock);
+        services.AddOptions<OrderAnnotationOptions>();
+        services.AddScoped<IOrderAnnotator, NewLocationAnnotator>();
+        services.AddScoped<OrderAnnotations>();
         services.AddScoped<OrderAcceptance>();
-        return services.BuildServiceProvider();
+        return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }
 
     private static OrderAcceptanceWorker Worker(ServiceProvider services, TimeProvider clock, bool enabled) =>
