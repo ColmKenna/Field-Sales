@@ -75,7 +75,7 @@ public sealed class OrderDecisionTests(SqlServerFixture sql)
             Task<OrderDecisionOutcome> holding = Task.Run(() => DecideAsync(db, clock, decisions => decisions.HoldAsync(id, Note, "niamh", default)));
             Task<OrderAcceptanceRun> accepting = Task.Run(() => OrderingTestSupport.AcceptDueAsync(db, clock));
             await Task.WhenAll(holding, accepting);
-            holds[id] = holding.Result;
+            holds[id] = await holding;
         }
 
         var orders = await db.Orders.AsNoTracking().Where(order => ids.Contains(order.Id))
