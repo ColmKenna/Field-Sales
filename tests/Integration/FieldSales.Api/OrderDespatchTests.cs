@@ -135,7 +135,7 @@ public sealed class OrderDespatchTests(SqlServerFixture sql)
         foreach (Guid id in new[] { pending, held, rejected }) await OrderingTestSupport.ReceiveAsync(db, id, clock, acceptance: true);
         await using (OrderingDbContext own = OrderingTestSupport.Another(db))
         {
-            OrderDecisions decisions = new(own, clock, NullLogger<OrderDecisions>.Instance);
+            OrderDecisions decisions = new(own, OrderingTestSupport.Annotations(own), clock, NullLogger<OrderDecisions>.Instance);
             await decisions.HoldAsync(held, "Credit stop", "niamh", default);
             await decisions.RejectAsync(rejected, "Account on hold", "niamh", default);
         }

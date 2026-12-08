@@ -22,6 +22,43 @@ namespace FieldSales.Api.Ordering.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("FieldSales.Api.Ordering.OrderAnnotation", b =>
+                {
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(40)");
+
+                    b.Property<int>("Rank")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("RecordedUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.HasKey("OrderId", "Position");
+
+                    b.ToTable("OrderAnnotations", null, t =>
+                        {
+                            t.HasTrigger("TR_OrderAnnotations_AppendOnly");
+
+                            t.HasCheckConstraint("CK_OrderAnnotations_Note", "[Position] >= 1 AND LEN([Kind]) > 0 AND LEN([Text]) > 0 AND DATEPART(TZOFFSET, [RecordedUtc]) = 0");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("FieldSales.Api.Ordering.OrderDespatch", b =>
                 {
                     b.Property<Guid>("OrderId")
@@ -492,6 +529,15 @@ namespace FieldSales.Api.Ordering.Migrations
                         {
                             t.HasCheckConstraint("CK_ReceivedWork_Item", "[Id] <> '00000000-0000-0000-0000-000000000000' AND LEN([RepSubject]) > 0\nAND LEN([ContentSha256]) = 64 AND [ResentWithChangesCount] >= 0 AND DATEPART(TZOFFSET, [ReceivedUtc]) = 0");
                         });
+                });
+
+            modelBuilder.Entity("FieldSales.Api.Ordering.OrderAnnotation", b =>
+                {
+                    b.HasOne("FieldSales.Api.Ordering.ReceivedOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("FieldSales.Api.Ordering.OrderDespatch", b =>

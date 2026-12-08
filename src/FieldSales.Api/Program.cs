@@ -48,6 +48,11 @@ builder.Services.AddOptions<OrderAcceptanceOptions>().Bind(builder.Configuration
 builder.Services.AddScoped<OrderAcceptance>();
 builder.Services.AddScoped<OrderDecisions>();
 builder.Services.AddScoped<OrderDespatches>();
+// T-7.4.1: each kind of order annotation is an annotator; a later one is registered beside New location.
+builder.Services.AddOptions<OrderAnnotationOptions>().Bind(builder.Configuration.GetSection(OrderAnnotationOptions.Section))
+    .ValidateDataAnnotations().ValidateOnStart();
+builder.Services.AddScoped<IOrderAnnotator, NewLocationAnnotator>();
+builder.Services.AddScoped<OrderAnnotations>();
 builder.Services.AddHostedService<OrderAcceptanceWorker>();
 builder.Services.AddScoped<WarehouseReleaseSender>();
 builder.Services.AddHostedService<WarehouseReleaseWorker>();

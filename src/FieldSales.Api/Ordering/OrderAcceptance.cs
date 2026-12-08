@@ -1,4 +1,6 @@
+using System.Text.Json;
 using FieldSales.Api.Catalogue;
+using FieldSales.Ordering.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Api.Ordering;
@@ -11,9 +13,11 @@ public sealed record OrderAcceptanceRun(int Scheduled, int Accepted, int Already
 /// Each order is accepted in its own transaction with its lifecycle step and its warehouse release, so one order that
 /// can't be accepted stays Pending and never holds up the rest. A run after an outage accepts the overdue orders, keeping
 /// both their cut-off and the time they were actually accepted. Runs may overlap: an order is accepted only from Pending,
-/// and an order has one acceptance step and one release, so a second run finds it already accepted.
+/// and an order has one acceptance step and one release, so a second run finds it already accepted. The order's annotations are
+/// saved with its acceptance (T-7.4.1); an annotation never stops an acceptance.
 /// </remarks>
-public sealed class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cutOffs, TimeProvider clock, ILogger<OrderAcceptance> logger)
+public sealed class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cutOffs, OrderAnnotations annotations, TimeProvider clock,
+    ILogger<OrderAcceptance> logger)
 {
     public async Task<OrderAcceptanceRun> RunAsync(CancellationToken ct)
     {
@@ -61,6 +65,9 @@ public sealed class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cu
         OrderReleaseRequest release = OrderReleaseRequest.For(order, body);
         db.OrderLifecycleEvents.Add(OrderLifecycleEvent.Accepted(order, last));
         db.ReleaseRequests.Add(release);
+        // T-7.4.1: the notes that apply are recorded with the acceptance and never worked out again.
+        db.OrderAnnotations.AddRange(await annotations.AnnotateAsync(
+            new OrderAnnotationContext(order, JsonSerializer.Deserialize(body, OrderJsonContext.Default.TabletOrder)!), now, ct));
         try
         {
             // One SaveChanges is one transaction: the acceptance, its step and its release are kept together or not at all.
