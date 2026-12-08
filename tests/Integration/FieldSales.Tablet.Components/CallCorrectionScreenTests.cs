@@ -151,9 +151,10 @@ public sealed partial class TabletSessionScreenTests
     }
 
     /// <summary>The saved Call's page, standing as <paramref name="standing"/> says.</summary>
-    private static async Task<Screen> CallPageAsync(TabletCall call, CallStanding standing)
+    private static async Task<Screen> CallPageAsync(TabletCall call, CallStanding standing, bool connected = true)
     {
         Screen screen = new(typeof(SavedCall));
+        screen.Tablet.Connected = connected;
         screen.Tablet.Read = (_, _) => Murphys();
         screen.Tablet.FindCallView = (_, id) => id == call.Id
             ? new(call, standing, standing == CallStanding.Sent ? new DateTimeOffset(2026, 9, 22, 18, 0, 0, TimeSpan.Zero) : null) : null;
@@ -171,6 +172,27 @@ public sealed partial class TabletSessionScreenTests
         Assert.Equal(["Record a follow-up call"], screen.Renderer.Buttons(screen.Id));
         Assert.Contains("It can't be changed on this tablet.", screen.Renderer.Text(screen.Id));
         Assert.Contains("Cold & Flu Relief 16s: counted 3 · Low", screen.Renderer.AttributeValues(screen.Id, "data-call-line"));
+    }
+
+    // WI-075 S5, D8: a sent call keeps Record a follow-up call beside Open on website, disabled with its reason.
+    [Theory]
+    [InlineData(false, "Needs a connection")]
+    [InlineData(true, "Not on the website yet")]
+    public async Task Should_ShowOpenOnWebsiteDisabledBesideTheFollowUp_When_ASentCallIsOpened(bool connected, string reason)
+    {
+        await using Screen opened = await CallPageAsync(CountedAtMurphys, CallStanding.Sent, connected);
+
+        Assert.Equal(["Record a follow-up call"], opened.Renderer.Buttons(opened.Id));
+        Assert.NotNull(opened.Renderer.ButtonAttribute(opened.Id, "Open on website", "disabled"));
+        Assert.Contains(reason, opened.Renderer.Text(opened.Id));
+    }
+
+    [Fact]
+    public async Task Should_NotOfferOpenOnWebsite_When_AnUnsentCallIsOpened()
+    {
+        await using Screen screen = await CallPageAsync(CountedAtMurphys, CallStanding.Unsent);
+
+        Assert.DoesNotContain("Open on website", screen.Renderer.Text(screen.Id));
     }
 
     // Scenario 7 (D1): Sync's review opens the Call's page, where an unsent Call offers Edit call.

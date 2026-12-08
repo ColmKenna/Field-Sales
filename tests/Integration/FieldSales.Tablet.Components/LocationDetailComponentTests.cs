@@ -104,16 +104,34 @@ public sealed class LocationDetailComponentTests
         Assert.Equal(2, screen.Renderer.Buttons(screen.Id).Count);
     }
 
-    [Fact]
-    public async Task Should_ShowHistoryUnavailable_When_NoHistorySourceExists()
+    [Fact] // WI-075 D2
+    public async Task Should_SayNoRecentCallsOrOrders_When_NothingWasSentFromTheShop()
     {
         await using var screen = new Screen((_, _) => Shop());
         await screen.Open(ShopId);
-        string text = screen.Renderer.Text(screen.Id);
-        Assert.Contains("Recent calls aren't available on this tablet yet.", text);
-        Assert.Contains("Recent orders aren't available on this tablet yet.", text);
+        Assert.Contains(RecentSentWork.None, screen.Renderer.Text(screen.Id));
         Assert.DoesNotContain("/calls/", string.Join(" ", screen.Renderer.AttributeValues(screen.Id, "href")));
         Assert.DoesNotContain("/orders/", string.Join(" ", screen.Renderer.AttributeValues(screen.Id, "href")));
+    }
+
+    [Fact] // WI-075 D2, S1: each sent item opens read-only from the shop
+    public async Task Should_ListTheShopsSentOrdersAndCalls_When_TheTabletSentSome()
+    {
+        Guid order = Guid.NewGuid(), call = Guid.NewGuid();
+        await using var screen = new Screen((_, _) => Shop());
+        screen.Tablet.Recent = (_, id) => id == ShopId ?
+        [
+            new(UnsentKind.Order, order, "Order · 2 lines · Accepted, partly sent", DateTimeOffset.UnixEpoch.AddDays(2)),
+            new(UnsentKind.Call, call, "Call 3 Sep · In person · Pitch notes", DateTimeOffset.UnixEpoch.AddDays(1))
+        ] : [];
+        await screen.Open(ShopId);
+
+        string text = screen.Renderer.Text(screen.Id);
+        Assert.Contains("Order · 2 lines · Accepted, partly sent", text);
+        Assert.Contains("Call 3 Sep · In person · Pitch notes", text);
+        Assert.DoesNotContain(RecentSentWork.None, text);
+        Assert.Equal([$"/locations/{ShopId}/orders/{order}", $"/locations/{ShopId}/calls/{call}"],
+            screen.Renderer.AttributeValues(screen.Id, "href").Where(href => href.Contains("/orders/") || href.Contains("/calls/")));
     }
 
     [Fact]

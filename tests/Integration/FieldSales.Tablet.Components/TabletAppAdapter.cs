@@ -22,6 +22,8 @@ public sealed class TabletApp
     public Task<TabletEntry> EnterAsync() => Enter();
     public Task<TabletEntry> EnterOnArrivalAsync() => EnterAsync();
     public OfflineLocationDetail? ReadLocation(string rep, Guid id) => Read(rep, id);
+    public Func<string, Guid, IReadOnlyList<RecentItem>> Recent { get; set; } = (_, _) => [];
+    public IReadOnlyList<RecentItem> ReadRecent(string rep, Guid locationId) => Recent(rep, locationId);
     public Func<long, Task<IReadOnlyList<UnsentKind>>> ReadKinds { get; set; } = _ => Task.FromResult<IReadOnlyList<UnsentKind>>([]);
     public Func<long, Task<bool>> End { get; set; } = _ => Task.FromResult(false);
     public Task<IReadOnlyList<UnsentKind>> ReadUnsentKindsAsync(long version) => ReadKinds(version);

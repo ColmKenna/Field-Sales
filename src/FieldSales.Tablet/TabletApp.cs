@@ -254,6 +254,9 @@ public sealed class TabletApp : IDisposable
         new SnapshotStore(device.Workspace(rep), clock).ReadSentOrderStatus(order.Id) is { } status
             ? SentOrderText.For(status, order.Lines, clock.GetUtcNow()) : null;
 
+    /// <summary>T-05's Recent list (WI-075 D2): this shop's sent calls and orders, newest five.</summary>
+    public IReadOnlyList<RecentItem> ReadRecent(string rep, Guid locationId) => RecentSentWork.Read(device.Workspace(rep), locationId, clock);
+
     public OrderResult FlagOrder(string rep, Guid orderId, bool flagged, string? note) =>
         new OrderStore(device.Workspace(rep), clock).SetFlag(orderId, flagged, note);
 
