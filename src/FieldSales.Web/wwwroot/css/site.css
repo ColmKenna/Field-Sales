@@ -168,3 +168,15 @@ p { line-height: 1.6; }
 .permission-removal-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
 .permission-modes { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1rem 0; }
 .permission-modes [aria-current="page"] { font-weight: 700; text-decoration-thickness: .15em; }
+
+/* WI-069: the Worklist and head office's order views (H-01, H-31, H-02). */
+.worklist-heading { display: flex; align-items: baseline; gap: 1rem; }
+.worklist { margin-block: 1.5rem; padding: 1.25rem; border: 1px solid #d7dee6; border-radius: .6rem; background: #fff; }
+.worklist-orders { text-align: end; font-size: .9rem; }
+.order-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-block: 1.5rem; padding: 1.25rem; border: 1px solid #d7dee6; border-radius: .6rem; background: #fff; }
+.order-list, .order-lines { width: 100%; border-collapse: collapse; }
+.order-list th, .order-list td, .order-lines th, .order-lines td { padding: .5rem; border-bottom: 1px solid #d7dee6; text-align: start; }
+.order-value { text-align: end; font-variant-numeric: tabular-nums; }
+.order-line-code { color: #5b6773; font-size: .85rem; }
+.order-totals { display: grid; grid-template-columns: max-content max-content; gap: .25rem 2rem; justify-content: end; margin-block: 1.5rem; }
+.order-totals dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }

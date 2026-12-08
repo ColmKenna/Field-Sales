@@ -1,0 +1,57 @@
+@page "/HeadOffice/Orders/{id:guid}"
+@model FieldSales.Web.Pages.HeadOffice.Orders.DetailModel
+@using FieldSales.Web.Pages.HeadOffice.Orders
+@{
+    ViewData["Title"] = $"Order {Model.Order.Reference}";
+}
+<p><a asp-page="Index">&lt; Back</a></p>
+<header class="order-record-heading">
+    <h1>@Model.Order.Reference <span>@Model.Order.Location</span></h1>
+    <p data-order-provenance>@Model.Provenance</p>
+    @if (Model.PendingNote is not null)
+    {
+        <p data-order-status>@Model.PendingNote</p>
+    }
+</header>
+<section aria-labelledby="notes-heading">
+    <h2 id="notes-heading">Notes on this order</h2>
+    @if (Model.Order.Notes.Count == 0)
+    {
+        <p>No notes on this order.</p>
+    }
+    else
+    {
+        <ul>
+            @foreach (string note in Model.Order.Notes)
+            {
+                <li>@note</li>
+            }
+        </ul>
+    }
+</section>
+<section aria-labelledby="lines-heading">
+    <h2 id="lines-heading">Lines (@Model.Order.Lines.Count)</h2>
+    <table class="order-lines" aria-labelledby="lines-heading">
+        <thead>
+            <tr><th scope="col">Product</th><th scope="col">Quantity</th><th scope="col">Price</th><th scope="col">Price from</th><th scope="col">Amount</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var line in Model.Order.Lines)
+            {
+                <tr data-line="@line.ProductCode">
+                    <td>@line.ProductName <span class="order-line-code">@line.ProductCode</span></td>
+                    <td>@OrderDisplay.Quantity(line.Quantity, line.Unit)</td>
+                    <td>@OrderDisplay.Money(line.Price)</td>
+                    <td>@line.PriceLabel</td>
+                    <td class="order-value">@OrderDisplay.Money(line.Amount)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</section>
+<dl class="order-totals">
+    <dt>Total as captured</dt>
+    <dd data-total-captured>@OrderDisplay.Money(Model.Order.TotalAsCaptured)</dd>
+    <dt>Total accepted</dt>
+    <dd data-total-accepted>@(Model.Order.TotalAccepted is decimal accepted ? OrderDisplay.Money(accepted) : "— not accepted yet")</dd>
+</dl>
