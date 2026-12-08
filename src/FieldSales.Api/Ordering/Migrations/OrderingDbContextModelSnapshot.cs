@@ -30,6 +30,11 @@ namespace FieldSales.Api.Ordering.Migrations
                     b.Property<int>("Sequence")
                         .HasColumnType("int");
 
+                    b.Property<string>("Actor")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
                     b.Property<string>("Cause")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -55,6 +60,8 @@ namespace FieldSales.Api.Ordering.Migrations
                     b.ToTable("OrderLifecycleEvents", null, t =>
                         {
                             t.HasTrigger("TR_OrderLifecycleEvents_AppendOnly");
+
+                            t.HasCheckConstraint("CK_OrderLifecycleEvents_Actor", "([Cause] = 'HeadOffice' AND LEN([Actor]) > 0) OR ([Cause] <> 'HeadOffice' AND [Actor] IS NULL)");
 
                             t.HasCheckConstraint("CK_OrderLifecycleEvents_Step", "[Sequence] >= 1 AND DATEPART(TZOFFSET, [OccurredUtc]) = 0\nAND (([Sequence] = 1 AND [FromStatus] IS NULL) OR ([Sequence] > 1 AND [FromStatus] IS NOT NULL))");
                         });
@@ -308,6 +315,18 @@ namespace FieldSales.Api.Ordering.Migrations
                     b.Property<DateTimeOffset?>("DueUtc")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<string>("HeldBy")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTimeOffset?>("HeldUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("HoldNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<Guid>("LocationId")
                         .HasColumnType("uniqueidentifier");
 
@@ -316,6 +335,18 @@ namespace FieldSales.Api.Ordering.Migrations
 
                     b.Property<DateTimeOffset>("ReceivedUtc")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("RejectedBy")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTimeOffset?>("RejectedUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<DateTimeOffset>("SnapshotBuiltUtc")
                         .HasColumnType("datetimeoffset");
@@ -347,6 +378,8 @@ namespace FieldSales.Api.Ordering.Migrations
                     b.ToTable("Orders", null, t =>
                         {
                             t.HasCheckConstraint("CK_Orders_Acceptance", "([DueUtc] IS NULL OR DATEPART(TZOFFSET, [DueUtc]) = 0)\nAND (([Status] = 'Accepted' AND [AcceptedUtc] IS NOT NULL AND DATEPART(TZOFFSET, [AcceptedUtc]) = 0)\n    OR ([Status] <> 'Accepted' AND [AcceptedUtc] IS NULL))");
+
+                            t.HasCheckConstraint("CK_Orders_Decisions", "(([HoldNote] IS NULL AND [HeldUtc] IS NULL AND [HeldBy] IS NULL)\n    OR (LEN([HoldNote]) > 0 AND DATEPART(TZOFFSET, [HeldUtc]) = 0 AND LEN([HeldBy]) > 0))\nAND ([Status] <> 'Held' OR [HeldUtc] IS NOT NULL)\nAND (([Status] = 'Rejected' AND LEN([RejectionReason]) > 0 AND DATEPART(TZOFFSET, [RejectedUtc]) = 0 AND LEN([RejectedBy]) > 0)\n    OR ([Status] <> 'Rejected' AND [RejectionReason] IS NULL AND [RejectedUtc] IS NULL AND [RejectedBy] IS NULL))");
 
                             t.HasCheckConstraint("CK_Orders_Received", "[LocationId] <> '00000000-0000-0000-0000-000000000000' AND [OrderedById] <> '00000000-0000-0000-0000-000000000000'\nAND LEN([CapturingRep]) > 0 AND LEN([SnapshotVersion]) > 0 AND DATEPART(TZOFFSET, [ReceivedUtc]) = 0");
                         });
