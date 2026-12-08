@@ -47,9 +47,11 @@ public static class Snapshots
         int minor = int.Parse(version.Split('.')[1], System.Globalization.CultureInfo.InvariantCulture);
         bool history = minor >= 3;
         bool pricing = minor >= 6;
+        bool sent = minor >= 7;
         return new(manifest, shops, categories, items, prices, version == "1.0" ? null : [],
             history ? [] : null, history ? [] : null, minor >= 4 ? [] : null,
-            pricing ? [] : null, pricing ? [] : null, pricing ? [] : null, pricing ? [] : null);
+            pricing ? [] : null, pricing ? [] : null, pricing ? [] : null, pricing ? [] : null,
+            sent ? [] : null, sent ? [] : null);
     }
 }
 

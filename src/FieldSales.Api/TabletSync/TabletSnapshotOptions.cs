@@ -11,4 +11,8 @@ public sealed class TabletSnapshotOptions
     /// <summary>How many of a Location's most recent Accepted Orders feed its Suggested List (T-5.4.1). Default 3.</summary>
     [Range(1, 10)]
     public int SuggestedListOrderCount { get; set; } = 3;
+
+    /// <summary>How many days back the rep's own orders carry their status to the tablet (T-7.5.1, WI-075 D1). Default 30.</summary>
+    [Range(1, 365)]
+    public int SentOrderDays { get; set; } = 30;
 }

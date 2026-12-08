@@ -503,7 +503,9 @@ public sealed partial class NewOrderComponentTests
             {
                 if (frames[index].FrameType != RenderTreeFrameType.Element || frames[index].ElementName != "button") continue;
                 RenderTreeFrame[] button = frames.Skip(index + 1).Take(frames[index].ElementSubtreeLength - 1).ToArray();
-                yield return (TextOf(button), button.Single(frame => frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == "onclick").AttributeEventHandlerId);
+                // Only buttons the rep can press: a disabled one with no handler (WI-075's Open on website) isn't listed.
+                RenderTreeFrame[] click = [.. button.Where(frame => frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == "onclick")];
+                if (click.Length == 1) yield return (TextOf(button), click[0].AttributeEventHandlerId);
             }
         }
     }

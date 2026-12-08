@@ -86,7 +86,7 @@ public sealed class TabletCustomerPricingTests(TabletSnapshotFixture fixture) : 
 
         TabletSnapshot snapshot = await _app.SyncAsync("colm");
 
-        Assert.Equal("1.6", snapshot.Manifest.Version);
+        Assert.Equal("1.7", snapshot.Manifest.Version);
         Assert.Equal([new SnapshotPriceTier(world.TierB, "Tier B", SnapshotTierShapes.Percentage, 8m)], snapshot.PriceTiers!);
         Assert.Equal([new SnapshotCustomerTier(world.HickeysCustomer, world.TierB)], snapshot.CustomerTiers!);
         Assert.Equal([new SnapshotPriceTierTerm(world.TierB, world.Spf30, null, 10.50m)], snapshot.PriceTierTerms!);

@@ -16,8 +16,10 @@ internal sealed class SnapshotDocumentReader(Stream input, int maximumBufferByte
     private static readonly string[] HistoryFamilies = ["lastStockCheckLines", "recentOrderLines"];
     // 1.6 (T-6.4.2): what the tablet prices with.
     private static readonly string[] PricingFamilies = ["priceTiers", "priceTierTerms", "customerTiers", "quantityBreaks"];
+    // 1.7 (T-7.5.1): the status of the rep's own recent orders and their despatches.
+    private static readonly string[] SentOrderFamilies = ["sentOrders", "orderDespatches"];
     internal static readonly string[] Families = [.. OriginalFamilies, "productAttributes", .. HistoryFamilies, "lastCallLowLines",
-        .. PricingFamilies];
+        .. PricingFamilies, .. SentOrderFamilies];
     private byte[] buffer = new byte[Math.Min(64 * 1024, maximumBufferBytes)];
     private int start, length;
     private bool final;
@@ -28,7 +30,7 @@ internal sealed class SnapshotDocumentReader(Stream input, int maximumBufferByte
         RequireToken(JsonTokenType.StartObject, ct);
         HashSet<string> seen = new(StringComparer.Ordinal);
         bool hasManifest = false;
-        bool requiresAttributes = false, requiresHistory = false, requiresLastCall = false, requiresPricing = false;
+        bool requiresAttributes = false, requiresHistory = false, requiresLastCall = false, requiresPricing = false, requiresSentOrders = false;
         while (true)
         {
             var (token, name) = Token(ct);
@@ -46,6 +48,7 @@ internal sealed class SnapshotDocumentReader(Stream input, int maximumBufferByte
                 requiresHistory = minor >= 3;
                 requiresLastCall = minor >= 4;
                 requiresPricing = minor >= 6;
+                requiresSentOrders = minor >= 7;
                 hasManifest = true;
             }
             else if (Families.Contains(name))
@@ -66,7 +69,8 @@ internal sealed class SnapshotDocumentReader(Stream input, int maximumBufferByte
             || (requiresAttributes && !seen.Contains("productAttributes"))
             || (requiresHistory && HistoryFamilies.Any(family => !seen.Contains(family)))
             || (requiresLastCall && !seen.Contains("lastCallLowLines"))
-            || (requiresPricing && PricingFamilies.Any(family => !seen.Contains(family))))
+            || (requiresPricing && PricingFamilies.Any(family => !seen.Contains(family)))
+            || (requiresSentOrders && SentOrderFamilies.Any(family => !seen.Contains(family))))
             throw new InvalidDataException("The snapshot is missing a required field.");
         // Read to the end so the plain hash covers every byte.
         while (true)

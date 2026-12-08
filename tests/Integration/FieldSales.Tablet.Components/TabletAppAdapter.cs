@@ -118,6 +118,8 @@ public sealed class TabletApp
     public OrderResult RemoveOrderLine(string rep, Guid orderId, Guid lineId, bool deleteOrderIfLast) => RemoveLine(rep, orderId, lineId, deleteOrderIfLast);
     public Func<string, Guid, OrderResult> Reopen { get; set; } = (_, _) => new OrderResult(null, "Not set up in this test.");
     public OrderResult ReopenOrder(string rep, Guid orderId) => Reopen(rep, orderId);
+    public Func<string, TabletOrder, SentOrderSummary?> SentSummary { get; set; } = (_, _) => null;
+    public SentOrderSummary? ReadSentOrderSummary(string rep, TabletOrder order) => SentSummary(rep, order);
     public Func<string, Guid, bool, string?, OrderResult> Flag { get; set; } = (_, _, _, _) => new OrderResult(null, "Not set up in this test.");
     public OrderResult FlagOrder(string rep, Guid orderId, bool flagged, string? note) => Flag(rep, orderId, flagged, note);
     public Func<string, Guid, bool, OrderResult> DeleteWork { get; set; } = (_, _, _) => new OrderResult(null, "Not set up in this test.");

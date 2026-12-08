@@ -1,0 +1,26 @@
+@namespace FieldSales.Tablet.Components.Shared
+@* T-08 (T-7.5.1): a sent item's last known status and the way to the website, rendered inline in the order or call screen by
+   SentItemPanel.For. The status line carries "as of" only when the last Sync was before today (T8.1); a rejected order's reason
+   sits beneath it. "Open on website" is always shown: offline it is disabled with "Needs a connection" (T8.2); with signal it
+   stays disabled until the website's order and call pages exist (MI-50, WI-075 D8). *@
+
+@code {
+    public const string OpenOnWebsite = "Open on website";
+    public const string NeedsAConnection = "Needs a connection";
+    public const string NotOnWebsiteYet = "Not on the website yet";
+
+    /// <summary>The status (none for a call, or an order the last Sync didn't carry) and Open on website in its state.</summary>
+    public static RenderFragment For(string? headline, string? reason, bool connected) => @<text>
+        @if (headline is not null)
+        {
+            <section class="sent-status" aria-label="Status">
+                <p class="sent-headline" role="status">@headline</p>
+                @if (reason is not null) { <p class="sent-reason">@reason</p> }
+            </section>
+        }
+        <div class="sent-website">
+            <button type="button" class="secondary" disabled aria-describedby="website-reason">@OpenOnWebsite</button>
+            <span id="website-reason" class="sent-website-reason">@(connected ? NotOnWebsiteYet : NeedsAConnection)</span>
+        </div>
+    </text>;
+}

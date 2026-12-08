@@ -131,6 +131,13 @@ a:focus-visible, button:focus-visible { outline: 3px solid #c77f09; outline-offs
 .ready-notice { margin: 16px 0; padding: 16px 20px; border-left: 6px solid #2f7d4f; background: #e8f3ec; font-weight: 600; }
 .unsent-summary { font-weight: 600; }
 .order-actions { display: flex; gap: 16px; flex-wrap: wrap; }
+.sent-status { margin: 16px 0; padding: 16px 20px; border-left: 6px solid var(--line); background: var(--surface); }
+.sent-headline { margin: 0; font-size: 1.2rem; font-weight: 600; }
+.sent-reason { margin: 8px 0 0; }
+.sent-website { display: flex; align-items: center; gap: 16px; margin: 16px 0; }
+.sent-website button { min-height: 56px; }
+.sent-website-reason { color: var(--muted); }
+.order-lines .line-despatch { grid-column: 1 / -1; color: var(--muted); }
 .rep-flag { margin-top: 24px; padding: 16px 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .rep-flag-ask { display: flex; align-items: center; gap: 12px; min-height: 56px; font-weight: 600; }
 .rep-flag-ask input { width: 28px; height: 28px; }

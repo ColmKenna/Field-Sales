@@ -105,7 +105,7 @@ public sealed class SnapshotStockHistoryTests : IDisposable
         {
             connection.Open();
             using SqliteCommand command = connection.CreateCommand();
-            command.CommandText = "DROP TABLE last_stock_check_lines; DROP TABLE recent_order_lines; DROP TABLE last_call_low_lines; DROP TABLE recent_order_quantities; DROP TABLE price_tier_terms; DROP TABLE price_tiers; DROP TABLE customer_tiers; DROP TABLE quantity_breaks; "
+            command.CommandText = "DROP TABLE last_stock_check_lines; DROP TABLE recent_order_lines; DROP TABLE last_call_low_lines; DROP TABLE recent_order_quantities; DROP TABLE price_tier_terms; DROP TABLE price_tiers; DROP TABLE customer_tiers; DROP TABLE quantity_breaks; DROP TABLE order_despatches; DROP TABLE sent_orders; "
                 + "PRAGMA user_version=2;";
             command.ExecuteNonQuery();
         }
@@ -121,7 +121,7 @@ public sealed class SnapshotStockHistoryTests : IDisposable
             connection.Open();
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText = "PRAGMA user_version";
-            Assert.Equal(6L, command.ExecuteScalar()); // Through formats 3, 4 and 5 to the current format 6.
+            Assert.Equal(7L, command.ExecuteScalar()); // Through formats 3 to 6 to the current format 7.
         }
         TabletSnapshot next = WithHistory();
         await tablet.SyncAsync(next);

@@ -35,6 +35,10 @@
         {
             <p class="ready-notice" role="status">@notice</p>
         }
+        @if (Standing == OrderStanding.Sent)
+        {
+            @SentItemPanel.For(sentSummary?.Headline, sentSummary?.Reason, Tablet.Connected)
+        }
         @if (CanAdd)
         {
             @* T7.1: the Low list is a tab, its count always in view. "Search all" joins when Ranges split the pad from the catalogue. *@
@@ -110,6 +114,8 @@
                             <span class="line-total">@Money(line.Price.Amount * line.Quantity)</span>
                             @if (index is not null && !index.Contains(line.ProductId))
                             { <span class="captured-line-notice">@OrderStore.NoLongerAvailable</span> }
+                            @if (sentSummary?.Lines.GetValueOrDefault(line.Id) is { } despatched)
+                            { <span class="line-despatch" data-line-despatch="@despatched">@despatched</span> }
                             @if (Marker(line) is { } marker)
                             { <span class="quantity-marker" data-quantity-marker="@marker"><span aria-hidden="true">(!) </span>@marker</span> }
                             @if (editingLine == line.Id) { @ChangeLine(line) }
@@ -176,6 +182,8 @@
     // The standing last read from the tablet; Sending, Sent and Needs Attention can only change by reading again.
     private OrderStanding readStanding = OrderStanding.New;
     private DateTimeOffset? sentUtc;
+    // T-7.5.1: the sent order's last known status, from the downloaded day; null when the last Sync didn't carry it.
+    private SentOrderSummary? sentSummary;
     private Guid? editingLine;
     private string editText = "";
     private string? lineError;
@@ -259,14 +267,18 @@
     {
         OrderStanding.ReadyToSend => "Ready to Send. It goes to head office at your next Sync.",
         OrderStanding.Sending => OrderStore.SendingUnconfirmed,
+        OrderStanding.Sent when sentSummary is not null => null, // T-08: the status line says it (SentOrderPanel).
         OrderStanding.Sent => sentUtc is { } at
-            ? $"Sent {at.ToLocalTime().ToString("d MMM HH:mm", CultureInfo.InvariantCulture)}. It can't be changed on this tablet."
-            : "Sent. It can't be changed on this tablet.",
+            ? $"Sent {at.ToLocalTime().ToString("d MMM HH:mm", CultureInfo.InvariantCulture)}. {NextSync}"
+            : $"Sent. {NextSync}",
         OrderStanding.NeedsAttention => "This order needs attention. Review it from Sync.",
         OrderStanding.InProgress when detail is not { IsAssigned: true } =>
             $"{OrderStore.NotAssigned} You can change or remove its lines but not add products.",
         _ => null
     };
+
+    /// <summary>WI-075 D7: a sent order the last Sync didn't carry, sent since it or too long ago.</summary>
+    public const string NextSync = "Its status comes with your next Sync.";
 
     /// <summary>A question the rep answers before an order goes: Delete order, or removing its last line (US-013 S3, S4).</summary>
     private sealed record Confirmation(string Question, string Yes, string No, Guid? LineId)
@@ -442,6 +454,7 @@
     protected override void Clear()
     {
         rep = null; detail = null; index = null; order = null; problem = null; readStanding = OrderStanding.New; sentUtc = null;
+        sentSummary = null;
         savedCall = null; carried = null; orderedQuantities = NoQuantities; ResetEntry();
     }
 
@@ -528,6 +541,7 @@
             ProductSearchIndex? readIndex = null;
             LocationPrices readPrices = LocationPrices.None;
             OrderView? readView = null;
+            SentOrderSummary? readSent = null;
             TabletCall? readCall = null;
             CarriedLow? readCarried = null;
             IReadOnlyDictionary<Guid, IReadOnlyList<OrderedQuantity>> readQuantities = NoQuantities;
@@ -540,6 +554,8 @@
                 readPrices = Tablet.ReadLocationPrices(repSubject, shop);
                 readIndex = readPrices.Apply(Tablet.ReadProductIndex(repSubject));
                 readView = Tablet.ReadOrderView(repSubject, id);
+                // T-7.5.1: a sent order's last known status, from the downloaded day.
+                if (readView is { Standing: OrderStanding.Sent }) readSent = Tablet.ReadSentOrderSummary(repSubject, readView.Order);
                 // T-5.1.6: from the downloaded day, so the marker works offline (S18).
                 readQuantities = Tablet.ReadOrderedQuantities(repSubject, shop, readIndex);
                 // T-5.1.4 D4: once the Call is saved, its Low marks come from the saved Call.
@@ -551,6 +567,7 @@
             rep = repSubject; detail = readDetail; index = readIndex; prices = readPrices; savedCall = readCall; carried = readCarried;
             orderedQuantities = readQuantities;
             order = readView?.Order; readStanding = readView?.Standing ?? OrderStanding.New; sentUtc = readView?.SentUtc;
+            sentSummary = readSent;
             if (order is not null && order.LocationId != shop) problem = "This order is for a different shop.";
         }
         catch (Exception error) when (error is InvalidDataException or IOException or Microsoft.Data.Sqlite.SqliteException)
