@@ -33,7 +33,9 @@ public sealed class ReceivedWork
 /// <remarks><see cref="Accepted"/> feeds the Suggested List's "Ordered recently" (T-5.4.1). Nothing sets it yet: acceptance at
 /// the cut-off arrives with T-7.1.1 (WI-067), so until then every received order stays Pending (WI-049 D1). Every move
 /// between these is recorded as an <see cref="OrderLifecycleEvent"/>.</remarks>
-public enum OrderLifecycleStatus { Pending, Accepted }
+/// <summary>Where an order is in its lifecycle. Pending waits for its cut-off; head office may Hold it, which keeps the cut-off
+/// from accepting it, or Reject it, which ends it (T-7.2.1, H2.9).</summary>
+public enum OrderLifecycleStatus { Pending, Accepted, Held, Rejected }
 
 /// <summary>An order received from a tablet. Its lines stay in the received body; this row holds what the order
 /// lifecycle needs to find it.</summary>
@@ -55,8 +57,22 @@ public sealed class ReceivedOrder
     /// schedule later changes. Empty while acceptance is switched off; the acceptance job then gives it the first cut-off
     /// after it next runs.</summary>
     public DateTimeOffset? DueUtc { get; private set; }
-    /// <summary>When the order was actually accepted, which is later than <see cref="DueUtc"/> after an outage.</summary>
+    /// <summary>When the order was actually accepted, which is later than <see cref="DueUtc"/> after an outage, or earlier when
+    /// head office released it from a hold.</summary>
     public DateTimeOffset? AcceptedUtc { get; private set; }
+
+    public const int MaximumHoldNoteLength = 500;
+    public const int MaximumRejectionReasonLength = 200;
+
+    /// <summary>Head office's internal note on why the order was held; never shown to the rep or customer. Kept after the order is
+    /// released or rejected, as the record of the hold.</summary>
+    public string? HoldNote { get; private set; }
+    public DateTimeOffset? HeldUtc { get; private set; }
+    public string? HeldBy { get; private set; }
+    /// <summary>Why head office rejected the order; the rep and customer see it.</summary>
+    public string? RejectionReason { get; private set; }
+    public DateTimeOffset? RejectedUtc { get; private set; }
+    public string? RejectedBy { get; private set; }
 
     public static ReceivedOrder Pending(TabletOrder order, DateTimeOffset receivedUtc, DateTimeOffset? dueUtc) => new()
     {
@@ -77,6 +93,59 @@ public sealed class ReceivedOrder
         Status = OrderLifecycleStatus.Accepted;
         AcceptedUtc = acceptedUtc.ToUniversalTime();
     }
+
+    /// <summary>Holds a Pending order so its cut-off doesn't accept it (H2.9). Allowed while the order is still Pending, even after
+    /// its cut-off time if the acceptance job hasn't reached it: the status, read and saved as a concurrency token, decides
+    /// which of the two happens.</summary>
+    public void Hold(string note, string by, DateTimeOffset at)
+    {
+        Require(OrderLifecycleStatus.Pending, "held");
+        HoldNote = Text(note, MaximumHoldNoteLength, nameof(note));
+        HeldBy = Actor(by);
+        HeldUtc = at.ToUniversalTime();
+        Status = OrderLifecycleStatus.Held;
+    }
+
+    /// <summary>Rejects a Pending or Held order with a reason the rep and customer see. Rejected is final.</summary>
+    public void Reject(string reason, string by, DateTimeOffset at)
+    {
+        if (Status is not (OrderLifecycleStatus.Pending or OrderLifecycleStatus.Held))
+            throw new InvalidOperationException($"Only a Pending or Held order can be rejected; order {Id} is {Status}.");
+        RejectionReason = Text(reason, MaximumRejectionReasonLength, nameof(reason));
+        RejectedBy = Actor(by);
+        RejectedUtc = at.ToUniversalTime();
+        Status = OrderLifecycleStatus.Rejected;
+    }
+
+    /// <summary>Releases a held order: it is accepted at once, whatever its cut-off (H2.9). The caller records the step and saves
+    /// the warehouse release in the same transaction, as acceptance at the cut-off does.</summary>
+    public void Release(DateTimeOffset at)
+    {
+        Require(OrderLifecycleStatus.Held, "released");
+        Status = OrderLifecycleStatus.Accepted;
+        AcceptedUtc = at.ToUniversalTime();
+    }
+
+    /// <summary>A hold note or rejection reason, trimmed; or why it can't be used.</summary>
+    public static string? TextProblem(string? text, int maximumLength) => text?.Trim() switch
+    {
+        null or "" => "is required.",
+        var trimmed when trimmed.Length > maximumLength => $"must be at most {maximumLength} characters.",
+        var trimmed when trimmed.Any(character => char.IsControl(character) && character is not ('\r' or '\n')) => "can't contain control characters.",
+        _ => null
+    };
+
+    private void Require(OrderLifecycleStatus status, string action)
+    {
+        if (Status != status)
+            throw new InvalidOperationException($"Only a {status} order can be {action}; order {Id} is {Status}.");
+    }
+
+    private static string Text(string text, int maximumLength, string name) =>
+        TextProblem(text, maximumLength) is { } problem ? throw new ArgumentException($"The {name} {problem}", name) : text.Trim();
+
+    private static string Actor(string by) =>
+        string.IsNullOrWhiteSpace(by) ? throw new ArgumentException("Say who made the decision.", nameof(by)) : by;
 }
 
 /// <summary>A Call received from a tablet (T-5.3.1). Its full record stays in the received body; this row and its stock

@@ -8,7 +8,7 @@ namespace FieldSales.Web.Tests;
 /// <summary>WI-069 agreed scenarios W1, L1, L2, L5, L6, R1, R2 and R3: the Worklist (H-01), the order list (H-31) and the order
 /// record (H-02) against scripted API replies. The list's filters and values are covered by OrderViewApiTests.</summary>
 [Trait("Category", "Integration")]
-public sealed class OrderViewPageTests
+public sealed partial class OrderViewPageTests
 {
     // Thursday 1 October 2026; Dublin is an hour ahead of UTC.
     private static readonly DateOnly Day = new(2026, 10, 1);
@@ -127,17 +127,16 @@ public sealed class OrderViewPageTests
         Assert.Contains("<dd data-total-accepted>€170.91</dd>", html);
     }
 
-    [Fact]
-    public async Task Should_OfferNoDecisionOrEditControls_When_ViewingAnOrder()
+    [Fact] // WI-070 amended R2: decisions come only before the cut-off, so an accepted order offers none.
+    public async Task Should_OfferNoDecisionOrEditControls_When_ViewingAnAcceptedOrder()
     {
         using OrderReplyHandler api = new();
         await using StaffWebsiteFactory website = new(api);
         using HttpClient browser = website.CreateBrowser();
         await SignInAsync(browser);
 
-        foreach (Guid order in new[] { Careys, Byrnes })
         {
-            string html = await PageAsync(browser, $"/HeadOffice/Orders/{order}");
+            string html = await PageAsync(browser, $"/HeadOffice/Orders/{Careys}");
             string main = Between(html, "<main", "</main>");
             Assert.DoesNotContain("<form", main);
             Assert.DoesNotContain("<input", main);
@@ -163,7 +162,7 @@ public sealed class OrderViewPageTests
         Assert.Contains("Notes on this order", notes);
         Assert.Contains("No notes on this order.", notes);
         // Pending: no accepted total yet, and the cut-off it waits for.
-        Assert.Contains("<p data-order-status>Pending - accepted at 4pm</p>", html);
+        Assert.Contains("<p data-order-status>Pending - accepted at 4pm unless held</p>", html);
         Assert.Contains("<dd data-total-accepted>— not accepted yet</dd>", html);
     }
 
@@ -193,11 +192,11 @@ public sealed class OrderViewPageTests
     }
 
     /// <summary>Answers the order list with three of today's Pending orders and the two records; anything else fails the test.</summary>
-    private sealed class OrderReplyHandler : HttpMessageHandler
+    private sealed partial class OrderReplyHandler : HttpMessageHandler
     {
         public string? ListQuery { get; private set; }
 
-        private static OrderListPage List => new(Day, Day, OrderViewContract.Pending, 1, 41,
+        private OrderListPage List => new(Day, Day, OrderViewContract.Pending, 1, 41,
             [
                 new OrderListItem(Byrnes, "O-1A2B3C4D", "Byrne's, Aughrim", "Colm Kenna", OrderViewContract.Pending, FourPm, 412.60m),
                 new OrderListItem(Careys, "O-5E6F7A8B", "Carey's Pharmacy, Arklow", "Colm Kenna", OrderViewContract.Pending,
@@ -206,7 +205,7 @@ public sealed class OrderViewPageTests
                     OrderViewContract.Pending, null, 84.40m)
             ], 58, 41, new TimeOnly(16, 0),
             [new OrderListChoice(Byrnes.ToString(), "Byrne's, Aughrim"), new OrderListChoice(Careys.ToString(), "Carey's Pharmacy, Arklow")],
-            [new OrderListChoice("colm", "Colm Kenna"), new OrderListChoice("aoife", "Aoife Byrne")]);
+            [new OrderListChoice("colm", "Colm Kenna"), new OrderListChoice("aoife", "Aoife Byrne")], DayHeld);
 
         private static OrderRecord Record(Guid id) => id == Careys
             ? new(Careys, "O-5E6F7A8B", "Carey's Pharmacy, Arklow", "Colm Kenna", new DateOnly(2026, 9, 21),
@@ -218,20 +217,21 @@ public sealed class OrderViewPageTests
                 ], 170.91m, 170.91m)
             : new(Byrnes, "O-1A2B3C4D", "Byrne's, Aughrim", "Colm Kenna", Day, FourPm.AddHours(-3), OrderViewContract.Pending, FourPm,
                 null, [], [new OrderRecordLine("SUN-30", "SPF30 Sun Lotion 200ml", 20m, "Each", 20.63m, "Base price", 412.60m)],
-                412.60m, null);
+                412.60m, null, Actions: [OrderViewContract.Hold, OrderViewContract.Reject]);
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Assert.Equal("test-access-token", request.Headers.Authorization!.Parameter);
             string path = request.RequestUri!.AbsolutePath;
             if (request.Method == HttpMethod.Get && path == OrderViewContract.OrdersPath)
             {
                 ListQuery = request.RequestUri.PathAndQuery;
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(List) });
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(List) };
             }
             foreach (Guid id in new[] { Byrnes, Careys })
                 if (request.Method == HttpMethod.Get && path == OrderViewContract.OrderPath(id))
-                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(Record(id)) });
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(Record(id)) };
+            if (await DecideAsync(request, cancellationToken) is { } decided) return decided;
             throw new InvalidOperationException($"Unexpected request: {request.Method} {request.RequestUri}");
         }
     }

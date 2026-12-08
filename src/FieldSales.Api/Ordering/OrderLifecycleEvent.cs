@@ -1,7 +1,7 @@
 namespace FieldSales.Api.Ordering;
 
 /// <summary>Why an order moved in its lifecycle.</summary>
-public enum OrderLifecycleCause { TabletUpload, CutOff }
+public enum OrderLifecycleCause { TabletUpload, CutOff, HeadOffice }
 
 /// <summary>One step an order took in its lifecycle, kept for audit (T-7.1.1). Events are only ever appended: the
 /// database refuses to change or remove one.</summary>
@@ -20,6 +20,8 @@ public sealed class OrderLifecycleEvent
     public OrderLifecycleStatus ToStatus { get; private set; }
     public OrderLifecycleCause Cause { get; private set; }
     public DateTimeOffset OccurredUtc { get; private set; }
+    /// <summary>The Head Office User who made the step, for a <see cref="OrderLifecycleCause.HeadOffice"/> step only.</summary>
+    public string? Actor { get; private set; }
 
     /// <summary>The order's entry into Pending when a tablet's upload is first received.</summary>
     public static OrderLifecycleEvent Received(ReceivedOrder order) => new()
@@ -36,5 +38,13 @@ public sealed class OrderLifecycleEvent
         OrderId = order.Id, Sequence = Math.Max(lastSequence + 1, FirstSequence + 1), FromStatus = OrderLifecycleStatus.Pending,
         ToStatus = OrderLifecycleStatus.Accepted, Cause = OrderLifecycleCause.CutOff,
         OccurredUtc = order.AcceptedUtc ?? throw new InvalidOperationException($"Order {order.Id} hasn't been accepted.")
+    };
+
+    /// <summary>A step head office made by hand (T-7.2.1): a hold, a rejection or a release, after the order's last step.</summary>
+    public static OrderLifecycleEvent ByHeadOffice(ReceivedOrder order, int lastSequence, OrderLifecycleStatus from, string actor,
+        DateTimeOffset occurredUtc) => new()
+    {
+        OrderId = order.Id, Sequence = Math.Max(lastSequence + 1, FirstSequence + 1), FromStatus = from, ToStatus = order.Status,
+        Cause = OrderLifecycleCause.HeadOffice, Actor = actor, OccurredUtc = occurredUtc.ToUniversalTime()
     };
 }

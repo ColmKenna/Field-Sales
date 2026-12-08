@@ -1,5 +1,6 @@
 @page "/HeadOffice/Orders/{id:guid}"
 @model FieldSales.Web.Pages.HeadOffice.Orders.DetailModel
+@using FieldSales.Ordering.Contracts
 @using FieldSales.Web.Pages.HeadOffice.Orders
 @{
     ViewData["Title"] = $"Order {Model.Order.Reference}";
@@ -8,11 +9,67 @@
 <header class="order-record-heading">
     <h1>@Model.Order.Reference <span>@Model.Order.Location</span></h1>
     <p data-order-provenance>@Model.Provenance</p>
-    @if (Model.PendingNote is not null)
+    @if (Model.StatusNote is not null)
     {
-        <p data-order-status>@Model.PendingNote</p>
+        <p data-order-status>@Model.StatusNote</p>
     }
 </header>
+@if (Model.Message is not null)
+{
+    <p role="status">@Model.Message</p>
+}
+@if (Model.Order.Hold is { } hold)
+{
+    <section aria-labelledby="hold-heading">
+        <h2 id="hold-heading">Hold note (internal)</h2>
+        <p data-hold-note>@hold.Text</p>
+        <p>Held by @hold.By, @OrderDisplay.DayAndTime(hold.AtUtc). The rep and customer see "On hold — we'll be in touch", not this note.</p>
+    </section>
+}
+@if (Model.Allows(OrderViewContract.Hold) || Model.Allows(OrderViewContract.Release) || Model.Allows(OrderViewContract.Reject))
+{
+    <section aria-label="Decisions" class="order-decisions">
+        @if (Model.Allows(OrderViewContract.Hold))
+        {
+            <details data-decision="Hold" open="@(Model.OpenDecision == OrderViewContract.Hold)">
+                <summary class="button secondary">Hold...</summary>
+                <form method="post" asp-page-handler="Hold" asp-route-id="@Model.Order.Id">
+                    <label asp-for="Note">Hold note (required, internal)</label>
+                    <textarea asp-for="Note" maxlength="500" rows="2" placeholder="Credit stop - check with accounts"></textarea>
+                    <span asp-validation-for="Note"></span>
+                    <p>A held order isn't accepted at the cut-off until someone releases or rejects it.</p>
+                    <a asp-page="Detail" asp-route-id="@Model.Order.Id">Cancel</a>
+                    <button type="submit" class="button">Hold order</button>
+                </form>
+            </details>
+        }
+        @if (Model.Allows(OrderViewContract.Release))
+        {
+            <details data-decision="Release" open="@(Model.OpenDecision == OrderViewContract.Release)">
+                <summary class="button">Release...</summary>
+                <form method="post" asp-page-handler="Release" asp-route-id="@Model.Order.Id">
+                    <p>Releasing accepts the order now and sends it to the warehouse, whatever its cut-off.</p>
+                    <a asp-page="Detail" asp-route-id="@Model.Order.Id">Cancel</a>
+                    <button type="submit" class="button">Release order</button>
+                </form>
+            </details>
+        }
+        @if (Model.Allows(OrderViewContract.Reject))
+        {
+            <details data-decision="Reject" open="@(Model.OpenDecision == OrderViewContract.Reject)">
+                <summary class="button secondary">Reject...</summary>
+                <form method="post" asp-page-handler="Reject" asp-route-id="@Model.Order.Id">
+                    <label asp-for="Reason">Reason (required, the rep and customer see it)</label>
+                    <input asp-for="Reason" maxlength="200" placeholder="Account on hold" aria-describedby="reason-help" />
+                    <span asp-validation-for="Reason"></span>
+                    <p id="reason-help">Give a reason about the order itself, never a rule or price that changed after it was captured.</p>
+                    <a asp-page="Detail" asp-route-id="@Model.Order.Id">Cancel</a>
+                    <button type="submit" class="button">Reject order</button>
+                </form>
+            </details>
+        }
+    </section>
+}
 <section aria-labelledby="notes-heading">
     <h2 id="notes-heading">Notes on this order</h2>
     @if (Model.Order.Notes.Count == 0)
@@ -53,5 +110,5 @@
     <dt>Total as captured</dt>
     <dd data-total-captured>@OrderDisplay.Money(Model.Order.TotalAsCaptured)</dd>
     <dt>Total accepted</dt>
-    <dd data-total-accepted>@(Model.Order.TotalAccepted is decimal accepted ? OrderDisplay.Money(accepted) : "— not accepted yet")</dd>
+    <dd data-total-accepted>@Model.TotalAccepted</dd>
 </dl>

@@ -31,7 +31,7 @@ public sealed class IndexModel(CatalogueApiClient api) : PageModel
         return Page();
     }
 
-    /// <summary>The footer: "58 orders today · 41 Pending until 4pm".</summary>
+    /// <summary>The footer: "58 orders today · 41 Pending until 4pm · 2 Held", the Held count once there are any.</summary>
     public string Footer
     {
         get
@@ -41,7 +41,7 @@ public sealed class IndexModel(CatalogueApiClient api) : PageModel
             string pending = List.CutOff is TimeOnly cutOff
                 ? $"{List.DayPending} Pending until {OrderDisplay.Hour(cutOff)}"
                 : $"{List.DayPending} Pending";
-            return $"{orders} · {pending}";
+            return List.DayHeld > 0 ? $"{orders} · {pending} · {List.DayHeld} Held" : $"{orders} · {pending}";
         }
     }
 

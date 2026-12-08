@@ -16,7 +16,7 @@ namespace FieldSales.Api.Tests;
 [Trait("Category", "Integration")]
 [Trait("Requires", "SqlServer")]
 [Trait("Area", "Ordering")]
-public sealed class OrderViewApiTests(TabletSnapshotFixture fixture) : IClassFixture<TabletSnapshotFixture>, IAsyncLifetime
+public sealed partial class OrderViewApiTests(TabletSnapshotFixture fixture) : IClassFixture<TabletSnapshotFixture>, IAsyncLifetime
 {
     private static readonly OrderSnapshotRef Morning = new("1.3", new DateTimeOffset(2026, 9, 30, 6, 30, 0, TimeSpan.Zero));
     private static readonly DateTimeOffset ThursdayCutOff = Utc("2026-10-01T15:00:00Z");

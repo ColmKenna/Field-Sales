@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text.Json;
 using FieldSales.Api.Directory;
 using FieldSales.Ordering.Contracts;
@@ -6,8 +7,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Api.Ordering;
 
-/// <summary>Head office's read-only order views (T-7.1.2): the H-31 order list for a business day and the H-02 order record.
-/// Head Office Users only. Nothing here changes an order.</summary>
+/// <summary>Head office's order views (T-7.1.2): the H-31 order list for a business day and the H-02 order record, with the hand
+/// decisions H-02 offers before the cut-off: Hold, Reject and Release (T-7.2.1). Head Office Users only.</summary>
 public static class OrderViewEndpoints
 {
     public static void MapOrderViewEndpoints(this WebApplication app)
@@ -15,7 +16,39 @@ public static class OrderViewEndpoints
         RouteGroupBuilder orders = app.MapGroup(OrderViewContract.OrdersPath).RequireAuthorization(OrderReleaseEndpoints.Policy);
         orders.MapGet("/", ListAsync);
         orders.MapGet("/{id:guid}", ReadAsync);
+        orders.MapPost("/{id:guid}/hold", HoldAsync);
+        orders.MapPost("/{id:guid}/reject", RejectAsync);
+        orders.MapPost("/{id:guid}/release", ReleaseAsync);
     }
+
+    private static async Task<IResult> HoldAsync(Guid id, OrderHoldRequest? request, ClaimsPrincipal user, OrderDecisions decisions,
+        CancellationToken cancellationToken) =>
+        ReceivedOrder.TextProblem(request?.Note, ReceivedOrder.MaximumHoldNoteLength) is { } problem
+            ? Invalid("note", $"The hold note {problem}")
+            : Decided(await decisions.HoldAsync(id, request!.Note!, user.GetStaffSubject()!, cancellationToken), "held",
+                "Only a Pending order can be held.");
+
+    private static async Task<IResult> RejectAsync(Guid id, OrderRejectRequest? request, ClaimsPrincipal user, OrderDecisions decisions,
+        CancellationToken cancellationToken) =>
+        ReceivedOrder.TextProblem(request?.Reason, ReceivedOrder.MaximumRejectionReasonLength) is { } problem
+            ? Invalid("reason", $"The reason {problem}")
+            : Decided(await decisions.RejectAsync(id, request!.Reason!, user.GetStaffSubject()!, cancellationToken), "rejected",
+                "Only a Pending or Held order can be rejected.");
+
+    private static async Task<IResult> ReleaseAsync(Guid id, ClaimsPrincipal user, OrderDecisions decisions, CancellationToken cancellationToken) =>
+        Decided(await decisions.ReleaseAsync(id, user.GetStaffSubject()!, cancellationToken), "released", "Only a Held order can be released.");
+
+    private static IResult Invalid(string field, string message) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] });
+
+    private static IResult Decided(OrderDecisionOutcome outcome, string action, string notAllowed) => outcome switch
+    {
+        OrderDecisionOutcome.Made => Results.NoContent(),
+        OrderDecisionOutcome.Missing => Results.NotFound(),
+        OrderDecisionOutcome.NotAllowed => Results.Problem(notAllowed, statusCode: StatusCodes.Status409Conflict),
+        _ => Results.Problem($"The order changed before it could be {action}; it may have reached its cut-off. Reload it to see where it is.",
+            statusCode: StatusCodes.Status409Conflict)
+    };
 
     /// <summary>The orders of one business day, newest first. An order belongs to the day of its cut-off, or to the day it was
     /// received while it has none (WI-069 D2). With no date it is today; with no status it is Pending (H31.1).</summary>
@@ -29,7 +62,7 @@ public static class OrderViewEndpoints
             return Results.ValidationProblem(new Dictionary<string, string[]>
             {
                 [chosenStatus is null ? "status" : "q"] = [chosenStatus is null
-                    ? "Choose Pending, Accepted or All."
+                    ? "Choose Pending, Accepted, Held, Rejected or All."
                     : $"Search with at most {OrderViewContract.MaximumSearchLength} characters."]
             });
 
@@ -58,18 +91,15 @@ public static class OrderViewEndpoints
         var counts = await orders.GroupBy(order => order.Status)
             .Select(group => new { Status = group.Key, Count = group.Count() }).ToArrayAsync(cancellationToken);
         int dayOrders = counts.Sum(item => item.Count);
-        int dayPending = counts.Where(item => item.Status == OrderLifecycleStatus.Pending).Sum(item => item.Count);
+        int Counted(OrderLifecycleStatus status) => counts.Where(item => item.Status == status).Sum(item => item.Count);
+        int dayPending = Counted(OrderLifecycleStatus.Pending);
+        int matching = dayOrders;
         if (chosenStatus != OrderViewContract.All)
         {
             OrderLifecycleStatus only = Enum.Parse<OrderLifecycleStatus>(chosenStatus);
             orders = orders.Where(order => order.Status == only);
+            matching = Counted(only);
         }
-        int matching = chosenStatus switch
-        {
-            OrderViewContract.All => dayOrders,
-            OrderViewContract.Pending => dayPending,
-            _ => dayOrders - dayPending
-        };
 
         int pageNumber = Math.Clamp(page ?? 1, 1, int.MaxValue / OrderViewContract.PageSize);
         var rows = await orders.OrderByDescending(order => order.ReceivedUtc).ThenBy(order => order.Id)
@@ -90,7 +120,7 @@ public static class OrderViewEndpoints
             .Select(pair => new OrderListChoice(pair.Key, pair.Value))];
         TimeOnly? cutOff = schedule.Days.TryGetValue(day.DayOfWeek, out TimeOnly time) ? time : null;
         return Results.Ok(new OrderListPage(day, today, chosenStatus, pageNumber, matching, items, dayOrders, dayPending, cutOff,
-            locationChoices, repChoices));
+            locationChoices, repChoices, Counted(OrderLifecycleStatus.Held)));
     }
 
     /// <summary>The order record (H-02): who captured it, when it was received and accepted, its notes, its lines as captured
@@ -102,26 +132,34 @@ public static class OrderViewEndpoints
         var order = await db.Orders.AsNoTracking().Where(item => item.Id == id)
             .Join(db.ReceivedWork, item => item.Id, work => work.Id, (item, work) => new
             {
-                item.LocationId, item.CapturingRep, item.TakenOn, item.ReceivedUtc, item.Status, item.DueUtc, item.AcceptedUtc, work.Body
+                item.LocationId, item.CapturingRep, item.TakenOn, item.ReceivedUtc, item.Status, item.DueUtc, item.AcceptedUtc,
+                item.HoldNote, item.HeldBy, item.HeldUtc, item.RejectionReason, item.RejectedBy, item.RejectedUtc, work.Body
             })
             .SingleOrDefaultAsync(cancellationToken);
         if (order is null) return Results.NotFound();
 
         IReadOnlyDictionary<Guid, string> locations = await LocationNamesAsync(directory, [order.LocationId], cancellationToken);
-        IReadOnlyDictionary<string, string>? reps = await RepNamesAsync(http, staff, [order.CapturingRep], logger, cancellationToken);
-        if (reps is null) return RepNamesUnavailable();
+        // Head office's own names, for who held or rejected the order, come from the same lookup.
+        string[] people = [order.CapturingRep, .. new[] { order.HeldBy, order.RejectedBy }.OfType<string>()];
+        IReadOnlyDictionary<string, string>? names = await RepNamesAsync(http, staff, people, logger, cancellationToken);
+        if (names is null) return RepNamesUnavailable();
+        string Name(string subject) => names.GetValueOrDefault(subject, subject);
 
         OrderRecordLine[] lines = [.. Lines(order.Body).Select(line => new OrderRecordLine(line.ProductCode, line.ProductName,
             line.Quantity, line.Unit, line.Price.Amount, line.Price.Label, Amount(line)))];
         decimal total = lines.Sum(line => line.Amount);
         return Results.Ok(new OrderRecord(id, OrderViewContract.Reference(id), LocationName(locations, order.LocationId),
-            reps.GetValueOrDefault(order.CapturingRep, order.CapturingRep), order.TakenOn, order.ReceivedUtc, order.Status.ToString(),
-            order.DueUtc, order.AcceptedUtc, [], lines, total, order.Status == OrderLifecycleStatus.Accepted ? total : null));
+            Name(order.CapturingRep), order.TakenOn, order.ReceivedUtc, order.Status.ToString(),
+            order.DueUtc, order.AcceptedUtc, [], lines, total, order.Status == OrderLifecycleStatus.Accepted ? total : null,
+            order is { HoldNote: { } note, HeldBy: { } heldBy, HeldUtc: { } heldAt } ? new OrderDecisionRecord(note, Name(heldBy), heldAt) : null,
+            order is { RejectionReason: { } reason, RejectedBy: { } rejectedBy, RejectedUtc: { } rejectedAt }
+                ? new OrderDecisionRecord(reason, Name(rejectedBy), rejectedAt) : null,
+            OrderDecisions.Actions(order.Status)));
     }
 
     private static string? ReadStatus(string? status) => string.IsNullOrWhiteSpace(status)
         ? OrderViewContract.Pending
-        : new[] { OrderViewContract.Pending, OrderViewContract.Accepted, OrderViewContract.All }
+        : new[] { OrderViewContract.Pending, OrderViewContract.Accepted, OrderViewContract.Held, OrderViewContract.Rejected, OrderViewContract.All }
             .FirstOrDefault(known => string.Equals(known, status.Trim(), StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The start of <paramref name="day"/> in the business time zone, in UTC.</summary>

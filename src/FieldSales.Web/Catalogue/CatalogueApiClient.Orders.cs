@@ -1,8 +1,16 @@
+using System.Net;
 using FieldSales.Ordering.Contracts;
 
 namespace FieldSales.Web.Catalogue;
 
-/// <summary>Head office's read-only order views (WI-069, T-7.1.2), through the Field Sales API's <c>/ordering/orders</c>.</summary>
+/// <summary>How a decision on an order ended: made, refused for its text (with the errors), the order unknown, refused for the
+/// order's state (it moved first or doesn't allow it), or the API unavailable.</summary>
+public enum OrderDecisionStatus { Made, Invalid, Missing, NotAllowed, Unavailable }
+
+public sealed record OrderDecisionResult(OrderDecisionStatus Status, IReadOnlyDictionary<string, string[]>? Errors = null);
+
+/// <summary>Head office's order views (WI-069, T-7.1.2) and hand decisions (WI-070, T-7.2.1), through the Field Sales API's
+/// <c>/ordering/orders</c>.</summary>
 public sealed partial class CatalogueApiClient
 {
     public Task<CatalogueReadResult<OrderListPage>> ReadOrdersAsync(DateOnly? date, string? status, Guid? location, string? rep,
@@ -19,4 +27,26 @@ public sealed partial class CatalogueApiClient
 
     public Task<CatalogueReadResult<OrderRecord>> ReadOrderAsync(Guid id, CancellationToken cancellationToken) =>
         ReadAsync<OrderRecord>(OrderViewContract.OrderPath(id), cancellationToken);
+
+    public Task<OrderDecisionResult> HoldOrderAsync(Guid id, string? note, CancellationToken cancellationToken) =>
+        DecideAsync(OrderViewContract.HoldPath(id), new OrderHoldRequest(note), cancellationToken);
+
+    public Task<OrderDecisionResult> RejectOrderAsync(Guid id, string? reason, CancellationToken cancellationToken) =>
+        DecideAsync(OrderViewContract.RejectPath(id), new OrderRejectRequest(reason), cancellationToken);
+
+    public Task<OrderDecisionResult> ReleaseOrderAsync(Guid id, CancellationToken cancellationToken) =>
+        DecideAsync(OrderViewContract.ReleasePath(id), null, cancellationToken);
+
+    private async Task<OrderDecisionResult> DecideAsync(string path, object? body, CancellationToken cancellationToken)
+    {
+        using HttpResponseMessage response = await SendAsync(HttpMethod.Post, path, body, cancellationToken);
+        return response.StatusCode switch
+        {
+            HttpStatusCode.NoContent => new(OrderDecisionStatus.Made),
+            HttpStatusCode.BadRequest when await ReadErrorsAsync(response, cancellationToken) is { } errors => new(OrderDecisionStatus.Invalid, errors),
+            HttpStatusCode.NotFound => new(OrderDecisionStatus.Missing),
+            HttpStatusCode.Conflict => new(OrderDecisionStatus.NotAllowed),
+            _ => new(OrderDecisionStatus.Unavailable)
+        };
+    }
 }

@@ -7,7 +7,14 @@ public static class OrderViewContract
     public const string OrdersPath = "/ordering/orders";
     public const string Pending = "Pending";
     public const string Accepted = "Accepted";
+    public const string Held = "Held";
+    public const string Rejected = "Rejected";
     public const string All = "All";
+
+    /// <summary>Head office's hand decisions on an order before its cut-off (T-7.2.1, H2.9).</summary>
+    public const string Hold = "Hold";
+    public const string Reject = "Reject";
+    public const string Release = "Release";
 
     /// <summary>The most orders one list page returns.</summary>
     public const int PageSize = 50;
@@ -20,10 +27,22 @@ public static class OrderViewContract
     public static string Reference(Guid orderId) => "O-" + orderId.ToString("N")[..8].ToUpperInvariant();
 
     public static string OrderPath(Guid orderId) => $"{OrdersPath}/{orderId}";
+    public static string HoldPath(Guid orderId) => $"{OrderPath(orderId)}/hold";
+    public static string RejectPath(Guid orderId) => $"{OrderPath(orderId)}/reject";
+    public static string ReleasePath(Guid orderId) => $"{OrderPath(orderId)}/release";
 }
 
-/// <summary>One order in the list. <see cref="Status"/> is <see cref="OrderViewContract.Pending"/> or
-/// <see cref="OrderViewContract.Accepted"/>; a Pending order is accepted at <see cref="DueUtc"/>, when it has one.</summary>
+/// <summary>Hold a Pending order with a note that stays internal to head office.</summary>
+public sealed record OrderHoldRequest(string? Note);
+
+/// <summary>Reject a Pending or Held order with a reason the rep and customer see.</summary>
+public sealed record OrderRejectRequest(string? Reason);
+
+/// <summary>A hand decision on an order as head office reads it: its note or reason, who made it and when.</summary>
+public sealed record OrderDecisionRecord(string Text, string By, DateTimeOffset AtUtc);
+
+/// <summary>One order in the list. <see cref="Status"/> is Pending, Accepted, Held or Rejected; a Pending order is accepted at
+/// <see cref="DueUtc"/>, when it has one.</summary>
 public sealed record OrderListItem(Guid Id, string Reference, string Location, string Rep, string Status, DateTimeOffset? DueUtc,
     decimal Value);
 
@@ -33,9 +52,11 @@ public sealed record OrderListChoice(string Value, string Name);
 /// <summary>One page of the order list for a business day. <see cref="Matching"/> counts every order the filters match;
 /// <see cref="DayOrders"/> and <see cref="DayPending"/> count the day's orders under every filter except status.
 /// <see cref="CutOff"/> is the day's cut-off in the business time zone, if it has one. The choices list the Locations and
-/// reps with orders that day. <see cref="Today"/> is the business day now, so the footer can say "today".</summary>
+/// reps with orders that day. <see cref="Today"/> is the business day now, so the footer can say "today".
+/// <see cref="DayHeld"/> counts the day's Held orders under the same filters (T-7.2.1).</summary>
 public sealed record OrderListPage(DateOnly Date, DateOnly Today, string Status, int Page, int Matching, IReadOnlyList<OrderListItem> Orders,
-    int DayOrders, int DayPending, TimeOnly? CutOff, IReadOnlyList<OrderListChoice> Locations, IReadOnlyList<OrderListChoice> Reps);
+    int DayOrders, int DayPending, TimeOnly? CutOff, IReadOnlyList<OrderListChoice> Locations, IReadOnlyList<OrderListChoice> Reps,
+    int DayHeld = 0);
 
 /// <summary>A line as captured: quantity in <see cref="Unit"/> at <see cref="Price"/>, which came from
 /// <see cref="PriceLabel"/>.</summary>
@@ -43,7 +64,10 @@ public sealed record OrderRecordLine(string ProductCode, string ProductName, dec
     string PriceLabel, decimal Amount);
 
 /// <summary>An order as head office reads it on H-02: who captured it and when, what happened to it, its notes as sentences,
-/// its lines as captured and both totals. <see cref="TotalAccepted"/> is empty until the order is accepted.</summary>
+/// its lines as captured and both totals. <see cref="TotalAccepted"/> is empty until the order is accepted. <see cref="Hold"/> and
+/// <see cref="Rejection"/> are head office's hand decisions, kept once made; <see cref="Actions"/> names the decisions the order's
+/// status allows now (T-7.2.1).</summary>
 public sealed record OrderRecord(Guid Id, string Reference, string Location, string CapturedBy, DateOnly TakenOn,
     DateTimeOffset ReceivedUtc, string Status, DateTimeOffset? DueUtc, DateTimeOffset? AcceptedUtc, IReadOnlyList<string> Notes,
-    IReadOnlyList<OrderRecordLine> Lines, decimal TotalAsCaptured, decimal? TotalAccepted);
+    IReadOnlyList<OrderRecordLine> Lines, decimal TotalAsCaptured, decimal? TotalAccepted, OrderDecisionRecord? Hold = null,
+    OrderDecisionRecord? Rejection = null, IReadOnlyList<string>? Actions = null);

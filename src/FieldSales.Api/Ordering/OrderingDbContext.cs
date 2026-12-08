@@ -50,6 +50,15 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
                 AND (([Status] = 'Accepted' AND [AcceptedUtc] IS NOT NULL AND DATEPART(TZOFFSET, [AcceptedUtc]) = 0)
                     OR ([Status] <> 'Accepted' AND [AcceptedUtc] IS NULL))
                 """.ReplaceLineEndings("\n"));
+            // T-7.2.1: a hold is recorded whole and stays as history once the order moves on; a Held order has one. A rejection
+            // is recorded whole exactly when the order is Rejected.
+            table.HasCheckConstraint("CK_Orders_Decisions", """
+                (([HoldNote] IS NULL AND [HeldUtc] IS NULL AND [HeldBy] IS NULL)
+                    OR (LEN([HoldNote]) > 0 AND DATEPART(TZOFFSET, [HeldUtc]) = 0 AND LEN([HeldBy]) > 0))
+                AND ([Status] <> 'Held' OR [HeldUtc] IS NOT NULL)
+                AND (([Status] = 'Rejected' AND LEN([RejectionReason]) > 0 AND DATEPART(TZOFFSET, [RejectedUtc]) = 0 AND LEN([RejectedBy]) > 0)
+                    OR ([Status] <> 'Rejected' AND [RejectionReason] IS NULL AND [RejectedUtc] IS NULL AND [RejectedBy] IS NULL))
+                """.ReplaceLineEndings("\n"));
         });
         orders.HasKey(item => item.Id);
         orders.Property(item => item.Id).ValueGeneratedNever();
@@ -57,6 +66,10 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
         orders.Property(item => item.Status).HasConversion<string>().HasMaxLength(20).IsUnicode(false).IsConcurrencyToken();
         orders.Property(item => item.CapturingRep).HasMaxLength(450).UseCollation(SubjectCollation);
         orders.Property(item => item.SnapshotVersion).HasMaxLength(20).IsUnicode(false);
+        orders.Property(item => item.HoldNote).HasMaxLength(ReceivedOrder.MaximumHoldNoteLength);
+        orders.Property(item => item.HeldBy).HasMaxLength(450).UseCollation(SubjectCollation);
+        orders.Property(item => item.RejectionReason).HasMaxLength(ReceivedOrder.MaximumRejectionReasonLength);
+        orders.Property(item => item.RejectedBy).HasMaxLength(450).UseCollation(SubjectCollation);
         orders.HasOne<ReceivedWork>().WithOne().HasForeignKey<ReceivedOrder>(item => item.Id).OnDelete(DeleteBehavior.Restrict);
         orders.HasIndex(item => new { item.Status, item.ReceivedUtc });
         // The acceptance job reads Pending orders that are due (T-7.1.1).
@@ -72,12 +85,17 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
                 [Sequence] >= 1 AND DATEPART(TZOFFSET, [OccurredUtc]) = 0
                 AND (([Sequence] = 1 AND [FromStatus] IS NULL) OR ([Sequence] > 1 AND [FromStatus] IS NOT NULL))
                 """.ReplaceLineEndings("\n"));
+            // T-7.2.1: a step head office made by hand names who made it; no other step does.
+            table.HasCheckConstraint("CK_OrderLifecycleEvents_Actor", """
+                ([Cause] = 'HeadOffice' AND LEN([Actor]) > 0) OR ([Cause] <> 'HeadOffice' AND [Actor] IS NULL)
+                """.ReplaceLineEndings("\n"));
             table.HasTrigger(OrderLifecycleAppendOnlyTrigger);
         });
         lifecycle.HasKey(item => new { item.OrderId, item.Sequence });
         lifecycle.Property(item => item.FromStatus).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
         lifecycle.Property(item => item.ToStatus).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
         lifecycle.Property(item => item.Cause).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
+        lifecycle.Property(item => item.Actor).HasMaxLength(450).UseCollation(SubjectCollation);
         lifecycle.HasOne<ReceivedOrder>().WithMany().HasForeignKey(item => item.OrderId).OnDelete(DeleteBehavior.Restrict);
 
         // T-7.1.1: one release per accepted order, never split, waiting to be sent to the warehouse.

@@ -10,7 +10,7 @@
 <form method="get" class="order-filters" aria-label="Filter orders">
     <label for="status">Status</label>
     <select id="status" name="status">
-        @foreach (string status in new[] { OrderViewContract.Pending, OrderViewContract.Accepted, OrderViewContract.All })
+        @foreach (string status in new[] { OrderViewContract.Pending, OrderViewContract.Held, OrderViewContract.Accepted, OrderViewContract.Rejected, OrderViewContract.All })
         {
             <option value="@status" selected="@(Model.List.Status == status)">@status</option>
         }
