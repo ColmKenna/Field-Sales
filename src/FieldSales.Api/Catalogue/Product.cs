@@ -53,15 +53,15 @@ public sealed class Product
             Id = Guid.NewGuid(), Code = code.Trim(), Name = name.Trim(), CategoryId = categoryId
         };
         product._basePrices.Add(ProductBasePrice.Create(product.Id, basePrice, effectiveFrom));
-        if (quantityRules is not null) product.SetQuantityRules(quantityRules, hasOrders: false);
+        if (quantityRules is not null) product.SetQuantityRules(quantityRules);
         return product;
     }
 
-    public void SetQuantityRules(QuantityRules rules, bool hasOrders)
+    /// <summary>Changes the product's unit, step and minimum for orders taken from now on. Orders already taken keep the unit
+    /// their lines were captured in (WI-068), so a product with orders may change unit too.</summary>
+    public void SetQuantityRules(QuantityRules rules)
     {
         ArgumentNullException.ThrowIfNull(rules);
-        if (hasOrders && Unit != rules.Unit.ToCode())
-            throw new InvalidOperationException("This product has orders. Its unit cannot be changed yet.");
         if (BreaksMisfit(rules) is { } misfit) throw new InvalidOperationException(misfit);
         Unit = rules.Unit.ToCode();
         QuantityStep = rules.Unit == UnitOfMeasure.Each ? null : rules.Step.Amount;

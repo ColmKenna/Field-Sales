@@ -6,14 +6,16 @@ import { runInNewContext } from 'node:vm';
 const script = readFileSync(new URL('../../../src/FieldSales.Web/wwwroot/js/product-unit-form.js', import.meta.url), 'utf8');
 
 // Only the browser surface used by the script is supplied; all presentation logic is the real script.
-function page({ unit = 'Each', originalUnit = '', amount = '', enteredPrice } = {}) {
+function page({ unit = 'Each', originalUnit = '', amount = '', enteredPrice, orderUnits = [] } = {}) {
     const element = (value = '') => ({ value, hidden: false, disabled: false, required: false, textContent: '',
         listeners: {}, addEventListener(name, callback) { this.listeners[name] = callback; } });
     const controls = { unit: element(unit), measure: element(), step: element(), preview: element(),
         flag: element(), price: enteredPrice === undefined ? null : element(enteredPrice), label: element() };
     const selectors = { '[data-unit-select]': controls.unit, '[data-measure-fields]': controls.measure,
         '[data-quantity-step]': controls.step, '[data-resulting-price]': controls.preview, '[data-price-basis-change]': controls.flag };
-    const fields = { dataset: { originalUnit, priceAmount: amount }, querySelector: selector => selectors[selector] };
+    controls.orders = orderUnits.map(orderUnit => ({ ...element(), dataset: { orderUnit } }));
+    const fields = { dataset: { originalUnit, priceAmount: amount }, querySelector: selector => selectors[selector],
+        querySelectorAll: selector => selector === '[data-order-unit]' ? controls.orders : [] };
     const form = { querySelector: selector => selector === '[data-unit-fields]' ? fields
         : selector === '[data-base-price]' ? controls.price : controls.label };
     runInNewContext(script, { document: { querySelectorAll: () => [form] } });
@@ -78,4 +80,15 @@ test('new products show the price without an existing-price change flag', () => 
     controls.changeUnit('kg');
     assert.equal(controls.preview.textContent, 'Resulting price: €4.80 per kg');
     assert.equal(controls.flag.hidden, true);
+});
+
+test('orders in another unit are named only while the unit is changing', () => {
+    const controls = page({ unit: 'Each', originalUnit: 'Each', amount: '€4.80', orderUnits: ['Each', 'kg'] });
+    assert.deepEqual(controls.orders.map(orders => orders.hidden), [true, true]);
+    controls.changeUnit('kg');
+    assert.deepEqual(controls.orders.map(orders => orders.hidden), [false, true]);
+    controls.changeUnit('litre');
+    assert.deepEqual(controls.orders.map(orders => orders.hidden), [false, false]);
+    controls.changeUnit('Each');
+    assert.deepEqual(controls.orders.map(orders => orders.hidden), [true, true]);
 });

@@ -9,7 +9,11 @@ using FieldSales.Web.Data;
 using FieldSales.Web.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using System.Text.Json;
+using FieldSales.Ordering.Contracts;
 using CatalogueDbContext = CatalogueApi::FieldSales.Api.Catalogue.CatalogueDbContext;
+using ReceiveOutcome = CatalogueApi::FieldSales.Api.Ordering.ReceiveOutcome;
+using TabletWorkReceiver = CatalogueApi::FieldSales.Api.Ordering.TabletWorkReceiver;
 
 namespace FieldSales.Web.Tests;
 
@@ -302,6 +306,102 @@ public sealed class ProductUnitIntegrationTests(ProductApplication app) : IClass
         Assert.StartsWith("https://localhost:7201/connect/authorize", rejected.Headers.Location?.OriginalString);
         await SignInAsync(browser);
         Assert.Contains("€4.80 per Each", await PageAsync(browser, path));
+    }
+
+    // WI-068 U2 (S5): choosing kg on a product with 12 orders taken as Each says so before saving, and the save still goes ahead.
+    [Fact]
+    public async Task Should_ShowOrdersReferenceThisProductAsEach_When_ChoosingKgOnAProductWith12EachOrders()
+    {
+        Guid category = await app.ResetAsync();
+        await using StaffWebsiteFactory website = app.CreateWebsite();
+        using HttpClient browser = website.CreateBrowser();
+        await SignInAsync(browser);
+        string path = await CreateEachAsync(browser, category);
+        await OrdersAsync(await ProductIdAsync(), 12, "Each");
+
+        string record = await PageAsync(browser, path);
+        using HttpResponseMessage preview = await PostAsync(browser, path + "?handler=PreviewUnit", record, UnitFields("kg", "0.5", "1"));
+        string html = WebUtility.HtmlDecode(await preview.Content.ReadAsStringAsync());
+
+        Assert.Contains("hidden", Tag(record, "p", "data-order-unit=\"Each\"")); // Ready for the script; shown once the unit changes.
+        Assert.DoesNotContain("hidden", Tag(html, "p", "data-order-unit=\"Each\""));
+        Assert.Contains(">12 orders reference this product as Each — they are unchanged</p>", html);
+        Assert.Contains("€4.80 per Each", await PageAsync(browser, path)); // The preview saved nothing.
+        using HttpResponseMessage saved = await PostAsync(browser, path + "?handler=Unit", html, UnitFields("kg", "0.5", "1"));
+        Assert.Equal(HttpStatusCode.Redirect, saved.StatusCode);
+        Assert.Contains("€4.80 per kg", await PageAsync(browser, path));
+    }
+
+    // WI-068 U4 and U5: no orders, no sentence; an unchanged unit names nothing; one order reads in the singular.
+    [Fact]
+    public async Task Should_NameNoOrdersOrUseTheSingular_When_ThereAreNoneTheUnitIsUnchangedOrThereIsOne()
+    {
+        Guid category = await app.ResetAsync();
+        await using StaffWebsiteFactory website = app.CreateWebsite();
+        using HttpClient browser = website.CreateBrowser();
+        await SignInAsync(browser);
+        string path = await CreateEachAsync(browser, category);
+
+        string noOrders = await PageAsync(browser, path);
+        using HttpResponseMessage noOrdersPreview = await PostAsync(browser, path + "?handler=PreviewUnit", noOrders, UnitFields("kg", "0.5", "1"));
+        Assert.DoesNotContain("data-order-unit", await noOrdersPreview.Content.ReadAsStringAsync());
+
+        await OrdersAsync(await ProductIdAsync(), 1, "Each");
+        string record = await PageAsync(browser, path);
+        using HttpResponseMessage unchanged = await PostAsync(browser, path + "?handler=PreviewUnit", record, UnitFields("Each", "", ""));
+        Assert.Contains("hidden", Tag(await unchanged.Content.ReadAsStringAsync(), "p", "data-order-unit=\"Each\""));
+        using HttpResponseMessage changed = await PostAsync(browser, path + "?handler=PreviewUnit", record, UnitFields("kg", "0.5", "1"));
+        Assert.Contains(">1 order references this product as Each — it is unchanged</p>",
+            WebUtility.HtmlDecode(await changed.Content.ReadAsStringAsync()));
+    }
+
+    // WI-068 U6: changing back to a unit some orders already use names only the orders in the other unit.
+    [Fact]
+    public async Task Should_MentionOnlyOrdersInOtherUnits_When_ChangingBackToAUnitSomeOrdersUse()
+    {
+        Guid category = await app.ResetAsync();
+        await using StaffWebsiteFactory website = app.CreateWebsite();
+        using HttpClient browser = website.CreateBrowser();
+        await SignInAsync(browser);
+        using HttpResponseMessage created = await PostAsync(browser, CreateUrl, await PageAsync(browser, CreateUrl), Fields(category, "kg"));
+        string path = created.Headers.Location!.OriginalString;
+        Guid product = await ProductIdAsync();
+        await OrdersAsync(product, 12, "Each"); // Taken while it was sold Each.
+        await OrdersAsync(product, 3, "kg");
+
+        string record = await PageAsync(browser, path);
+        using HttpResponseMessage preview = await PostAsync(browser, path + "?handler=PreviewUnit", record, UnitFields("Each", "", ""));
+        string html = WebUtility.HtmlDecode(await preview.Content.ReadAsStringAsync());
+
+        Assert.DoesNotContain("hidden", Tag(html, "p", "data-order-unit=\"kg\""));
+        Assert.Contains(">3 orders reference this product as kg — they are unchanged</p>", html);
+        Assert.Contains("hidden", Tag(html, "p", "data-order-unit=\"Each\""));
+    }
+
+    private async Task<Guid> ProductIdAsync()
+    {
+        await using AsyncServiceScope scope = app.Api.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<CatalogueDbContext>().Products.Select(product => product.Id).SingleAsync();
+    }
+
+    // Orders received the way the tablet upload endpoint receives them, each with one line for the product in the given unit.
+    private async Task OrdersAsync(Guid product, int count, string unit)
+    {
+        OrderSnapshotRef morning = new("1.6", new DateTimeOffset(2026, 9, 30, 6, 30, 0, TimeSpan.Zero));
+        OrderLinePrice price = new(4.80m, OrderContract.BasePriceKind, OrderContract.BasePriceLabel,
+            [new OrderPriceCandidate(OrderContract.BasePriceKind, OrderContract.BasePriceLabel, 4.80m, true)]);
+        Guid location = Guid.NewGuid();
+        await using AsyncServiceScope scope = app.Api.Services.CreateAsyncScope();
+        TabletWorkReceiver receiver = scope.ServiceProvider.GetRequiredService<TabletWorkReceiver>();
+        for (int index = 0; index < count; index++)
+        {
+            Guid id = Guid.NewGuid();
+            TabletOrder order = new(OrderContract.Schema, OrderContract.CurrentVersion, id, OrderState.ReadyToSend, location, location,
+                "colm", new DateOnly(2026, 9, 29), null, morning, [new OrderLine(Guid.NewGuid(), product, "TEA", "Loose tea", 2m, unit, price, morning)]);
+            var received = await receiver.ReceiveOrderAsync(id, "colm",
+                JsonSerializer.SerializeToUtf8Bytes(order, OrderJsonContext.Default.TabletOrder), CancellationToken.None);
+            Assert.Equal(ReceiveOutcome.Received, received.Outcome);
+        }
     }
 
     private static Dictionary<string, string> Fields(Guid category, string unit, string minimum = "1") => new()

@@ -74,6 +74,10 @@ public sealed partial class CatalogueApiClient(HttpClient client, IHttpContextAc
     public Task<CatalogueReadResult<ProductDetails>> ProductDetailsAsync(Guid id, CancellationToken cancellationToken) =>
         ReadAsync<ProductDetails>($"/catalogue/products/{id}", cancellationToken);
 
+    /// <summary>How many received orders reference the product in each unit (WI-068).</summary>
+    public Task<CatalogueReadResult<IReadOnlyList<ProductOrderUnit>>> ProductOrderUnitsAsync(Guid id, CancellationToken cancellationToken) =>
+        ReadAsync<IReadOnlyList<ProductOrderUnit>>($"/catalogue/products/{id}/order-units", cancellationToken);
+
     public async Task<CreateProductResult> CreateProductAsync(string code, string name, Guid? categoryId,
         decimal? basePrice, CancellationToken cancellationToken, string unit = "Each",
         decimal? quantityStep = null, decimal? minimumQuantity = null)

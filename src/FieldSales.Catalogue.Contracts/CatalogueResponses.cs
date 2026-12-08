@@ -7,6 +7,9 @@ public sealed record CategoryDetails(CategoryItem Category,
     IReadOnlyList<CategoryItem> Children, IReadOnlyList<ProductItem> Products);
 public sealed record CategorySearchResult(Guid Id, string Path);
 public sealed record ProductCategoryChoice(Guid Id, string Path);
+/// <summary>How many received orders have this product on a line in <see cref="Unit"/> (WI-068, PRD-US-003 S5). An order with
+/// the product in two units counts once under each.</summary>
+public sealed record ProductOrderUnit(string Unit, int Orders);
 public sealed record ProductItem(Guid Id, string Code, string Name, Guid CategoryId, string Unit,
     decimal? QuantityStep = null, decimal? MinimumQuantity = null);
 public sealed record ProductPriceItem(DateOnly EffectiveFrom, decimal Amount);

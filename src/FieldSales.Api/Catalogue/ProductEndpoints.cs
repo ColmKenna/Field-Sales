@@ -67,6 +67,7 @@ public static class ProductEndpoints
 
         products.MapGet("/search", ProductSearchQuery.SearchAsync);
         products.MapPost("/", CreateAsync);
+        products.MapGet("/{id:guid}/order-units", ProductOrderUnits.ReadAsync);
         products.MapPut("/{id:guid}/unit", SetUnitAsync);
         products.MapPost("/{id:guid}/base-prices", AddBasePriceAsync);
         products.MapPut("/{id:guid}/quantity-breaks", SetQuantityBreaksAsync);
@@ -172,9 +173,8 @@ public static class ProductEndpoints
         // WI-062 D5: a break the new rules wouldn't allow must be changed or removed first.
         if (product.BreaksMisfit(rules) is { } misfit)
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["Unit"] = [misfit] });
-        // No order records exist in this slice. Order capture must supply actual usage here
-        // before unit changes on ordered products can be offered (historical changes: WI-068).
-        product.SetQuantityRules(rules, hasOrders: false);
+        // Orders already taken keep their own unit (WI-068); head office is shown how many before saving.
+        product.SetQuantityRules(rules);
         await db.SaveChangesAsync(cancellationToken);
         return Results.Ok(ToItem(product));
     }

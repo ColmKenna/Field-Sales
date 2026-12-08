@@ -8,16 +8,13 @@ namespace FieldSales.Api.Tests;
 public sealed class ProductTests
 {
     [Fact]
-    public void Should_RejectUnitChange_When_ProductHasOrders()
+    // WI-068: the T-1.4.1 block on products with orders is gone; orders keep their own unit, so the product may always change.
+    public void Should_ChangeTheUnitForNewOrdersAndKeepThePrice_When_TheUnitIsChanged()
     {
         Product product = Product.Create("TEA", "Tea", Guid.NewGuid(), 4.80m, new DateOnly(2026, 10, 1));
         Assert.True(QuantityRules.TryCreate("kg", 0.5m, 1m, out var kg, out _));
-        Assert.Throws<InvalidOperationException>(() => product.SetQuantityRules(kg, hasOrders: true));
-        Assert.Equal("Each", product.Unit);
-        Assert.Null(product.QuantityStep);
-        Assert.Null(product.MinimumQuantity);
-        Assert.Equal(4.80m, Assert.Single(product.BasePrices).Amount);
-        product.SetQuantityRules(kg, hasOrders: false);
+        product.SetQuantityRules(kg);
+        Assert.Equal(("kg", (decimal?)0.5m, (decimal?)1m), (product.Unit, product.QuantityStep, product.MinimumQuantity));
         Assert.True(product.GetQuantityRules().ValidateOrder(1.5m).IsValid);
         Assert.False(product.GetQuantityRules().ValidateOrder(1.2m).IsValid);
         Assert.Equal(4.80m, Assert.Single(product.BasePrices).Amount);
@@ -30,7 +27,7 @@ public sealed class ProductTests
         Product product = Product.Create("TEA", "Tea", Guid.NewGuid(), 4.80m, new DateOnly(2026, 10, 1), kg);
         Assert.Equal(0.5m, product.MinimumQuantity);
         Assert.True(QuantityRules.TryCreate("Each", null, null, out var each, out _));
-        product.SetQuantityRules(each, hasOrders: false);
+        product.SetQuantityRules(each);
         Assert.Null(product.QuantityStep);
         Assert.Null(product.MinimumQuantity);
         Assert.False(product.GetQuantityRules().ValidateOrder(0m).IsValid);
