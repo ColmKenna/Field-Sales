@@ -1,5 +1,7 @@
 # E7 — Order processing and fulfilment
 
+**Delivery on 8 December 2026.** Acceptance and warehouse release (WI-067), head-office order views (WI-069), Hold, Reject and Release (WI-070), and the [held-orders list](../../../docs/held-orders-delivery.md) (WI-071) have merged. [Iteration handover](../HANDOVER.md)
+
 **Iteration** — 1, MVP: orders from the field reach the warehouse
 **Outcome** — Every synced order waits as Pending, can be held or rejected by hand before the cut-off, is accepted and released to the warehouse at the cut-off without a person, and its despatches are recorded and reach the rep.
 **Stories**

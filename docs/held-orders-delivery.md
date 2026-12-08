@@ -1,7 +1,6 @@
 # WI-071: list held orders for release or rejection
 
-This covers T-7.2.2, H2.9 and story HO-US-006 (scenarios 1 and 4). The work is on branch
-`feature/wi-071-list-held-orders-release-rejection`, created from `main` at `3902733`. It builds on WI-070's Hold, Reject
+This covers T-7.2.2, H2.9 and story HO-US-006 (scenarios 1 and 4). WI-071 merged to main in PR #65 (`4012a98`). It builds on WI-070's Hold, Reject
 and Release (`docs/order-hold-reject-delivery.md`) and adds no new rules.
 
 ## What it does

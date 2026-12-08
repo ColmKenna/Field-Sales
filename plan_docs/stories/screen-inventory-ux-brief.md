@@ -1,5 +1,7 @@
 # Field Sales Management System — Screen Inventory & UI Brief
 
+**Delivery update, 8 December 2026.** H-02 shows the captured order and offers Hold or Reject while Pending, and Release or Reject while Held. H-31 lists orders. H-01 links to H-06 when orders are held. H-06 lists them oldest hold first and offers Release or Reject. [Head-office order views](../../docs/head-office-order-views-delivery.md)
+
 **Generated:** 19 September 2026
 
 > **Amended 23 September 2026 by the UX design sessions** (`../uxdocs/`): principle 2 below has changed. Orders no longer need head office confirmation: every order flag has an automatic disposition, and rep discounts and free goods are applied within manager-set allowances at capture. H-01 now holds only range proposals, duplicate matches and account requests, and H-02 is a read-only record. A new manager screen, **M-16 Add a one-off Visit Due**, was added after M-15. Settled designs are in `../uxdocs/00`–`05`, and story amendments are folded into this folder.

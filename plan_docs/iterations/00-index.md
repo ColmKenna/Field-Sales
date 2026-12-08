@@ -6,6 +6,10 @@
 **Picking this up?** Read [HANDOVER.md](HANDOVER.md) first: current state, what to do next, how to execute a task, and the rules for editing the plan.
 **Location** — the plan lives in `plan_docs/iterations/`, one folder per iteration, as requested. (The planner's default would have been `docs/plans/<source-slug>/`.) The linked stories and UX designs live beside it in `plan_docs/`.
 
+## Delivery checkpoint, 8 December 2026
+
+WI-001–WI-071 are complete on main. The 224 source tasks map to 225 delivery work items including template adoption. The console also lists three deferred website alternatives. Iteration 1 accounts for all 71 completions across its 82 items. See the [handover](HANDOVER.md) for delivered features and the [console](../field-sales-delivery/delivery-console.html) for live progress.
+
 ## How to read this plan
 
 - **Iteration → epic → task.** Ten iterations run from an MVP to the full application. Each holds epic files (`NN-slug.md`), and each epic holds tasks `T-<epic>.<story>.<n>`.
@@ -16,15 +20,15 @@
   - **Agent-Assisted**: the same kind of prompt, plus a checkpoint. The agent stops at the checkpoint and resumes only on the literal reply `Continue T-<id>`.
   - **Human Tight-Loop**: a work package (increments, the decisions that made it tight-loop, and narrow delegable slivers), not a single prompt.
 - **Gates inside every prompt**: the agent stays read-only until you reply `Approved` to its plan, and modifies no existing files until you reply `Apply`.
-- **Code locations** are `{{PLACEHOLDER}}` throughout, because no code exists yet. **Stack** is `{{STACK}}`.
+- Original task prompts retain their planning placeholders. Use the delivery console’s architecture section and the implementation records under `docs/` for the selected stack and project paths.
 
 ## Scan and triage
 
 | Item | Verdict |
 |---|---|
-| Repository scan | Scanned read-only. The repository holds planning documents only (stories, UX designs, handover); there is no application code, test framework or convention to follow. Every path, pattern and convention in task sections is `{{PLACEHOLDER}}` or refers to an earlier task in this plan. |
+| Original repository scan | The September task estimates were made against the stories and UX documents before implementation. |
 | Triage report | None supplied. Tiers were classified here with the ownership rubric. Where confidence is Low, the tier was treated one step more conservatively (marked ↓). |
-| Stack | `{{STACK}}` — not chosen (MI-01). |
+| Implemented stack | .NET 10, Aspire, Razor Pages BFF, EF Core and SQL Server, with a MAUI Blazor Hybrid tablet app using SQLite. |
 
 ## Capability classes and models
 
@@ -277,19 +281,19 @@ A story's *home* epic delivers most of it. The parts listed here are delivered e
 
 ## Missing Information Report
 
-The items marked **Iteration 0** block Iteration 1 from starting and should be settled first. "Blocks" names the tasks that can't be finished, or can't start, without an answer.
+This register records questions raised during planning and the tasks they affected. Consult the delivery records for decisions made as each item landed. Open questions on future work still apply.
 
 ### Plan-wide
 
 | MI | Gap | Blocks |
 |---|---|---|
-| MI-01 | **Iteration 0.** Stack not chosen; every prompt carries `{{STACK}}` | All tasks; first T-1.0.1, T-4.1.1 |
-| MI-02 | **Iteration 0.** Offline snapshot size and storage (Rep at a Location RC 5): spike needed before the snapshot contract is fixed | T-4.1.1 and every snapshot change |
-| MI-03 | **Iteration 0.** Identity and roles: staff credential and recovery method, administrator treatment, customer identity relationship. One sign-in for held staff roles, last-used permitted landing, immediate website role removal and next-Sync tablet changes are settled in Sign-in US-001–US-004 | T-1.0.1, T-1.0.2, T-3.4.1, T-4.1.1, T-25.1.1 |
-| MI-04 | **Iteration 0.** How released orders reach the warehouse, and what happens on failure | T-7.1.1, T-29.4.1 |
-| MI-05 | **Iteration 0.** Where the per-weekday order cut-off is set (no screen designed) | T-7.1.1 |
+| MI-01 | .NET 10 and Aspire host the Razor Pages BFF, identity host and API. The tablet uses MAUI Blazor Hybrid and SQLite. [Record](../../docs/tablet-offline-1c-decision.md) | All tasks; first T-1.0.1, T-4.1.1 |
+| MI-02 | WI-032 selected SQLite and a verified snapshot switch with old-copy cleanup in bounded batches. Target scale is 25,000 products, 500 Locations and 120,000 history lines. [Record](../../docs/tablet-offline-1c-decision.md) | T-4.1.1 and every snapshot change |
+| MI-03 | Staff use the identity host for sign-in and SysAdmin-assisted recovery. One website session covers held roles. Customer invitations belong to later self-service work. [Record](../../docs/staff-access-contract.md) | T-1.0.1, T-1.0.2, T-3.4.1, T-4.1.1, T-25.1.1 |
+| MI-04 | The warehouse confirmed the WI-067 HTTP contract and de-duplication by release ID. Transient failures retry and Operations can replay refused releases. Release ships disabled. [Record](../../docs/order-acceptance-delivery.md) | T-7.1.1, T-29.4.1 |
+| MI-05 | FieldSales.Api reads OrderCutOff settings. Defaults are 16:00 Monday–Thursday and 13:00 Friday in Europe/Dublin. Acceptance ships disabled. [Record](../../docs/order-acceptance-delivery.md) | T-7.1.1 |
 | MI-06 | **Iteration 0.** Go-live data load: customers, Locations, contacts, ranges, chains' agreements | T-2.3.1, T-23.1.1 |
-| MI-07 | **Iteration 0.** Eircode lookup source and precision | T-2.3.2 |
+| MI-07 | WI-019 preserves confirmed coordinates, then prefers a Town pin. Optional Eircode lookup is disabled initially. A Location can be saved without a position. [Record](../../docs/location-coordinate-delivery.md) | T-2.3.2 |
 | MI-08 | **Iteration 0.** 14 original MVP screens are drafts awaiting confirmation (H-03, H-12–H-15, H-17, H-20–H-22, H-25–H-27, H-29, H-31); the new I-01–I-05 access layouts are also proposals for review | E1, E2, E4, E6, E7 tasks that build them |
 | MI-11 | Tax: prices assumed exclusive, handled by the external system | T-6.4.1 |
 | MI-12 | Settings: where thresholds, periods, the expected-delivery days and the Large multiplier are set, and by whom | T-5.4.1, T-6.5.1, T-7.4.1, T-8.2.1, T-21.2.1, T-26.3.1, T-28.4.1 |
@@ -304,7 +308,7 @@ The items marked **Iteration 0** block Iteration 1 from starting and should be s
 |---|---|---|
 | MI-09 | Rep-flag control: placement, and whether it carries a note (`{{NEEDS ACCEPTANCE CRITERIA}}`) | T-7.4.2 |
 | MI-10 | How staff change or cancel an accepted order | T-26.4.2, T-28.1.1 |
-| MI-13 | Product code format and uniqueness | T-1.2.1 |
+| MI-13 | Head office enters a code of up to 100 characters. Codes are trimmed, preserve case and are unique case-insensitively. [Record](../../docs/catalogue-product-decisions.md) | T-1.2.1 |
 | MI-14 | What happens silently when an Expected Back date passes | T-8.1.1 |
 | MI-15 | Head Office US-004's dependency points at superseded US-003; re-pointed to US-008 | T-7.3.1 |
 | MI-16 | Geography seed data (Regions, Counties, Towns) | T-2.1.1 |
@@ -314,14 +318,14 @@ The items marked **Iteration 0** block Iteration 1 from starting and should be s
 | MI-44 | The server can't count lines that exist only on unsynced tablets, so impact previews undercount | T-3.4.3, T-8.2.1, T-9.6.1 |
 | MI-45 | Semantics of an archived Restriction Group | T-1.5.3, T-3.4.1, T-4.4.1 |
 | MI-46 | Temporarily Unavailable lines at the cut-off | T-8.4.1 |
-| MI-47 | Category-level tier overrides | T-6.1.1, T-6.4.1 |
+| MI-47 | Percentage tiers support per-product overrides. [Record](../../docs/price-tier-percentage-delivery.md) | T-6.1.1, T-6.4.1 |
 | MI-48 | Rounding rules for percentages, splits and allowances | T-6.4.1, T-18.1.1, T-18.4.1, T-18.5.1, T-19.1.2 |
-| MI-49 | Out-of-pattern quantity threshold | T-5.1.6 |
+| MI-49 | Mark a line above three times the median of matching same-unit quantities from the last three accepted orders. At least two such orders must contain the product. [Record](../../docs/tablet-quantity-marker-delivery.md) | T-5.1.6 |
 | MI-50 | "Open on website" target before R-04 exists (resolved by T-13.10.1) | T-7.5.1 |
-| MI-51 | Whether rep, manager and head-office areas share one site or several (inferred); the user journey requires one sign-in across held roles either way | T-1.0.1, T-1.0.2 |
+| MI-51 | Rep, manager and head-office areas share the FieldSales.Web BFF and session. [Record](../../docs/staff-access-contract.md) | T-1.0.1, T-1.0.2 |
 | MI-62 | Disabled rep account on tablet reconnect: whether work captured before disablement uploads, remains for manager recovery, or waits for account restoration (Sign-in US-003 Draft) | T-4.1.1 and E4 exit criterion |
 | MI-52 | Rep at a Location US-001 S4's rejection example is superseded by BR-NEW-006 | T-4.1.2 |
-| MI-54 | Runner-up price on the line (Pricing US-005) versus only in the provenance sheet (UX DECISION 1.1) | T-6.4.3 |
+| MI-54 | The order line shows the runner-up tier price when a break beats it. The provenance sheet lists the candidates. [Record](../../docs/line-price-source-delivery.md) | T-6.4.3 |
 | MI-55 | Type-to-confirm text: "Suncare" (story) versus "ARCHIVE SUNCARE" (H-16 frame) | T-11.3.1 |
 | MI-56 | Never-ranged versus de-ranged availability (Range Lifecycle US-004 S2 versus glossary) | T-9.2.1 |
 

@@ -152,13 +152,8 @@ Commands and artifacts (all under the git-ignored `.artifacts/wi038/`):
 - S4b (price source line) and S4c (Break Prompt), listed on the card as candidate test intents, belong to E6
   (WI-065, WI-066), as do S4d and S4e (WI-148, WI-155/156). They are intentionally not implemented here.
 
-## Left for later items
+## Subsequent delivery through WI-070
 
-- Reopen, edit, delete and remove a line (WI-046). Until then a wrong line, or an order left In Progress, stays on the tablet.
-- Upload, and the Sent and Needs Attention states (WI-039); the Unsent list (WI-042); Home counts (WI-048).
-- The Order Pad, measure steppers and unit display, the Low tab and the Review markers (WI-044, 045, 052, 054).
-- Restricted-product permission (WI-043) and the full price engine (E6). The snapshot already leaves restricted products out.
+Reps can reopen, edit or delete unsent orders, sync them, and find items needing attention on Home. The Order Pad now supports measured quantities, the Low tab, high-quantity markers, product permissions and offline customer pricing. [Order editing](tablet-order-edit-delivery.md) · [Upload](tablet-upload-delivery.md) · [Home](tablet-home-record-delivery.md) · [Low tab](tablet-low-tab-delivery.md) · [Quantity markers](tablet-quantity-marker-delivery.md) · [Tablet prices](tablet-customer-prices-delivery.md)
 
-Missing information: none for this item. Repository, native source paths and the `main` integration base come from the
-approved predecessor. MI-62 and device administration remain outside the slice. WI-038 is `done`; the next item is
-informational only and has not been started.
+MI-62, recovery of unsent work after a rep’s entire account is disabled, remains open.

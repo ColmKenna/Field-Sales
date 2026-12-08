@@ -1,5 +1,7 @@
 # E2 — Customers, locations and contacts
 
+**Delivery on 8 December 2026.** Complete, including inactive main contacts on the tablet (WI-036). [Iteration handover](../HANDOVER.md)
+
 **Iteration** — 1, MVP: orders from the field reach the warehouse
 **Outcome** — Head office can set up a customer's shops in their towns, each with a usable map position and a main contact that can never be left blank.
 **Stories**

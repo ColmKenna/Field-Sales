@@ -19,7 +19,7 @@ Apply, the checkpoint (`Continue T-6.4.2`) and the snapshot version change were 
 | D3 | **Pad price.** Each product at the shop's price for its smallest orderable quantity (1 for Each, the minimum for a measure). |
 | D4 | **Quantity entry and the popover** show the winner at the quantity typed once the product's rules accept it. The popover names a tier or break winner ("€11.50 · Tier B", "€2.50 · Break: 10+") where it used to say "list price"; the full provenance is WI-065's. |
 | D5 | **Capture.** A new line captures the winner at its quantity with every candidate, the winner first and marked. A list-price winner is captured exactly as before ("Base" / "Base price"); tier and break winners carry their own kind and label. |
-| D6 | **Later quantity changes keep the captured price**, as decided in WI-059 (D4). Not changed here. WI-066 (break prompts) needs a line to re-price as its quantity crosses a break, so this needs revisiting there. |
+| D6 | **Later quantity changes keep the captured price**, as decided in WI-059 (D4). Not changed here. WI-066 (break prompts) needs a line to re-price as its quantity crosses a break, as delivered below. |
 | D7 | Lines captured before this change keep their prices; nothing re-prices them. |
 | D8 | **Out of scope.** Source and runner-up display and the provenance sheet (T-6.4.3, WI-065), break prompts (T-6.5.1, WI-066), promotions (E18). |
 | D9 | **Finish.** Push, PR, merge after CI (merge commit, branch kept), update local main. |
@@ -99,8 +99,12 @@ and the page ones against the 221 tablet component tests.
 - Android Release build (`scripts/tablet-app.ps1 -Action Build -Configuration Release`): succeeded, with the tablet's new pricing
   code and storage format.
 
-## Not done here
+## Quantity changes and break prompts (WI-066)
 
-- **A line keeps its price when its quantity changes** (D6, WI-059's rule). Break prompts (WI-066) will need this decided again.
+When a better break is within reach, the tablet shows the extra quantity, the new unit price and the saving at the threshold. For example, at 8 units it can show “2 more for €2.00 each — save €2.00 on 10”. Editing the quantity across a break in either direction recalculates the winning price and its candidates when the current price and source still match the captured line. If a later sync changed that price or source, the line keeps its captured price and candidates. See the [pricing integration tests](../tests/Integration/FieldSales.Tablet.Core/CustomerPricesOnTabletTests.cs).
+
+## WI-064 scope
+
+- WI-066 superseded D6 for quantity changes across a break.
 - **Where a price came from in full** (runner-up, every candidate on demand) is WI-065's; the popover names only the winner's source.
 - **Snapshot size:** four small families, bounded by the tiers the rep's customers hold and the included products' breaks.

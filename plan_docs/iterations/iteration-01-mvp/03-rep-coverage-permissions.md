@@ -1,5 +1,7 @@
 # E3 — Rep coverage and product permissions
 
+**Delivery on 8 December 2026.** Complete through WI-031, including assignment transfers and permission removal. [Iteration handover](../HANDOVER.md)
+
 **Iteration** — 1, MVP: orders from the field reach the warehouse
 **Outcome** — Every shop resolves to exactly one responsible rep, with the reason shown; every coverage change previews its impact and writes history; restricted-product permissions are granted per rep with a record.
 **Stories**

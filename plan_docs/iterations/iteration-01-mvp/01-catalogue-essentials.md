@@ -1,5 +1,7 @@
 # E1 — Staff website access and catalogue essentials
 
+**Delivery on 8 December 2026.** Complete, including the WI-068 warning before changing an ordered product’s unit. [Iteration handover](../HANDOVER.md)
+
 **Iteration** — 1, MVP: orders from the field reach the warehouse
 **Outcome** — Staff sign in once to their permitted areas before head office lists a product from the minimum record in a findable category tree, gives it dated base prices, a unit, classification and a restriction group, and finds it again by search.
 **Stories**
@@ -20,7 +22,7 @@
 
 **Capability-class stamp** — Frontier + extended reasoning for T-1.1.1's hardest slivers; Frontier workhorse for Agent-Assisted tasks and scenario drafting; Fast mid-tier for Agent-Autonomous tasks. Concrete models: see the matrix in [../00-index.md](../00-index.md).
 
-**Ownership source** — classified in this plan from the stories alone; no delegation-triage report was supplied, and no code exists. Every tier below is `(inferred)`.
+**Ownership source** — classified in this plan from the stories alone; no delegation-triage report was supplied at the time of planning. Every tier below is `(inferred)`.
 
 **Spec sources** — [staff-and-tablet-sign-in.md](../../stories/staff-and-tablet-sign-in.md) (US-001, US-002), [07-access-and-sign-in.md](../../uxdocs/07-access-and-sign-in.md) (I-01, I-02, I-05), [product-management.md](../../stories/product-management.md), [02-head-office.md](../../uxdocs/02-head-office.md) (H-12, H-13, H-15, H-17), [00-conventions-and-shared-elements.md](../../uxdocs/00-conventions-and-shared-elements.md) (§7 Archive, never delete).
 **Screen review** — I-01, I-02 and I-05 are layout proposals. Confirm their layouts under MI-08 before building them; the sign-in and role behaviour comes from the stories.

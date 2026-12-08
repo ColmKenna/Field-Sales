@@ -1,5 +1,7 @@
 # E5 — Calls, stock checks and orders
 
+**Delivery on 8 December 2026.** Complete through WI-057, including follow-up calls and competitor notes. [Iteration handover](../HANDOVER.md)
+
 **Iteration** — 1, MVP: orders from the field reach the warehouse
 **Outcome** — At a shop, offline, a rep records a call with a stock check from the suggested list, turns Low items into order lines with a confirmed quantity, reviews the order and marks it ready — or takes a phone order with no call at all.
 **Stories**

@@ -19,7 +19,7 @@ only: it never blocks Mark Ready to Send and never asks to be acknowledged.
 | D3 | Past quantities in a unit other than the line's are left out and don't count towards the 2. |
 | D4 | Snapshot **1.5** (minor): each `recentOrderLines` row gains optional `quantities: [{ quantity, unit }]`, newest first (summed if the product was on an order twice). The tablet stores them in local format 5 (`recent_order_quantities`). |
 | D5 | The marker shows on order-entry lines while the order is In Progress or Ready to Send, and not on Sent, Sending or Needs Attention orders. |
-| D6 | Out of scope: Sync's order review, the Large annotation at head office (E28), low-quantity markers, and order acceptance (WI-067). Until WI-067 sets orders to Accepted, real tablets show no markers, as with the Suggested List's "Ordered recently". |
+| D6 | Out of scope: Sync's order review, the Large annotation at head office (E28), low-quantity markers, and order acceptance (WI-067). WI-067 now supplies Accepted orders to this history when acceptance is enabled. |
 | D7 | Finish: push, PR, merge after CI (merge commit, branch kept), update local main. |
 
 ## Checkpoint: does the threshold catch a 10× slip without marking ordinary seasonal peaks?

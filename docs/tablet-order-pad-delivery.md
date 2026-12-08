@@ -94,8 +94,8 @@ WI-038's existing New Order tests pass unchanged; the shared harness gained an o
   `product-search` lines with `scripts/tablet-ipad.sh logs`.
 - Android: no Android SDK on this Mac.
 
-## Left for later items
+## Subsequent delivery through WI-070
 
-Ranges, "Outside your ranges" and the Search all tab (E9), resolved price with its source (WI-064 / E6), the
-measure stepper (WI-045), changing or removing lines and the − control (WI-046), the Low tab and tab strip
-(WI-052), unavailable labels (WI-078), agreed-range sections (T7.14–T7.18).
+WI-045 added measure steppers, step validation and per-unit prices. WI-046 added line changes and removal, WI-052 added the Low tab, and WI-064 added offline customer prices. The original WI-044 device checks above record what was verified for that slice. [Order editing](tablet-order-edit-delivery.md) · [Low tab](tablet-low-tab-delivery.md) · [Customer prices](tablet-customer-prices-delivery.md)
+
+Ranges, Search all, unavailable labels and agreed-range sections belong to later work.

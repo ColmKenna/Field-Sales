@@ -1,9 +1,8 @@
 # WI-070: hold or reject a Pending order before the cut-off
 
-This covers T-7.2.1, H2.9 and story HO-US-006 (scenario 4). The work is on branch
-`feature/wi-070-hold-reject-pending-order-before`, created from `main` at `fc779ce`.
+This covers T-7.2.1, H2.9 and story HO-US-006 (scenario 4). WI-070 merged to main in PR #64.
 
-Orders wait as Pending until the order cut-off (BR-NEW-009). Before then, head office can step in on the order record
+Orders wait as Pending until the order cut-off (BR-NEW-009). While an order is still Pending, head office can step in on the order record
 (H-02). Nothing flags an order for this: it is a person's deliberate choice, such as a credit stop or a suspected mistake.
 
 ## What it does
@@ -19,8 +18,8 @@ Orders wait as Pending until the order cut-off (BR-NEW-009). Before then, head o
   rejects it.
 - **Reject** needs a reason, which the rep and customer see. The help text says the reason must concern the order itself,
   never a rule or price that changed after capture (BR-NEW-006). Rejected is final.
-- **Release** accepts a held order at once, whatever its cut-off, and creates its warehouse release due now. The release
-  job sends it within a minute, with the same retries as any release.
+- **Release** accepts a held order at once, whatever its cut-off, and creates its warehouse release due now. When enabled, the release
+  job picks it up on its next one-minute run, with the same retries as any release.
 - **Order list (H-31):** the status filter offers Pending, Held, Accepted, Rejected and All. The footer adds the day's held
   count once there are any, such as "58 orders today · 41 Pending until 4pm · 2 Held".
 - **Rep and customer wording:** `OrderStatusWording.ForRepAndCustomer` in `FieldSales.Ordering.Contracts` gives "On hold —
@@ -38,7 +37,7 @@ Orders wait as Pending until the order cut-off (BR-NEW-009). Before then, head o
 | Q6 | "On hold — we'll be in touch" and "Rejected — <reason>"; the hold note is never shown to the rep or customer. |
 | Q7 | The BR-NEW-006 rule is help text under the reason field; the system can't check it. |
 | Q8 | Note up to 500 characters and reason up to 200, both required and trimmed, without control characters. Who decided and when are kept on the order and in its lifecycle history. |
-| Q9 | Release follows H2.9 (accept at once), not the glossary's "returns to Pending". |
+| Q9 | Release follows H2.9. It accepts a Held order immediately and queues the warehouse hand-off. |
 | Q10 | Additive migration `AddOrderHoldAndReject`: nullable columns on `Orders` and `OrderLifecycleEvents`, and two check constraints. Existing rows stay valid. |
 
 ## How a hold and the cut-off can't both happen
@@ -62,7 +61,7 @@ order's status allows. `GET /ordering/orders` accepts `status=Held` and `status=
 
 ## Not in this item
 
-The H-06 held orders list (WI-071), showing status to the rep or customer (WI-075), allocation and "Location closed" flags
+WI-071 subsequently added the [H-06 held-orders list](held-orders-delivery.md). Later work covers showing status to the rep or customer (WI-075), allocation and "Location closed" flags
 (HO-US-006 scenarios 1 to 3), and customer self-service. The server already keeps the first version of an order and ignores
 later re-sends, so a held order can't be edited by the rep.
 

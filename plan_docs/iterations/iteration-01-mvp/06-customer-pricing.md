@@ -1,5 +1,7 @@
 # E6 — Customer pricing on the order line
 
+**Delivery on 8 December 2026.** Complete through WI-066, including offline price provenance and quantity-break prompts. [Iteration handover](../HANDOVER.md)
+
 **Iteration** — 1, MVP: orders from the field reach the warehouse
 **Outcome** — Every order line shows the customer's correct price at its quantity, with where it came from, offline — and the tablet and server resolve the same price from the same inputs.
 **Stories**

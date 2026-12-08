@@ -1,9 +1,11 @@
 # WI-032 — production slice plan: tablet sign-in and the day's download
 
+**Delivery record.** WI-032 is complete. The selection, approval steps and increments below describe the original implementation plan. [Tablet decision](tablet-offline-1c-decision.md) · [Samsung results](tablet-sync-device-results.md) · [iPad validation status](tablet-ipad-development-results.md)
+
 ## Selection and approval boundary
 
 Continue **WI-032 — Sign in on the tablet and download the day's data offline** (T-4.1.1,
-REP-US-001 / IAM-US-003), Iteration 1. It remains the sole active item: Human Tight-Loop,
+REP-US-001 / IAM-US-003), Iteration 1. It was the sole active item at selection: Human Tight-Loop,
 Human-Led tests, Complex, High risk, Low confidence. Dependencies WI-002, WI-021 and WI-005 are
 done. The spike (increment 1 of the source work package) is concluded for Android, and 1C is
 decided in [tablet-offline-1c-decision.md](tablet-offline-1c-decision.md). This plan covers the

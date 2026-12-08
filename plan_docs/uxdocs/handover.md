@@ -1,5 +1,7 @@
 # Handover — Field Sales Management System UX session
 
+For the December implementation checkpoint, including the H-02 order decisions, see the [delivery handover](../iterations/HANDOVER.md). The dates and resume points below belong to the UX design sessions.
+
 **Prepared:** 21 Sep 2026
 **For:** the next agent picking up this design work
 **Read this first, then the files in §4.**

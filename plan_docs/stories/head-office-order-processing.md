@@ -2,7 +2,7 @@
 
 **Generated:** 18 September 2026 (amended same day for Pricing, Promotions, Prospecting and Self-service; **amended 23 September 2026 from the UX design sessions: no order needs a person** — see `../uxdocs/04-user-stories-amendments.md`, BR-NEW-001 and US-NEW-005)
 
-> **Read first (23 Sep 2026):** orders are no longer accepted by a person. Every flag has an automatic disposition (below), the Worklist holds only range proposals, duplicate matches and account requests, and Order Detail is a read-only record. Text below that describes accepting, bulk-accepting or deciding orders is superseded where marked.
+> **Read first (23 Sep 2026):** orders are no longer accepted by a person. Every flag has an automatic disposition (below), the Worklist holds only range proposals, duplicate matches and account requests, and Order Detail preserves the lines as captured. Under WI-070, head office can Hold or Reject a Pending order, and Release or Reject a Held order. Text below that describes accepting, bulk-accepting or deciding orders is superseded where marked.
 **Bounded context:** Ordering — head office side
 **Primary user:** Head Office User
 **Scope:** The website screens where head office gets the day's orders to the warehouse, handles the few that need a person, decides Range Proposals, and records what the warehouse has despatched. Six screens: Worklist, Order Detail, Despatch Recording, Range Proposal Decision, Duplicate Review, Held Orders.
@@ -27,7 +27,7 @@
   - **Release** — the quantities sent to the warehouse for an Accepted Order. Full by default; **Partial Release** sends what is available and leaves the rest **Outstanding** on the line. An Order is never split.
   - **Outstanding** — per line, quantity Accepted but not yet **Sent**.
   - **Despatch** — head office recording, from the warehouse's report, what was actually sent against an Order's lines and when. May be recorded several times for one Order.
-  - **Order states** — Pending → **Accepted** (all lines Sent) / **Accepted — partly sent** (some Outstanding) / **Held** / **Rejected** (with reason) / Cancelled. A Held Order returns to Pending when released. *Amended 26 Sep 2026 (Self-service C4.1): customer cancellation while Pending is superseded; after placement the customer contacts the company to request changes. The staff-side amendment/cancellation method for accepted orders remains to be defined separately.*
+  - **Order states** — Pending → **Accepted** (all lines Sent) / **Accepted — partly sent** (some Outstanding) / **Held** / **Rejected** (with reason) / Cancelled. Releasing a Held Order accepts it immediately and queues its warehouse release (WI-070, 8 December 2026). *Amended 26 Sep 2026 (Self-service C4.1): customer cancellation while Pending is superseded; after placement the customer contacts the company to request changes. The staff-side amendment/cancellation method for accepted orders remains to be defined separately.*
   - **Hold** — parking an Order, usually for a Stock Shortfall, for the Stock Allocation area to work with. Held Orders are not editable by the rep. *Open 23 Sep 2026:* whether Hold survives with no flag driving it (Requires Clarification 9).
   - **Reject** — with a reason, visible to the rep or customer. Whole Order only; there is no line-level reject (use Partial Release and Outstanding instead). *Open 23 Sep 2026:* whether Reject survives (Requires Clarification 9).
   - **Range Proposal** — from Master & Branch Ordering; decided per product: confirm or reject each, with a reason per rejected line.
@@ -48,7 +48,7 @@
 - **Terms that mean something different elsewhere:**
   - **Review** — here only Flagged Orders and Proposals are reviewed; everything else is processed.
   - **Sent** — for the rep (area 1) "Sent" means uploaded to head office; here "Sent" means despatched by the warehouse. The tablet shows the latter as "sent to customer" to avoid the clash.
-  - **Release** — nothing to do with un-holding; it is the warehouse hand-off.
+  - **Release** — the warehouse hand-off. On a Held Order, the Release action accepts the order and queues that hand-off.
   - **Hold** — an order state; not a Contact or Location state.
 
 ### Scope

@@ -1,5 +1,7 @@
 # E4 — Tablet sign-in, sync and Home
 
+**Delivery on 8 December 2026.** Complete, including upload, recovery after sign-in and the tablet Home record. [Iteration handover](../HANDOVER.md)
+
 **Iteration** — 1, MVP: orders from the field reach the warehouse
 **Outcome** — A rep signs in, syncs the day's data, finds any assigned shop offline, and every captured item reaches the server exactly once or waits on the tablet with a stated cause. Restricted products never reach a tablet without permission.
 **Stories**

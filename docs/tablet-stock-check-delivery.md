@@ -12,7 +12,7 @@ The developer replied **Approved** to the plan, decisions D1–D11 and the 19-sc
 
 | # | Decision |
 |---|---|
-| D1 | `OrderLifecycleStatus.Accepted` exists with no transition until WI-067; "Ordered recently" reads Accepted orders only. Until WI-067 ships, real lists show only "Last visit". Tests mark orders Accepted directly. |
+| D1 | `OrderLifecycleStatus.Accepted` exists with no transition until WI-067; "Ordered recently" reads Accepted orders only. With WI-067 delivered, accepted orders can supply this history when acceptance is enabled. Tests mark orders Accepted directly. |
 | D2 | MI-12 stopgap: `TabletSnapshot:SuggestedListOrderCount` (API configuration, default 3, validated 1–10 at start-up). No settings screen. |
 | D3 | Snapshot 1.3 adds two optional (shop, product) families, filtered to the rep's shops and visible products. The tablet merges them in one function, `SuggestedList`. |
 | D4 | Server tables `ReceivedCalls` and `ReceivedCallStockEntries`, written in the Call's receive transaction. Last stock check = the shop's newest In-person Call with stock entries, by saved time, whoever recorded it. No backfill. |

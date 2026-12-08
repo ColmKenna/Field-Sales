@@ -100,7 +100,7 @@ Further checks verify the predecessor database upgrade, exact six-decimal persis
 
 ## Scope and remaining dependencies
 
-There is currently no order-storage model. The implemented and tested domain guard rejects unit changes when `hasOrders` is true. The API currently supplies false because there are no order records; real order-usage integration must be supplied when order storage is introduced. Historical-order unit changes belong to WI-068. Tablet controls, tablet runtime, quantity breaks and dated-price editing remain separate tasks; this slice does not select a tablet technology or implement those consumers.
+WI-007 originally introduced a guard against changing the unit of an ordered product. WI-068 replaced it with a warning showing how many orders retain each captured unit. The new unit applies to new orders. Incompatible quantity breaks still prevent the change. [Unit change delivery](catalogue-unit-change-delivery.md)
 
 All required plan placeholders are resolved. Quantity precision and range, zero stock counts, positive order quantities, and unchanged numeric prices with a flagged changed basis are developer-approved policies. No unresolved decision blocks this slice.
 

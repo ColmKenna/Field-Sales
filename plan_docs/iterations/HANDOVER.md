@@ -1,52 +1,25 @@
 # Handover — implementation plan
 
 **For:** any agent or person picking up this work: planning, settling open questions, or implementing tasks.
-**State as of:** 28 September 2026. The plan incorporates staff and tablet sign-in; these revisions have not been committed.
-**Read first:** [00-index.md](00-index.md). This note says how to work with the plan; the index says what is in it.
+**Delivery checkpoint, 8 December 2026.** Main at `4012a98` includes WI-001 through WI-071. Iteration 1 has 71 of 82 work items complete. Iterations 2–10 have no completed items.
 
----
+## Delivered on main
 
-## 1. Where things stand
+The [work-item index](../../docs/delivery-index.md) links each completed item to its delivery or decision record.
 
-- **Planning is complete; nothing is built.** There is no application code, no stack, and no test framework in this repository. No task has started and no scenario list has been agreed.
-- **The plan:** 10 iterations → 29 epics → 224 tasks, covering all 150 stories in `plan_docs/stories/`. Each iteration is a folder here; each epic is a file `NN-slug.md`.
-- **Its sources**, which win over the plan wherever they disagree:
-  - `plan_docs/stories/` — 14 original area story documents plus `staff-and-tablet-sign-in.md`, already amended from the UX sessions.
-  - `plan_docs/uxdocs/` — screen designs (00–07), including `07-access-and-sign-in.md`, the amendments record (`04-user-stories-amendments.md`, which holds the BR-NEW / RC-NEW / EC-NEW items), and the UX handover (`handover.md`).
-- **How it was made:** the plan was generated with the `story-implementation-planner` skill. No delegation-triage report existed, so every ownership tier was classified from the stories alone and is marked `(inferred)`.
+| Area | Available now | Delivery evidence |
+|---|---|---|
+| Staff and catalogue | Staff sign-in and role enforcement, catalogue maintenance, dated prices, restrictions and unit changes that preserve captured orders | [Staff access](../../docs/staff-access-contract.md) · [Unit changes](../../docs/catalogue-unit-change-delivery.md) |
+| Directory and coverage | Customers, Locations, contacts, coordinates, territory assignment, transfers and rep permissions | [Location coordinates](../../docs/location-coordinate-delivery.md) · [Assignment transfers](../../docs/assignment-transfer-delivery.md) · [Permission removal](../../docs/rep-permission-removal-delivery.md) |
+| Rep tablet | Offline sign-in and snapshot, search, calls, stock checks, order capture and editing, upload and sync recovery | [Device results](../../docs/tablet-sync-device-results.md) · [Order capture](../../docs/tablet-order-capture-delivery.md) · [Upload](../../docs/tablet-upload-delivery.md) |
+| Pricing | Customer tiers, quantity breaks, offline line pricing, price provenance and break prompts | [Price engine](../../docs/price-engine-delivery.md) · [Tablet prices](../../docs/tablet-customer-prices-delivery.md) |
+| Order processing | Configurable weekday acceptance, warehouse release and retry, Worklist, order list and record, Hold, Reject and Release, and a held-orders list linked from the Worklist | [Acceptance and activation](../../docs/order-acceptance-delivery.md) · [Head-office views](../../docs/head-office-order-views-delivery.md) · [Order decisions](../../docs/order-hold-reject-delivery.md) · [Held orders](../../docs/held-orders-delivery.md) |
 
-## 2. What to do next, in order
+Automatic acceptance and warehouse dispatch both ship switched off. Operations must configure the warehouse connection and review the Pending backlog before activation.
 
-1. **Settle the Iteration 0 blockers**, MI-01 to MI-08 in the index's Missing Information Report:
-   - the stack
-   - an offline snapshot size spike
-   - the remaining identity choices: credential and recovery method, administrator treatment, and the relationship to customer identity (MI-03); one staff sign-in across held roles and last-used permitted landing are settled
-   - how released orders reach the warehouse
-   - where the order cut-off is set
-   - the go-live data load
-   - the Eircode source
-   - confirming the 14 original drafted MVP screens and reviewing the new I-01–I-05 access layouts (MI-08)
+## Picking up the work
 
-   These are decisions for the product owner (Colm), not for an agent to make. An agent can prepare options, but should not choose.
-2. **Replace `{{STACK}}`** once the stack is chosen. Code locations stay `{{PLACEHOLDER}}` until the code they point at exists. Fill each one in when the task it names has landed.
-3. **Write the five missing acceptance criteria** (`{{NEEDS ACCEPTANCE CRITERIA}}`) before their tasks start:
-
-   | Task | What needs criteria | MI |
-   |---|---|---|
-   | T-7.4.2 | Rep-flag control | MI-09 |
-   | T-9.8.1 | Range assignment for reps | MI-17 |
-   | T-23.1.1 | Range assignment for chains | MI-17 |
-   | T-26.2.1 | Range assignment for customers | MI-17 |
-   | T-19.1.1 | Commercial policy setup | MI-24 |
-
-   Add each as a story, or as a UX amendment in `plan_docs/stories/`, then update the task's parent-story quote.
-4. **Start Iteration 1 at T-1.0.1** for staff website sign-in, then T-1.0.2 for live role checks, before catalogue work. Follow the critical path in the index:
-
-   `T-1.0.1 → T-1.0.2 → T-1.1.1 → T-2.1.1 → T-2.3.1 → T-3.1.1 → T-4.1.1 → T-4.2.1 → T-4.2.2 → T-5.1.1 → T-4.1.2 → T-7.1.1 → T-8.2.1 → T-8.4.1`
-
-   T-4.1.1 includes tablet sign-in and the 24-hour offline return. T-4.6.1 resumes an interrupted Sync automatically after sign-in; T-4.7.1 warns on manual sign-out with Unsent work and preserves that work through automatic logout. MI-62 records the still-open outcome when a rep account is fully disabled before reconnecting.
-
-   Iteration 1's epics are groupings, not a sequence. Several MVP tasks depend on tasks in later MVP epics, and each task's `Depends on` line is authoritative.
+From the repository root, run `node plan_docs/field-sales-delivery/query-plan.js summary` for current totals or replace `summary` with `ready` for all dependency-ready items. The [delivery console](../field-sales-delivery/delivery-console.html) reads the same [status map](../field-sales-delivery/plan-data.js). The [iteration index](00-index.md) and epic files preserve the original task specifications. Use the linked delivery records for decisions made during implementation.
 
 ## 3. How to execute a task
 
@@ -81,7 +54,7 @@ Every task section opens with the same header: parent story, slice, spec source,
 ## 5. Things that aren't obvious
 
 - **Superseded material is deliberate.** Head Office US-001 and US-003 and Pricing US-008 are listed with no tasks, and superseded scenarios are named in each epic's story table. Don't rebuild them.
-- **Orders are never decided by a person.** They are Pending until a per-weekday cut-off, then accepted automatically (BR-NEW-009). Rep discounts and free goods are limits enforced at capture (BR-NEW-002, BR-NEW-003), not approvals. Anything that looks like an "approve order" feature is out of date.
+- Pending orders are accepted automatically at their assigned cut-off when acceptance is enabled. Head office may hold or reject a still-Pending order. Releasing a Held order accepts it immediately.
 - **Drafted screens.** Many screens are drafts "awaiting confirmation" (MI-08 for the MVP set, including the new access layouts; MI-32 and MI-61 for the rest). A task built on one says what to do until it is confirmed.
 - **Staff and tablet login.** Staff use one sign-in for their held roles and open their last-used permitted area; a removed website role stops on the next request. Tablet work remains available offline for 24 hours after the last connected sign-in. Earlier valid work uploads at the next Sync even if a role was then restricted, with the change flagged. The new login tasks are in E1 and E4; customer login remains in E25.
 - **T-23.1.1 now points at H-26.** It was corrected after the commit: H26.3 drafts an "Agreed ranges" section on a master's Location record. MI-17 still stands, because no story defines the assignment.
@@ -90,9 +63,9 @@ Every task section opens with the same header: parent story, slice, spec source,
 
 ## 6. Repository conventions
 
-- **Commits:** commit straight to `main`, with **no `Co-Authored-By` trailer** (the owner's standing instruction). Only commit when asked.
+- Work items use feature branches from `main`. See the [handover conventions](../.agent-notes/README.md) and the work item’s Git instructions.
 - **Line endings:** Git warns that LF will be replaced by CRLF on these files. That is the repo's Windows line-ending setting and needs no action.
-- **Scope of writes:** planning work writes only under `plan_docs/`. Implementation work will introduce the codebase; where it lives is part of the stack decision (MI-01).
+- Application projects live in `src/`, test projects in `tests/`, and implementation decisions and verification records in `docs/`.
 
 ## 7. Checking the plan after an edit
 
