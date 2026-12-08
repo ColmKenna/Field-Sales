@@ -1,0 +1,77 @@
+@page
+@model FieldSales.Web.Pages.HeadOffice.Orders.IndexModel
+@using FieldSales.Ordering.Contracts
+@using FieldSales.Web.Pages.HeadOffice.Orders
+@{
+    ViewData["Title"] = "Orders";
+}
+<p><a asp-page="/HeadOffice/Index">&lt; Worklist</a></p>
+<h1>Orders</h1>
+<form method="get" class="order-filters" aria-label="Filter orders">
+    <label for="status">Status</label>
+    <select id="status" name="status">
+        @foreach (string status in new[] { OrderViewContract.Pending, OrderViewContract.Accepted, OrderViewContract.All })
+        {
+            <option value="@status" selected="@(Model.List.Status == status)">@status</option>
+        }
+    </select>
+    <label for="date">Date</label>
+    <input id="date" name="date" type="date" value="@Model.List.Date.ToString("yyyy-MM-dd")" />
+    <label for="location">Location</label>
+    <select id="location" name="location">
+        <option value="">All</option>
+        @foreach (var choice in Model.List.Locations)
+        {
+            <option value="@choice.Value" selected="@(Model.Location?.ToString() == choice.Value)">@choice.Name</option>
+        }
+    </select>
+    <label for="rep">Rep</label>
+    <select id="rep" name="rep">
+        <option value="">All</option>
+        @foreach (var choice in Model.List.Reps)
+        {
+            <option value="@choice.Value" selected="@(Model.Rep == choice.Value)">@choice.Name</option>
+        }
+    </select>
+    <label for="q">Search</label>
+    <input id="q" name="q" type="search" value="@Model.Q" maxlength="@OrderViewContract.MaximumSearchLength" placeholder="Order number or Location" />
+    <button type="submit" class="button">Show</button>
+</form>
+@if (Model.List.Orders.Count == 0)
+{
+    <p data-orders-empty>No orders match.</p>
+}
+else
+{
+    <table class="order-list" aria-label="Orders">
+        <thead>
+            <tr><th scope="col">Order</th><th scope="col">Location</th><th scope="col">Rep</th><th scope="col">Status</th><th scope="col">Value</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var order in Model.List.Orders)
+            {
+                <tr data-order="@order.Id">
+                    <td><a asp-page="Detail" asp-route-id="@order.Id">@order.Reference</a></td>
+                    <td>@order.Location</td>
+                    <td>@order.Rep</td>
+                    <td>@OrderDisplay.Status(order.Status, order.DueUtc)</td>
+                    <td class="order-value">@OrderDisplay.Money(order.Value)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+@if (Model.HasPrevious || Model.HasNext)
+{
+    <nav aria-label="Order pages">
+        @if (Model.HasPrevious)
+        {
+            <a asp-all-route-data="Model.RouteFor(Model.List.Page - 1)">Previous</a>
+        }
+        @if (Model.HasNext)
+        {
+            <a asp-all-route-data="Model.RouteFor(Model.List.Page + 1)">Next</a>
+        }
+    </nav>
+}
+<p data-orders-footer>@Model.Footer</p>

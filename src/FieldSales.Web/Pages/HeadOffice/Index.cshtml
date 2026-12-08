@@ -1,22 +1,34 @@
 @page
 @model FieldSales.Web.Pages.HeadOffice.IndexModel
+@using FieldSales.Web.Pages.HeadOffice.Orders
 @{
-    ViewData["Title"] = "Head office catalogue";
+    ViewData["Title"] = "Worklist";
 }
-<h1>Catalogue</h1>
-<p>Your head-office catalogue workspace is ready.</p>
-<p><a asp-page="/HeadOffice/Products/Index">Search products</a></p>
-<p><a asp-page="/HeadOffice/Categories/Index">Browse categories</a></p>
-<p><a asp-page="/HeadOffice/Products/Create">Create product</a></p>
-<p><a asp-page="/HeadOffice/Tiers/Index">Price tiers</a></p>
-<p><a asp-page="/HeadOffice/ReferenceData/Index">Manage reference data</a></p>
-<p><a asp-page="/HeadOffice/Geography/Index">Manage geography</a></p>
-<p><a asp-page="/HeadOffice/Customers/Index">Manage customers and locations</a></p>
-<p><a asp-page="/HeadOffice/Coverage/ReportingLines">Manage rep reporting lines</a></p>
-<p><a asp-page="/HeadOffice/WarehouseReleases/Index">Warehouse releases</a></p>
+<header class="worklist-heading">
+    <h1>Worklist</h1>
+    <p>@OrderDisplay.Day(Model.Today)</p>
+</header>
+<section aria-label="Needs a decision" class="worklist">
+    <p data-worklist-empty>Nothing needs a decision.</p>
+    <p class="worklist-orders"><a asp-page="/HeadOffice/Orders/Index">View orders &gt;</a></p>
+</section>
 
-<p><a asp-page="/Coverage/Assignments">Review an assignment change</a></p>
+<section aria-labelledby="setup-heading">
+    <h2 id="setup-heading">Catalogue and setup</h2>
+    <p>Your head-office catalogue workspace is ready.</p>
+    <p><a asp-page="/HeadOffice/Products/Index">Search products</a></p>
+    <p><a asp-page="/HeadOffice/Categories/Index">Browse categories</a></p>
+    <p><a asp-page="/HeadOffice/Products/Create">Create product</a></p>
+    <p><a asp-page="/HeadOffice/Tiers/Index">Price tiers</a></p>
+    <p><a asp-page="/HeadOffice/ReferenceData/Index">Manage reference data</a></p>
+    <p><a asp-page="/HeadOffice/Geography/Index">Manage geography</a></p>
+    <p><a asp-page="/HeadOffice/Customers/Index">Manage customers and locations</a></p>
+    <p><a asp-page="/HeadOffice/Coverage/ReportingLines">Manage rep reporting lines</a></p>
+    <p><a asp-page="/HeadOffice/WarehouseReleases/Index">Warehouse releases</a></p>
 
-<p><a asp-page="/Coverage/Territory">Coverage</a></p>
-<p><a asp-page="/Coverage/Unassigned">Unassigned Locations</a></p>
-<p><a asp-page="/Coverage/Permissions">Rep permissions</a></p>
+    <p><a asp-page="/Coverage/Assignments">Review an assignment change</a></p>
+
+    <p><a asp-page="/Coverage/Territory">Coverage</a></p>
+    <p><a asp-page="/Coverage/Unassigned">Unassigned Locations</a></p>
+    <p><a asp-page="/Coverage/Permissions">Rep permissions</a></p>
+</section>

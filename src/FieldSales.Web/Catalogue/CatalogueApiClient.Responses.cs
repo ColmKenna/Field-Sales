@@ -45,6 +45,15 @@ public sealed partial class CatalogueApiClient
             && held.Tiers.All(tier => tier is not null && tier.Name is not null && PriceTierShapes.IsKnown(tier.Shape)),
         CustomerPriceSample sample => sample.MostOrdered is not null && sample.Found is not null
             && sample.MostOrdered.Concat(sample.Found).All(row => row is not null && row.Code is not null && row.Name is not null && row.Unit is not null),
+        FieldSales.Ordering.Contracts.OrderListPage list => list.Status is not null && list.Orders is not null
+            && list.Locations is not null && list.Reps is not null
+            && list.Orders.All(order => order is not null && order.Reference is not null && order.Location is not null
+                && order.Rep is not null && order.Status is not null)
+            && list.Locations.Concat(list.Reps).All(choice => choice is not null && choice.Value is not null && choice.Name is not null),
+        FieldSales.Ordering.Contracts.OrderRecord order => order.Reference is not null && order.Location is not null
+            && order.CapturedBy is not null && order.Status is not null && order.Notes is not null && order.Lines is not null
+            && order.Notes.All(note => note is not null)
+            && order.Lines.All(line => line is not null && line.ProductName is not null && line.Unit is not null && line.PriceLabel is not null),
         _ => true
     };
 

@@ -222,6 +222,7 @@ app.MapDirectoryTypeEndpoints();
 app.MapContactEndpoints();
 app.MapTabletSyncEndpoints();
 app.MapOrderReleaseEndpoints();
+app.MapOrderViewEndpoints();
 app.MapDefaultEndpoints();
 app.Run();
 
