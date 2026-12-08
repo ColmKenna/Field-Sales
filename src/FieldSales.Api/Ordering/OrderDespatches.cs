@@ -14,9 +14,10 @@ public sealed record OrderDespatchResult(OrderDespatchOutcome Outcome, IReadOnly
     public static OrderDespatchResult Of(OrderDespatchOutcome outcome) => new(outcome, new Dictionary<string, string>());
 }
 
-/// <summary>An order as despatch recording reads it: its status, the business day it was accepted, today, and its lines with
-/// what has been sent against each.</summary>
-public sealed record OrderDespatchState(OrderLifecycleStatus Status, DateOnly? AcceptedOn, DateOnly Today, OrderFulfilment Fulfilment);
+/// <summary>An order as despatch recording reads it: its status, the business day it was accepted, today, its lines with what has
+/// been sent against each, and the number of the last despatch that was read with them (0 for none).</summary>
+public sealed record OrderDespatchState(OrderLifecycleStatus Status, DateOnly? AcceptedOn, DateOnly Today, OrderFulfilment Fulfilment,
+    int LastNumber);
 
 /// <summary>Records what the warehouse sent against an Accepted order (T-7.3.1, H-03), as many times as needed.</summary>
 /// <remarks>
@@ -37,7 +38,8 @@ public sealed class OrderDespatches(OrderingDbContext db, OrderCutOffSchedule sc
         OrderDespatch[] despatches = await db.Despatches.AsNoTracking().Include(despatch => despatch.Lines)
             .Where(despatch => despatch.OrderId == id).ToArrayAsync(ct);
         return new OrderDespatchState(order.Status, order.AcceptedUtc is { } accepted ? BusinessDay(accepted) : null,
-            BusinessDay(clock.GetUtcNow()), OrderFulfilment.From(Lines(order.Body), despatches));
+            BusinessDay(clock.GetUtcNow()), OrderFulfilment.From(Lines(order.Body), despatches),
+            despatches.Length == 0 ? 0 : despatches.Max(despatch => despatch.Number));
     }
 
     public async Task<OrderDespatchResult> RecordAsync(Guid id, DespatchEntry entry, OrderDespatchSource source, string recordedBy,
@@ -52,7 +54,9 @@ public sealed class OrderDespatches(OrderingDbContext db, OrderCutOffSchedule sc
             IReadOnlyDictionary<string, string> problems = state.Fulfilment.Problems(entry, acceptedOn, state.Today);
             if (problems.Count > 0) return new OrderDespatchResult(OrderDespatchOutcome.Invalid, problems);
 
-            int last = await db.Despatches.Where(despatch => despatch.OrderId == id).MaxAsync(despatch => (int?)despatch.Number, ct) ?? 0;
+            // Numbered after the despatches the entry was checked against, never a later read: if another despatch was saved
+            // since, it holds this number and the save fails.
+            int last = state.LastNumber;
             db.Despatches.Add(OrderFulfilment.Despatch(id, last, entry, clock.GetUtcNow(), source, recordedBy));
             try
             {

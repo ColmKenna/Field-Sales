@@ -51,7 +51,8 @@ public sealed partial class OrderViewApiTests
         Day day = await SeedDayAsync();
         using HttpClient office = HeadOffice();
         Assert.Equal([OrderViewContract.Hold, OrderViewContract.Reject], (await RecordAsync(day.Pending)).Actions);
-        Assert.Empty((await RecordAsync(day.Accepted)).Actions!);
+        // An accepted order takes no hand decision; it can only have its despatches recorded (WI-072).
+        Assert.Equal([OrderViewContract.Despatch], (await RecordAsync(day.Accepted)).Actions);
 
         _app.Clock.UtcNow = Utc("2026-10-01T13:00:00Z");
         Assert.Equal(HttpStatusCode.NoContent, await PostAsync(office, OrderViewContract.HoldPath(day.Pending), new OrderHoldRequest("Credit stop - check with accounts")));
@@ -70,7 +71,7 @@ public sealed partial class OrderViewApiTests
 
         Assert.Equal((OrderViewContract.Accepted, (DateTimeOffset?)Utc("2026-10-01T13:30:00Z"), (decimal?)40.25m, "Credit stop - check with accounts"),
             (released.Status, released.AcceptedUtc, released.TotalAccepted, released.Hold!.Text));
-        Assert.Empty(released.Actions!);
+        Assert.Equal([OrderViewContract.Despatch], released.Actions);
         Assert.Equal((OrderViewContract.Rejected, new OrderDecisionRecord("Account on hold", "Orla Byrne", Utc("2026-10-01T13:30:00Z"))),
             (rejected.Status, rejected.Rejection));
         Assert.Empty(rejected.Actions!);
