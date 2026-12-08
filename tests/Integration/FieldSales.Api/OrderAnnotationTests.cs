@@ -156,6 +156,10 @@ public sealed class OrderAnnotationTests(SqlServerFixture sql)
         Assert.Equal(["Rep-flagged — Check with Mary about the Christmas order", "New location — 1st order"], await NotesAsync(db, flagged));
         OrderAnnotation note = await db.OrderAnnotations.AsNoTracking().SingleAsync(item => item.OrderId == flagged && item.Position == 1);
         Assert.Equal((RepFlaggedAnnotator.Kind, OrderAnnotationRank.RepFlagged), (note.Kind, note.Rank));
+        // D7: the note is for head office only; the warehouse release carries the lines, never the flag.
+        string release = await db.ReleaseRequests.AsNoTracking().Where(item => item.OrderId == flagged).Select(item => item.Body).SingleAsync();
+        Assert.DoesNotContain("Mary", release);
+        Assert.DoesNotContain("flag", release, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
