@@ -10,7 +10,7 @@ namespace FieldSales.Api.Ordering;
 /// <summary>Head office's order views (T-7.1.2): the H-31 order list for a business day and the H-02 order record, with the hand
 /// decisions H-02 offers before the cut-off: Hold, Reject and Release (T-7.2.1), and the H-06 held orders list (T-7.2.2). Head
 /// Office Users only.</summary>
-public static class OrderViewEndpoints
+public static partial class OrderViewEndpoints
 {
     public static void MapOrderViewEndpoints(this WebApplication app)
     {
@@ -21,6 +21,8 @@ public static class OrderViewEndpoints
         orders.MapPost("/{id:guid}/hold", HoldAsync);
         orders.MapPost("/{id:guid}/reject", RejectAsync);
         orders.MapPost("/{id:guid}/release", ReleaseAsync);
+        orders.MapGet("/{id:guid}/despatch", ReadDespatchFormAsync);
+        orders.MapPost("/{id:guid}/despatches", RecordDespatchAsync);
     }
 
     private static async Task<IResult> HoldAsync(Guid id, OrderHoldRequest? request, ClaimsPrincipal user, OrderDecisions decisions,
@@ -165,8 +167,14 @@ public static class OrderViewEndpoints
         if (names is null) return RepNamesUnavailable();
         string Name(string subject) => names.GetValueOrDefault(subject, subject);
 
-        OrderRecordLine[] lines = [.. Lines(order.Body).Select(line => new OrderRecordLine(line.ProductCode, line.ProductName,
-            line.Quantity, line.Unit, line.Price.Amount, line.Price.Label, Amount(line)))];
+        // What the warehouse has sent against an Accepted order's lines (T-7.3.1).
+        OrderFulfilment? fulfilment = order.Status == OrderLifecycleStatus.Accepted
+            ? OrderFulfilment.From(Lines(order.Body), await db.Despatches.AsNoTracking().Include(despatch => despatch.Lines)
+                .Where(despatch => despatch.OrderId == id).ToArrayAsync(cancellationToken))
+            : null;
+        OrderRecordLine[] lines = [.. Lines(order.Body).Select((line, index) => new OrderRecordLine(line.ProductCode, line.ProductName,
+            line.Quantity, line.Unit, line.Price.Amount, line.Price.Label, Amount(line),
+            fulfilment is null ? null : Sent(fulfilment.Lines[index]), fulfilment?.Lines[index].Outstanding))];
         decimal total = lines.Sum(line => line.Amount);
         return Results.Ok(new OrderRecord(id, OrderViewContract.Reference(id), LocationName(locations, order.LocationId),
             Name(order.CapturingRep), order.TakenOn, order.ReceivedUtc, order.Status.ToString(),
@@ -174,7 +182,9 @@ public static class OrderViewEndpoints
             order is { HoldNote: { } note, HeldBy: { } heldBy, HeldUtc: { } heldAt } ? new OrderDecisionRecord(note, Name(heldBy), heldAt) : null,
             order is { RejectionReason: { } reason, RejectedBy: { } rejectedBy, RejectedUtc: { } rejectedAt }
                 ? new OrderDecisionRecord(reason, Name(rejectedBy), rejectedAt) : null,
-            OrderDecisions.Actions(order.Status)));
+            fulfilment is { AnythingOutstanding: true, HasDistinctLines: true }
+                ? [.. OrderDecisions.Actions(order.Status), OrderViewContract.Despatch] : OrderDecisions.Actions(order.Status),
+            fulfilment?.StateName));
     }
 
     private static string? ReadStatus(string? status) => string.IsNullOrWhiteSpace(status)

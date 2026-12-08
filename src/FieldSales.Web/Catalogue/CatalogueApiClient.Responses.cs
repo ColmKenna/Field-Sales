@@ -55,7 +55,11 @@ public sealed partial class CatalogueApiClient
         FieldSales.Ordering.Contracts.OrderRecord order => order.Reference is not null && order.Location is not null
             && order.CapturedBy is not null && order.Status is not null && order.Notes is not null && order.Lines is not null
             && order.Notes.All(note => note is not null)
-            && order.Lines.All(line => line is not null && line.ProductName is not null && line.Unit is not null && line.PriceLabel is not null),
+            && order.Lines.All(line => line is not null && line.ProductName is not null && line.Unit is not null && line.PriceLabel is not null
+                && (line.Sent is null || line.Sent.All(sent => sent is not null))),
+        FieldSales.Ordering.Contracts.DespatchForm form => form.Reference is not null && form.Location is not null && form.Status is not null
+            && form.Lines is not null && form.Lines.All(line => line is not null && line.ProductName is not null && line.ProductCode is not null
+                && line.Unit is not null && line.Sent is not null && line.Sent.All(sent => sent is not null)),
         _ => true
     };
 

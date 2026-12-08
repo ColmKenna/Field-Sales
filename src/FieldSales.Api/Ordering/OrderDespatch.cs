@@ -101,6 +101,14 @@ public sealed class OrderFulfilment
 
     public bool AnythingOutstanding => Lines.Any(line => line.Outstanding > 0);
 
+    /// <summary><see cref="State"/> as the order views name it.</summary>
+    public string StateName => State switch
+    {
+        OrderFulfilmentState.AllSent => OrderViewContract.AllSent,
+        OrderFulfilmentState.PartlySent => OrderViewContract.PartlySent,
+        _ => OrderViewContract.NotSent
+    };
+
     public static OrderFulfilment From(IReadOnlyList<OrderLine> lines, IEnumerable<OrderDespatch> despatches)
     {
         ILookup<Guid, SentQuantity> sent = despatches.OrderBy(despatch => despatch.DespatchedOn).ThenBy(despatch => despatch.Number)

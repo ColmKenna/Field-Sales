@@ -70,6 +70,10 @@
         }
     </section>
 }
+@if (Model.Allows(OrderViewContract.Despatch))
+{
+    <p class="order-despatch"><a class="button" data-record-despatch asp-page="Despatch" asp-route-id="@Model.Order.Id">Record despatch...</a></p>
+}
 <section aria-labelledby="notes-heading">
     <h2 id="notes-heading">Notes on this order</h2>
     @if (Model.Order.Notes.Count == 0)
@@ -90,7 +94,13 @@
     <h2 id="lines-heading">Lines (@Model.Order.Lines.Count)</h2>
     <table class="order-lines" aria-labelledby="lines-heading">
         <thead>
-            <tr><th scope="col">Product</th><th scope="col">Quantity</th><th scope="col">Price</th><th scope="col">Price from</th><th scope="col">Amount</th></tr>
+            <tr>
+                <th scope="col">Product</th><th scope="col">Quantity</th><th scope="col">Price</th><th scope="col">Price from</th><th scope="col">Amount</th>
+                @if (Model.ShowsDespatch)
+                {
+                    <th scope="col">Despatched</th>
+                }
+            </tr>
         </thead>
         <tbody>
             @foreach (var line in Model.Order.Lines)
@@ -101,6 +111,10 @@
                     <td>@OrderDisplay.Money(line.Price)</td>
                     <td>@line.PriceLabel</td>
                     <td class="order-value">@OrderDisplay.Money(line.Amount)</td>
+                    @if (Model.ShowsDespatch)
+                    {
+                        <td data-line-despatched>@OrderDisplay.Despatched(line.Sent ?? [], line.Outstanding ?? 0)</td>
+                    }
                 </tr>
             }
         </tbody>

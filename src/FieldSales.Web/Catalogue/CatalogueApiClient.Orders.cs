@@ -41,6 +41,15 @@ public sealed partial class CatalogueApiClient
     public Task<OrderDecisionResult> ReleaseOrderAsync(Guid id, CancellationToken cancellationToken) =>
         DecideAsync(OrderViewContract.ReleasePath(id), null, cancellationToken);
 
+    /// <summary>What H-03 needs to record a despatch against the order (T-7.3.1).</summary>
+    public Task<CatalogueReadResult<DespatchForm>> ReadDespatchFormAsync(Guid id, CancellationToken cancellationToken) =>
+        ReadAsync<DespatchForm>(OrderViewContract.DespatchFormPath(id), cancellationToken);
+
+    /// <summary>Records what the warehouse sent. Refused entries come back keyed by "despatchedOn", "lines" or a line's id; a
+    /// conflict means the order isn't Accepted or another despatch was recorded first.</summary>
+    public Task<OrderDecisionResult> RecordDespatchAsync(Guid id, DespatchRequest despatch, CancellationToken cancellationToken) =>
+        DecideAsync(OrderViewContract.DespatchesPath(id), despatch, cancellationToken);
+
     private async Task<OrderDecisionResult> DecideAsync(string path, object? body, CancellationToken cancellationToken)
     {
         using HttpResponseMessage response = await SendAsync(HttpMethod.Post, path, body, cancellationToken);
