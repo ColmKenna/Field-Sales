@@ -63,6 +63,24 @@ public sealed class OrderAnnotationRulesTests
         Assert.Contains(log.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("unusable note"));
     }
 
+    [Theory] // WI-074 D5
+    [InlineData("Check with Mary about the Christmas order", "Rep-flagged — Check with Mary about the Christmas order")]
+    [InlineData(null, "Rep-flagged")]
+    public async Task Should_ReadRepFlagged_When_TheRepFlaggedTheOrder(string? note, string expected)
+    {
+        OrderAnnotationContext order = Order();
+        order = order with { Captured = order.Captured with { Flag = new OrderRepFlag(note) } };
+
+        OrderNote note1 = Assert.Single(await new RepFlaggedAnnotator().AnnotateAsync(order, default));
+
+        Assert.Equal((RepFlaggedAnnotator.Kind, OrderAnnotationRank.RepFlagged, expected), (note1.Kind, note1.Rank, note1.Text));
+        Assert.Empty(await new RepFlaggedAnnotator().AnnotateAsync(Order(), default));
+    }
+
+    [Fact] // D4 against the stored column: the longest note fits in an annotation.
+    public void Should_FitTheLongestNote_When_ItIsRecordedAsAnAnnotation() =>
+        Assert.True($"{RepFlaggedAnnotator.Label} — {new string('x', OrderRepFlag.MaximumNoteLength)}".Length <= OrderAnnotation.MaximumTextLength);
+
     [Theory]
     [InlineData(-1, false)]
     [InlineData(0, true)]
