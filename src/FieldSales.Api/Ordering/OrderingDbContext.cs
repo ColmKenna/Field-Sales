@@ -13,12 +13,17 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
     public const string OrderLifecycleAppendOnlyTrigger = "TR_OrderLifecycleEvents_AppendOnly";
     /// <summary>Refuses any change to or removal of a release log entry with error 51068 (created by its migration).</summary>
     public const string OrderReleaseLogAppendOnlyTrigger = "TR_OrderReleaseLog_AppendOnly";
+    /// <summary>Refuse any change to or removal of a despatch or its lines with error 51072 (created by their migration).</summary>
+    public const string OrderDespatchesAppendOnlyTrigger = "TR_OrderDespatches_AppendOnly";
+    public const string OrderDespatchLinesAppendOnlyTrigger = "TR_OrderDespatchLines_AppendOnly";
 
     public DbSet<ReceivedWork> ReceivedWork => Set<ReceivedWork>();
     public DbSet<ReceivedOrder> Orders => Set<ReceivedOrder>();
     public DbSet<OrderLifecycleEvent> OrderLifecycleEvents => Set<OrderLifecycleEvent>();
     public DbSet<OrderReleaseRequest> ReleaseRequests => Set<OrderReleaseRequest>();
     public DbSet<OrderReleaseLogEntry> ReleaseLog => Set<OrderReleaseLogEntry>();
+    public DbSet<OrderDespatch> Despatches => Set<OrderDespatch>();
+    public DbSet<OrderDespatchLine> DespatchLines => Set<OrderDespatchLine>();
     public DbSet<ReceivedCall> Calls => Set<ReceivedCall>();
     public DbSet<ReceivedCallStockEntry> CallStockEntries => Set<ReceivedCallStockEntry>();
     public DbSet<ReceivedCallCompetitorNote> CallCompetitorNotes => Set<ReceivedCallCompetitorNote>();
@@ -137,6 +142,34 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
         releaseLog.Property(item => item.Actor).HasMaxLength(450).UseCollation(SubjectCollation);
         releaseLog.HasOne<OrderReleaseRequest>().WithMany().HasForeignKey(item => item.ReleaseId).OnDelete(DeleteBehavior.Restrict);
         releaseLog.HasIndex(item => new { item.ReleaseId, item.OccurredUtc });
+
+        // T-7.3.1: what the warehouse sent against an order, append-only. Each order numbers its despatches from 1, so two
+        // despatches recorded at once can't both save. Head office's entries name who made them.
+        var despatches = modelBuilder.Entity<OrderDespatch>();
+        despatches.ToTable("OrderDespatches", table =>
+        {
+            table.HasCheckConstraint("CK_OrderDespatches_Despatch", """
+                [Number] >= 1 AND DATEPART(TZOFFSET, [RecordedUtc]) = 0
+                AND (([Source] = 'HeadOffice' AND LEN([RecordedBy]) > 0) OR [Source] <> 'HeadOffice')
+                """.ReplaceLineEndings("\n"));
+            table.HasTrigger(OrderDespatchesAppendOnlyTrigger);
+        });
+        despatches.HasKey(despatch => new { despatch.OrderId, despatch.Number });
+        despatches.Property(despatch => despatch.Source).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
+        despatches.Property(despatch => despatch.RecordedBy).HasMaxLength(450).UseCollation(SubjectCollation);
+        despatches.HasOne<ReceivedOrder>().WithMany().HasForeignKey(despatch => despatch.OrderId).OnDelete(DeleteBehavior.Restrict);
+        despatches.HasMany(despatch => despatch.Lines).WithOne()
+            .HasForeignKey(line => new { line.OrderId, line.Number }).OnDelete(DeleteBehavior.Restrict);
+
+        var despatchLines = modelBuilder.Entity<OrderDespatchLine>();
+        despatchLines.ToTable("OrderDespatchLines", table =>
+        {
+            table.HasCheckConstraint("CK_OrderDespatchLines_Line",
+                "[LineId] <> '00000000-0000-0000-0000-000000000000' AND [Quantity] > 0");
+            table.HasTrigger(OrderDespatchLinesAppendOnlyTrigger);
+        });
+        despatchLines.HasKey(line => new { line.OrderId, line.Number, line.LineId });
+        despatchLines.Property(line => line.Quantity).HasPrecision(18, 6);
 
         var calls = modelBuilder.Entity<ReceivedCall>();
         calls.ToTable("ReceivedCalls", table => table.HasCheckConstraint("CK_ReceivedCalls_Received", """

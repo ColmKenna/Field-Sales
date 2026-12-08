@@ -37,6 +37,31 @@ public static class OrderDisplay
             ? $"Pending - {Hour(TimeOnly.FromDateTime(Dublin(due)))}"
             : status;
 
+    /// <summary>What has gone of a line and what is left, as H-02 reads it (T-7.3.1): "24 sent 12 Oct, 12 outstanding", "24 sent
+    /// 12 Oct · 12 sent 19 Oct" once nothing is left, or "36 outstanding" before anything is sent.</summary>
+    public static string Despatched(IReadOnlyList<OrderLineSent> sent, decimal outstanding)
+    {
+        if (sent.Count == 0) return $"{Number(outstanding)} outstanding";
+        string history = SentHistory(sent);
+        return outstanding > 0 ? $"{history}, {Number(outstanding)} outstanding" : history;
+    }
+
+    /// <summary>Each despatch of a line in date order: "24 sent 12 Oct · 12 sent 19 Oct".</summary>
+    public static string SentHistory(IReadOnlyList<OrderLineSent> sent) =>
+        string.Join(" · ", sent.Select(entry => $"{Number(entry.Quantity)} sent {entry.On.ToString("d MMM", CultureInfo.InvariantCulture)}"));
+
+    /// <summary>An Accepted order with what has gone of it (T-7.3.1, WI-072 Q1): "Accepted — partly sent", "Accepted — all sent",
+    /// or "Accepted" while nothing has been sent.</summary>
+    public static string Fulfilment(string? fulfilment) => fulfilment switch
+    {
+        OrderViewContract.PartlySent => "Accepted — partly sent",
+        OrderViewContract.AllSent => "Accepted — all sent",
+        _ => "Accepted"
+    };
+
+    /// <summary>A quantity without trailing zeros: 36, 1.5.</summary>
+    public static string Number(decimal quantity) => quantity.ToString("0.######", CultureInfo.InvariantCulture);
+
     /// <summary>A quantity as captured, with its unit unless it is counted in each.</summary>
     public static string Quantity(decimal quantity, string unit) =>
         quantity.ToString("G29", CultureInfo.InvariantCulture) + (string.Equals(unit, "Each", StringComparison.OrdinalIgnoreCase) ? "" : " " + unit);

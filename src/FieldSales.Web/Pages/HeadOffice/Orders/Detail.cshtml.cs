@@ -8,7 +8,8 @@ namespace FieldSales.Web.Pages.HeadOffice.Orders;
 /// <summary>H-02 Order detail (WI-069, T-7.1.2): a record of what was captured and what happened to it (H2.6): who captured the
 /// order and when, its notes as sentences (H2.7), its lines as captured and both totals labelled (H2.3). Before the cut-off it
 /// offers head office's hand decisions (WI-070, H2.9): Hold and Reject while Pending, Release and Reject while Held; none once
-/// the order is accepted or rejected. Nothing on it edits an order's lines.</summary>
+/// the order is accepted or rejected. An Accepted order's lines show what the warehouse has sent and what is outstanding, with a
+/// link to record a despatch while anything is (WI-072, T-7.3.1). Nothing on it edits an order's lines.</summary>
 public sealed class DetailModel(CatalogueApiClient api) : PageModel
 {
     public OrderRecord Order { get; private set; } = null!;
@@ -27,6 +28,9 @@ public sealed class DetailModel(CatalogueApiClient api) : PageModel
     public bool IsPending => Order.Status == OrderViewContract.Pending;
 
     public bool Allows(string decision) => Order.Actions?.Contains(decision) == true;
+
+    /// <summary>True once the order's lines carry what has been sent against them.</summary>
+    public bool ShowsDespatch => Order.Lines.Any(line => line.Outstanding is not null);
 
     public async Task<IActionResult> OnGetAsync(Guid id) => await LoadAsync(id) ?? Page();
 
@@ -88,13 +92,14 @@ public sealed class DetailModel(CatalogueApiClient api) : PageModel
     }
 
     /// <summary>Where the order is now: "Pending - accepted at 4pm unless held", "On hold since 1 Oct 14:00 by Orla Byrne" or
-    /// "Rejected — Account on hold".</summary>
+    /// "Rejected — Account on hold"; for an Accepted order, how much of it has gone (T-7.3.1).</summary>
     public string? StatusNote => Order.Status switch
     {
         OrderViewContract.Pending => Order.DueUtc is DateTimeOffset due
             ? $"Pending - accepted at {OrderDisplay.Hour(TimeOnly.FromDateTime(OrderDisplay.Dublin(due)))} unless held"
             : "Pending - accepted at the next cut-off unless held",
         OrderViewContract.Held when Order.Hold is { } hold => $"On hold since {OrderDisplay.DayAndTime(hold.AtUtc)} by {hold.By}",
+        OrderViewContract.Accepted when Order.Fulfilment is not null => OrderDisplay.Fulfilment(Order.Fulfilment),
         OrderViewContract.Rejected when Order.Rejection is { } rejection =>
             $"Rejected — {rejection.Text} ({rejection.By}, {OrderDisplay.DayAndTime(rejection.AtUtc)})",
         _ => null

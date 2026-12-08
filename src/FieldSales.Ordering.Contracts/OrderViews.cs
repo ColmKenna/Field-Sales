@@ -35,7 +35,35 @@ public static class OrderViewContract
     public static string HoldPath(Guid orderId) => $"{OrderPath(orderId)}/hold";
     public static string RejectPath(Guid orderId) => $"{OrderPath(orderId)}/reject";
     public static string ReleasePath(Guid orderId) => $"{OrderPath(orderId)}/release";
+
+    /// <summary>Recording what the warehouse sent (T-7.3.1, H-03): the form's data, and where a despatch is posted.</summary>
+    public const string Despatch = "Despatch";
+    public static string DespatchFormPath(Guid orderId) => $"{OrderPath(orderId)}/despatch";
+    public static string DespatchesPath(Guid orderId) => $"{OrderPath(orderId)}/despatches";
+
+    /// <summary>How much of an Accepted order has gone (T-7.3.1): nothing yet, some of it, or every line in full.</summary>
+    public const string NotSent = "NotSent";
+    public const string PartlySent = "PartlySent";
+    public const string AllSent = "AllSent";
 }
+
+/// <summary>A quantity of a line the warehouse sent on one day, in the line's unit.</summary>
+public sealed record OrderLineSent(DateOnly On, decimal Quantity);
+
+/// <summary>One line on H-03: as ordered, what has been sent against it in date order, and what is still outstanding.</summary>
+public sealed record DespatchFormLine(Guid LineId, string ProductCode, string ProductName, decimal Ordered, string Unit,
+    IReadOnlyList<OrderLineSent> Sent, decimal Outstanding);
+
+/// <summary>What H-03 needs to record a despatch: the order, whether it can take one now (it is Accepted), the business day
+/// today, which the date defaults to, the day it was accepted, the earliest date allowed, and its lines.</summary>
+public sealed record DespatchForm(Guid Id, string Reference, string Location, string Status, string? Fulfilment, DateOnly Today,
+    DateOnly? AcceptedOn, IReadOnlyList<DespatchFormLine> Lines);
+
+/// <summary>A despatch to record: the day the warehouse sent it and the quantity sent for each line, in the line's unit. A line
+/// sending nothing may be left out or given 0. Problems come back keyed by "despatchedOn", "lines" or the line's id.</summary>
+public sealed record DespatchRequest(DateOnly? DespatchedOn, IReadOnlyList<DespatchRequestLine>? Lines);
+
+public sealed record DespatchRequestLine(Guid LineId, decimal Quantity);
 
 /// <summary>Hold a Pending order with a note that stays internal to head office.</summary>
 public sealed record OrderHoldRequest(string? Note);
@@ -73,14 +101,17 @@ public sealed record HeldOrderList(int Page, int Total, IReadOnlyList<HeldOrderI
 
 /// <summary>A line as captured: quantity in <see cref="Unit"/> at <see cref="Price"/>, which came from
 /// <see cref="PriceLabel"/>.</summary>
+/// <remarks>Once the order is Accepted, <see cref="Sent"/> lists what the warehouse has sent against the line in date order and
+/// <see cref="Outstanding"/> what is left (T-7.3.1); both are empty before then.</remarks>
 public sealed record OrderRecordLine(string ProductCode, string ProductName, decimal Quantity, string Unit, decimal Price,
-    string PriceLabel, decimal Amount);
+    string PriceLabel, decimal Amount, IReadOnlyList<OrderLineSent>? Sent = null, decimal? Outstanding = null);
 
 /// <summary>An order as head office reads it on H-02: who captured it and when, what happened to it, its notes as sentences,
 /// its lines as captured and both totals. <see cref="TotalAccepted"/> is empty until the order is accepted. <see cref="Hold"/> and
 /// <see cref="Rejection"/> are head office's hand decisions, kept once made; <see cref="Actions"/> names the decisions the order's
-/// status allows now (T-7.2.1).</summary>
+/// status allows now (T-7.2.1). <see cref="Fulfilment"/> says how much of an Accepted order has gone (T-7.3.1), and is empty for
+/// any other.</summary>
 public sealed record OrderRecord(Guid Id, string Reference, string Location, string CapturedBy, DateOnly TakenOn,
     DateTimeOffset ReceivedUtc, string Status, DateTimeOffset? DueUtc, DateTimeOffset? AcceptedUtc, IReadOnlyList<string> Notes,
     IReadOnlyList<OrderRecordLine> Lines, decimal TotalAsCaptured, decimal? TotalAccepted, OrderDecisionRecord? Hold = null,
-    OrderDecisionRecord? Rejection = null, IReadOnlyList<string>? Actions = null);
+    OrderDecisionRecord? Rejection = null, IReadOnlyList<string>? Actions = null, string? Fulfilment = null);

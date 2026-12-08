@@ -22,6 +22,70 @@ namespace FieldSales.Api.Ordering.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("FieldSales.Api.Ordering.OrderDespatch", b =>
+                {
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("DespatchedOn")
+                        .HasColumnType("date");
+
+                    b.Property<string>("RecordedBy")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTimeOffset>("RecordedUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.HasKey("OrderId", "Number");
+
+                    b.ToTable("OrderDespatches", null, t =>
+                        {
+                            t.HasTrigger("TR_OrderDespatches_AppendOnly");
+
+                            t.HasCheckConstraint("CK_OrderDespatches_Despatch", "[Number] >= 1 AND DATEPART(TZOFFSET, [RecordedUtc]) = 0\nAND (([Source] = 'HeadOffice' AND LEN([RecordedBy]) > 0) OR [Source] <> 'HeadOffice')");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
+            modelBuilder.Entity("FieldSales.Api.Ordering.OrderDespatchLine", b =>
+                {
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("LineId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("decimal(18,6)");
+
+                    b.HasKey("OrderId", "Number", "LineId");
+
+                    b.ToTable("OrderDespatchLines", null, t =>
+                        {
+                            t.HasTrigger("TR_OrderDespatchLines_AppendOnly");
+
+                            t.HasCheckConstraint("CK_OrderDespatchLines_Line", "[LineId] <> '00000000-0000-0000-0000-000000000000' AND [Quantity] > 0");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("FieldSales.Api.Ordering.OrderLifecycleEvent", b =>
                 {
                     b.Property<Guid>("OrderId")
@@ -430,6 +494,24 @@ namespace FieldSales.Api.Ordering.Migrations
                         });
                 });
 
+            modelBuilder.Entity("FieldSales.Api.Ordering.OrderDespatch", b =>
+                {
+                    b.HasOne("FieldSales.Api.Ordering.ReceivedOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FieldSales.Api.Ordering.OrderDespatchLine", b =>
+                {
+                    b.HasOne("FieldSales.Api.Ordering.OrderDespatch", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("OrderId", "Number")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("FieldSales.Api.Ordering.OrderLifecycleEvent", b =>
                 {
                     b.HasOne("FieldSales.Api.Ordering.ReceivedOrder", null)
@@ -500,6 +582,11 @@ namespace FieldSales.Api.Ordering.Migrations
                         .HasForeignKey("FieldSales.Api.Ordering.ReceivedOrder", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("FieldSales.Api.Ordering.OrderDespatch", b =>
+                {
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("FieldSales.Api.Ordering.ReceivedCall", b =>

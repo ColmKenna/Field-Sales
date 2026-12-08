@@ -1,0 +1,77 @@
+@page "/HeadOffice/Orders/{id:guid}/Despatch"
+@model FieldSales.Web.Pages.HeadOffice.Orders.DespatchModel
+@using System.Globalization
+@using FieldSales.Web.Pages.HeadOffice.Orders
+@{
+    ViewData["Title"] = $"Despatch recording {Model.Form.Reference}";
+}
+<p><a asp-page="Detail" asp-route-id="@Model.Form.Id">&lt; Order @Model.Form.Reference</a></p>
+<h1>Despatch recording <span>Order @Model.Form.Reference</span> <span>@Model.Form.Location</span></h1>
+@if (Model.Message is not null)
+{
+    <p role="status">@Model.Message</p>
+}
+@if (Model.CannotRecord is { } reason)
+{
+    <p data-despatch-closed>@reason</p>
+}
+<form method="post" asp-route-id="@Model.Form.Id" class="despatch-form">
+    <div asp-validation-summary="ModelOnly" role="alert"></div>
+    @if (Model.CanRecord)
+    {
+        <p>
+            <label asp-for="DespatchedOn">Despatch date</label>
+            <input asp-for="DespatchedOn" type="date" max="@Model.Form.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)"
+                   min="@Model.Form.AcceptedOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" />
+            <span asp-validation-for="DespatchedOn"></span>
+        </p>
+    }
+    <table class="order-lines despatch-lines" aria-label="Lines">
+        <thead>
+            <tr><th scope="col">Product</th><th scope="col">Ordered</th><th scope="col">Already sent</th><th scope="col">Sending now</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var line in Model.Form.Lines)
+            {
+                int? index = Model.InputIndex(line.LineId);
+                <tr data-despatch-line="@line.ProductCode">
+                    <td>@line.ProductName <span class="order-line-code">@line.ProductCode</span></td>
+                    <td>@OrderDisplay.Quantity(line.Ordered, line.Unit)</td>
+                    <td data-already-sent>
+                        @if (line.Sent.Count == 0)
+                        {
+                            <text>-</text>
+                        }
+                        else
+                        {
+                            @foreach (var sent in line.Sent)
+                            {
+                                <span class="despatch-history">@OrderDisplay.SentHistory([sent])</span>
+                            }
+                        }
+                    </td>
+                    <td>
+                        @if (Model.CanRecord && index is int i)
+                        {
+                            <input type="hidden" asp-for="Lines[i].LineId" />
+                            <label asp-for="Lines[i].Quantity" class="visually-hidden">Sending now: @line.ProductName</label>
+                            <input asp-for="Lines[i].Quantity" type="number" step="any" min="0" inputmode="decimal" data-sending-now />
+                            <span asp-validation-for="Lines[i].Quantity"></span>
+                        }
+                        else
+                        {
+                            <text>-</text>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    @if (Model.CanRecord)
+    {
+        <p>
+            <a asp-page="Detail" asp-route-id="@Model.Form.Id">Cancel</a>
+            <button type="submit" class="button">Record despatch</button>
+        </p>
+    }
+</form>
