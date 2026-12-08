@@ -58,10 +58,11 @@ internal static class OrderingTestSupport
 
     /// <summary>One acceptance run at the clock's time, against the company schedule, in its own context as the job's
     /// scope would be.</summary>
-    public static async Task<OrderAcceptanceRun> AcceptDueAsync(OrderingDbContext db, TimeProvider clock)
+    public static async Task<OrderAcceptanceRun> AcceptDueAsync(OrderingDbContext db, TimeProvider clock, int newLocationOrders = 3)
     {
         await using OrderingDbContext own = Another(db);
-        return await new OrderAcceptance(own, Company, Annotations(own), clock, NullLogger<OrderAcceptance>.Instance).RunAsync(CancellationToken.None);
+        return await new OrderAcceptance(own, Company, Annotations(own, newLocationOrders), clock, NullLogger<OrderAcceptance>.Instance)
+            .RunAsync(CancellationToken.None);
     }
 
     /// <summary>The shipped annotators over <paramref name="db"/>, as the API registers them (T-7.4.1).</summary>
