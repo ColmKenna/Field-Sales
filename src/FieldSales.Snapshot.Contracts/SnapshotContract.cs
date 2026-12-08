@@ -13,7 +13,7 @@ public static class SnapshotContract
 {
     public const string Schema = "field-sales-snapshot";
     public const int CurrentMajor = 1;
-    public const int CurrentMinor = 6;
+    public const int CurrentMinor = 7;
     public static string CurrentVersion => $"{CurrentMajor}.{CurrentMinor}";
 
     /// <summary>The majors this server can build, newest first.</summary>
@@ -61,7 +61,8 @@ public sealed record SnapshotManifest(string Schema, string Version, string RepS
 
 public sealed record SnapshotCounts(int Locations, int Categories, int Products, int BasePrices,
     int ProductAttributes = 0, int LastStockCheckLines = 0, int RecentOrderLines = 0, int LastCallLowLines = 0,
-    int PriceTiers = 0, int PriceTierTerms = 0, int CustomerTiers = 0, int QuantityBreaks = 0);
+    int PriceTiers = 0, int PriceTierTerms = 0, int CustomerTiers = 0, int QuantityBreaks = 0,
+    int SentOrders = 0, int OrderDespatches = 0);
 
 /// <summary>Version 1 of the rep's Morning Snapshot.</summary>
 public sealed record TabletSnapshot(SnapshotManifest Manifest, IReadOnlyList<SnapshotLocation> Locations,
@@ -82,7 +83,11 @@ public sealed record TabletSnapshot(SnapshotManifest Manifest, IReadOnlyList<Sna
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<SnapshotCustomerTier>? CustomerTiers = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<SnapshotQuantityBreak>? QuantityBreaks = null);
+    IReadOnlyList<SnapshotQuantityBreak>? QuantityBreaks = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<SnapshotSentOrder>? SentOrders = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<SnapshotOrderDespatch>? OrderDespatches = null);
 
 /// <summary>An assigned Location. Locations hold no address lines yet, so its address is Town and Eircode.</summary>
 public sealed record SnapshotLocation(Guid Id, string Name, Guid CustomerId, string CustomerName, SnapshotTown Town,
@@ -160,3 +165,24 @@ public sealed record SnapshotCustomerTier(Guid CustomerId, Guid TierId);
 
 /// <summary>A price an included product takes from a quantity upward, in its unit, added in 1.6 (Pricing US-004).</summary>
 public sealed record SnapshotQuantityBreak(Guid ProductId, decimal FromQuantity, decimal Price);
+
+/// <summary>An order's lifecycle status as the snapshot carries it, added in 1.7 (T-7.5.1).</summary>
+public static class SnapshotOrderStatuses
+{
+    public const string Pending = "Pending";
+    public const string Held = "Held";
+    public const string Accepted = "Accepted";
+    public const string Rejected = "Rejected";
+    public static IReadOnlyList<string> All { get; } = [Pending, Held, Accepted, Rejected];
+}
+
+/// <summary>The status of one of the rep's own orders at the build, added in 1.7 (T-7.5.1, WI-075 D1): orders the rep captured,
+/// received in the last few days (a server setting, 30 by default), for the rep's assigned Locations.</summary>
+/// <remarks><see cref="RejectionReason"/> is set only for a Rejected order: head office's reason concerns the order itself. A hold
+/// note is internal and is never carried (HO-US-006).</remarks>
+public sealed record SnapshotSentOrder(Guid OrderId, Guid LocationId, string Status,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RejectionReason = null);
+
+/// <summary>How much of a sent order's line the warehouse despatched on one day, added in 1.7 (T-7.5.1, WI-072): one row per
+/// order, line and day, summed when a line went in more than one despatch that day. Only Accepted orders have despatches.</summary>
+public sealed record SnapshotOrderDespatch(Guid OrderId, Guid LineId, DateOnly DespatchedOn, decimal Quantity);

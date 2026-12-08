@@ -21,7 +21,8 @@ namespace FieldSales.Api.TabletSync;
 /// The directory and catalogue are each read in one serializable transaction. The 1.3 history families (T-5.4.1) and the 1.4
 /// last Call's gaps (T-5.1.5) are read from received work afterwards and keep only the rep's Locations and the products included
 /// here. The 1.6 pricing families (T-6.4.2) are read in a catalogue transaction of their own and keep only the tiers the served
-/// customers hold and the products included here.
+/// customers hold and the products included here. The 1.7 sent order statuses (T-7.5.1) are read from the ordering database
+/// last and keep only the rep's own orders at the rep's Locations.
 /// </remarks>
 public sealed class TabletSnapshotBuilder(DirectoryDbContext directory, CoverageOwnershipReader ownership,
     CatalogueDbContext catalogue, RestrictionPermissionReader permissions, OrderingDbContext ordering,
@@ -42,12 +43,47 @@ public sealed class TabletSnapshotBuilder(DirectoryDbContext directory, Coverage
         SnapshotLastCallLowLine[] lastCallGaps = await ReadLastCallLowLinesAsync(shops, included, ct);
         (SnapshotPriceTier[] tiers, SnapshotPriceTierTerm[] terms, SnapshotCustomerTier[] held, SnapshotQuantityBreak[] breaks) =
             await ReadPricingAsync([.. locations.Select(location => location.CustomerId).Distinct()], included, ct);
+        (SnapshotSentOrder[] sent, SnapshotOrderDespatch[] despatches) = await ReadSentOrdersAsync(repSubject, shops, builtUtc, ct);
         var manifest = new SnapshotManifest(SnapshotContract.Schema, SnapshotContract.CurrentVersion, repSubject,
             builtUtc, buildDate, new(locations.Length, categories.Length, products.Length, prices.Length, attributes.Length,
-                lastChecks.Length, recentOrders.Length, lastCallGaps.Length, tiers.Length, terms.Length, held.Length, breaks.Length));
+                lastChecks.Length, recentOrders.Length, lastCallGaps.Length, tiers.Length, terms.Length, held.Length, breaks.Length,
+                sent.Length, despatches.Length));
         return new(manifest, locations, categories, products, prices, attributes, lastChecks, recentOrders, lastCallGaps,
-            tiers, terms, held, breaks);
+            tiers, terms, held, breaks, sent, despatches);
     }
+
+    // T-7.5.1 (WI-075 D1): the status of the rep's own recent orders at their assigned Locations, the reason only for a rejected
+    // one (never a hold note), and what the warehouse despatched of each line, per day.
+    private async Task<(SnapshotSentOrder[], SnapshotOrderDespatch[])> ReadSentOrdersAsync(string repSubject, HashSet<Guid> shops,
+        DateTimeOffset builtUtc, CancellationToken ct)
+    {
+        Guid[] locationIds = [.. shops];
+        DateTimeOffset since = builtUtc.AddDays(-options.Value.SentOrderDays);
+        var orders = await ordering.Orders.AsNoTracking()
+            .Where(order => order.CapturingRep == repSubject && order.ReceivedUtc >= since && locationIds.Contains(order.LocationId))
+            .Select(order => new { order.Id, order.LocationId, order.Status, order.RejectionReason })
+            .ToArrayAsync(ct);
+        Guid[] accepted = [.. orders.Where(order => order.Status == OrderLifecycleStatus.Accepted).Select(order => order.Id)];
+        var despatched = await (from line in ordering.DespatchLines.AsNoTracking()
+                                join despatch in ordering.Despatches on new { line.OrderId, line.Number } equals new { despatch.OrderId, despatch.Number }
+                                where accepted.Contains(line.OrderId)
+                                group line by new { line.OrderId, line.LineId, despatch.DespatchedOn } into day
+                                select new { day.Key.OrderId, day.Key.LineId, day.Key.DespatchedOn, Quantity = day.Sum(line => line.Quantity) })
+            .ToArrayAsync(ct);
+        return ([.. orders.OrderBy(order => order.Id).Select(order => new SnapshotSentOrder(order.Id, order.LocationId, Status(order.Status),
+                order.Status == OrderLifecycleStatus.Rejected ? order.RejectionReason : null))],
+            [.. despatched.OrderBy(row => row.OrderId).ThenBy(row => row.LineId).ThenBy(row => row.DespatchedOn)
+                .Select(row => new SnapshotOrderDespatch(row.OrderId, row.LineId, row.DespatchedOn, row.Quantity))]);
+    }
+
+    private static string Status(OrderLifecycleStatus status) => status switch
+    {
+        OrderLifecycleStatus.Pending => SnapshotOrderStatuses.Pending,
+        OrderLifecycleStatus.Held => SnapshotOrderStatuses.Held,
+        OrderLifecycleStatus.Accepted => SnapshotOrderStatuses.Accepted,
+        OrderLifecycleStatus.Rejected => SnapshotOrderStatuses.Rejected,
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, "Not an order status.")
+    };
 
     // T-6.4.2 (WI-064 D1): what the tablet prices with — the tiers the customers of the rep's Locations hold (WI-063), those tiers'
     // terms for the products included here, and those products' quantity breaks (WI-062). Terms only, never a resolved price.

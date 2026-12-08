@@ -46,8 +46,16 @@
         }
         <section class="shop-recent" aria-labelledby="recent-heading">
             <h2 id="recent-heading">Recent</h2>
-            <h3>Calls</h3><p>Recent calls aren't available on this tablet yet.</p>
-            <h3>Orders</h3><p>Recent orders aren't available on this tablet yet.</p>
+            @if (recent.Count == 0) { <p>@RecentSentWork.None</p> }
+            else
+            {
+                <ul class="recent-list">
+                    @foreach (RecentItem item in recent)
+                    {
+                        <li><a href="@RecentLink(item)" data-recent="@item.Kind">@item.Text</a></li>
+                    }
+                </ul>
+            }
         </section>
     }
 </section>
@@ -55,20 +63,26 @@
 @code {
     [Parameter] public Guid Id { get; set; }
     private OfflineLocationDetail? detail;
+    private IReadOnlyList<RecentItem> recent = [];
     private string? actionMessage;
     private string? problem;
-    protected override void Clear() { detail = null; actionMessage = null; problem = null; }
+    protected override void Clear() { detail = null; recent = []; actionMessage = null; problem = null; }
     public const string CallSaved = "Call saved. It goes to head office at your next Sync.";
     private void RecordCall() => Navigation.NavigateTo($"/locations/{Id}/calls/new");
     private void NewOrder() => Navigation.NavigateTo($"/locations/{Id}/orders/new");
+    // Both open read-only: a sent order on T-08 inside the order route (D9), a sent call on its own page.
+    private string RecentLink(RecentItem item) =>
+        item.Kind == UnsentKind.Order ? $"/locations/{Id}/orders/{item.Id}" : $"/locations/{Id}/calls/{item.Id}";
     protected override async Task ReadAsync(string rep, Func<bool> isCurrent)
     {
         Guid id = Id;
         try
         {
-            OfflineLocationDetail? read = await Task.Run(() => Tablet.ReadLocation(rep, id));
+            (OfflineLocationDetail? read, IReadOnlyList<RecentItem> sent) =
+                await Task.Run(() => (Tablet.ReadLocation(rep, id), Tablet.ReadRecent(rep, id)));
             if (!isCurrent()) return;
             detail = read;
+            recent = sent;
             // Back from T-06 after saving: say so once (WI-047).
             if (Tablet.CallDrafts.TakeSaved(rep, Tablet.SessionVersion, id)) actionMessage = CallSaved;
         }

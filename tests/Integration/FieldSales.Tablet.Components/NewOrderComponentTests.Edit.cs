@@ -1,5 +1,6 @@
 using FieldSales.Ordering.Contracts;
 using FieldSales.Snapshot.Contracts;
+using FieldSales.Tablet.Components.Pages;
 using FieldSales.Tablet.Core;
 
 namespace FieldSales.Tablet.Components.Tests;
@@ -32,9 +33,10 @@ public sealed partial class NewOrderComponentTests
         public List<bool> Deletions { get; } = [];
         public int Reopens { get; private set; }
 
-        public async Task<Screen> OpenAsync(OfflineLocationDetail? shop = null)
+        public async Task<Screen> OpenAsync(OfflineLocationDetail? shop = null, Action<TabletApp>? configure = null)
         {
             Screen screen = new(new FakeOrders(), assigned: true, new ProductSearchIndex("generation", EditCatalogue));
+            configure?.Invoke(screen.Tablet);
             if (shop is not null) screen.Tablet.Read = (_, _) => shop;
             screen.Tablet.FindView = (_, id) => id == Order.Id ? new(Order, Standing ?? StandingOf(Order), SentUtc) : null;
             screen.Tablet.ChangeLine = (_, _, line, quantity) =>
@@ -167,8 +169,9 @@ public sealed partial class NewOrderComponentTests
 
         string text = screen.Renderer.Text(screen.Id);
         Assert.Contains("Cold & Flu Relief 16s", text);
-        Assert.Contains("It can't be changed on this tablet.", text);
+        Assert.Contains(NewOrder.NextSync, text); // WI-075 D7: no status in the downloaded day yet.
         Assert.Equal(["(i)", "Close"], screen.Renderer.Buttons(screen.Id)); // (i) only explains the line's price (WI-065).
+        Assert.Contains("disabled", screen.Renderer.AttributeNamesOnButton(screen.Id, "Open on website")); // WI-075 D8.
         Assert.DoesNotContain("product-search", screen.Renderer.AttributeValues(screen.Id, "id"));
         Assert.DoesNotContain("Change Cold & Flu Relief 16s", screen.Renderer.AttributeValues(screen.Id, "aria-label"));
     }
