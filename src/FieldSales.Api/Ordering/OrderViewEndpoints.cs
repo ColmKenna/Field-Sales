@@ -8,13 +8,15 @@ using Microsoft.EntityFrameworkCore;
 namespace FieldSales.Api.Ordering;
 
 /// <summary>Head office's order views (T-7.1.2): the H-31 order list for a business day and the H-02 order record, with the hand
-/// decisions H-02 offers before the cut-off: Hold, Reject and Release (T-7.2.1). Head Office Users only.</summary>
+/// decisions H-02 offers before the cut-off: Hold, Reject and Release (T-7.2.1), and the H-06 held orders list (T-7.2.2). Head
+/// Office Users only.</summary>
 public static class OrderViewEndpoints
 {
     public static void MapOrderViewEndpoints(this WebApplication app)
     {
         RouteGroupBuilder orders = app.MapGroup(OrderViewContract.OrdersPath).RequireAuthorization(OrderReleaseEndpoints.Policy);
         orders.MapGet("/", ListAsync);
+        orders.MapGet("/held", ListHeldAsync);
         orders.MapGet("/{id:guid}", ReadAsync);
         orders.MapPost("/{id:guid}/hold", HoldAsync);
         orders.MapPost("/{id:guid}/reject", RejectAsync);
@@ -121,6 +123,24 @@ public static class OrderViewEndpoints
         TimeOnly? cutOff = schedule.Days.TryGetValue(day.DayOfWeek, out TimeOnly time) ? time : null;
         return Results.Ok(new OrderListPage(day, today, chosenStatus, pageNumber, matching, items, dayOrders, dayPending, cutOff,
             locationChoices, repChoices, Counted(OrderLifecycleStatus.Held)));
+    }
+
+    /// <summary>Every Held order, whatever its day, oldest hold first, so the longest-parked is seen first (H-06).</summary>
+    private static async Task<IResult> ListHeldAsync(int? page, OrderingDbContext db, DirectoryDbContext directory, TimeProvider clock,
+        CancellationToken cancellationToken)
+    {
+        IQueryable<ReceivedOrder> held = db.Orders.AsNoTracking().Where(order => order.Status == OrderLifecycleStatus.Held);
+        int total = await held.CountAsync(cancellationToken);
+        int pageNumber = Math.Clamp(page ?? 1, 1, int.MaxValue / OrderViewContract.PageSize);
+        var rows = await held.OrderBy(order => order.HeldUtc).ThenBy(order => order.Id)
+            .Skip((pageNumber - 1) * OrderViewContract.PageSize).Take(OrderViewContract.PageSize)
+            .Select(order => new { order.Id, order.LocationId, order.HoldNote, order.HeldUtc })
+            .ToArrayAsync(cancellationToken);
+        IReadOnlyDictionary<Guid, string> locations = await LocationNamesAsync(directory, [.. rows.Select(row => row.LocationId).Distinct()],
+            cancellationToken);
+        HeldOrderItem[] items = [.. rows.Select(row => new HeldOrderItem(row.Id, OrderViewContract.Reference(row.Id),
+            LocationName(locations, row.LocationId), row.HoldNote!, row.HeldUtc!.Value))];
+        return Results.Ok(new HeldOrderList(pageNumber, total, items, clock.GetUtcNow().ToUniversalTime()));
     }
 
     /// <summary>The order record (H-02): who captured it, when it was received and accepted, its notes, its lines as captured

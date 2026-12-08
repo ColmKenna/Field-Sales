@@ -26,6 +26,11 @@ public static class OrderViewContract
     /// the first eight characters of its id.</summary>
     public static string Reference(Guid orderId) => "O-" + orderId.ToString("N")[..8].ToUpperInvariant();
 
+    /// <summary>H-06: every Held order, oldest hold first (T-7.2.2).</summary>
+    public const string HeldPath = OrdersPath + "/held";
+
+    public static string HeldPagePath(int page) => page <= 1 ? HeldPath : $"{HeldPath}?page={page}";
+
     public static string OrderPath(Guid orderId) => $"{OrdersPath}/{orderId}";
     public static string HoldPath(Guid orderId) => $"{OrderPath(orderId)}/hold";
     public static string RejectPath(Guid orderId) => $"{OrderPath(orderId)}/reject";
@@ -57,6 +62,14 @@ public sealed record OrderListChoice(string Value, string Name);
 public sealed record OrderListPage(DateOnly Date, DateOnly Today, string Status, int Page, int Matching, IReadOnlyList<OrderListItem> Orders,
     int DayOrders, int DayPending, TimeOnly? CutOff, IReadOnlyList<OrderListChoice> Locations, IReadOnlyList<OrderListChoice> Reps,
     int DayHeld = 0);
+
+/// <summary>One held order on H-06: its reference, Location, the internal hold note and when it was held.</summary>
+public sealed record HeldOrderItem(Guid Id, string Reference, string Location, string Note, DateTimeOffset HeldUtc);
+
+/// <summary>One page of every Held order, oldest hold first (T-7.2.2). <see cref="Total"/> counts all of them, for H-06's
+/// heading and H-01's "2 orders on hold" line. <see cref="NowUtc"/> is the API's time, so "held 2d 3h" agrees with the
+/// hold times.</summary>
+public sealed record HeldOrderList(int Page, int Total, IReadOnlyList<HeldOrderItem> Orders, DateTimeOffset NowUtc);
 
 /// <summary>A line as captured: quantity in <see cref="Unit"/> at <see cref="Price"/>, which came from
 /// <see cref="PriceLabel"/>.</summary>
