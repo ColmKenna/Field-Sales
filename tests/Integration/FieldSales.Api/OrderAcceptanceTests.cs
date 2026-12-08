@@ -258,6 +258,43 @@ public sealed class OrderAcceptanceTests(SqlServerFixture sql)
         new(services.GetRequiredService<IServiceScopeFactory>(), Options.Create(new OrderAcceptanceOptions { Enabled = enabled }), clock,
             NullLogger<OrderAcceptanceWorker>.Instance);
 
+    [Fact] // WI-070 characterisation: an order is due at its cut-off, not a moment before.
+    public async Task Should_LeaveTheOrderPendingUntilItsCutOff_When_TheJobRunsJustBefore()
+    {
+        await using OrderingDbContext db = await OrderingTestSupport.MigratedAsync(sql, Owner);
+        FakeTimeProvider clock = new(Utc("2026-12-10T14:00:00Z"));
+        Guid id = Guid.NewGuid();
+        await OrderingTestSupport.ReceiveAsync(db, id, clock, acceptance: true);
+
+        clock.SetUtcNow(Utc("2026-12-10T15:59:59Z"));
+        OrderAcceptanceRun early = await OrderingTestSupport.AcceptDueAsync(db, clock);
+        OrderLifecycleStatus before = await StatusAsync(db, id);
+        clock.SetUtcNow(Utc("2026-12-10T16:00:00Z"));
+        OrderAcceptanceRun due = await OrderingTestSupport.AcceptDueAsync(db, clock);
+
+        Assert.Equal((new OrderAcceptanceRun(0, 0, 0, 0), OrderLifecycleStatus.Pending), (early, before));
+        Assert.Equal((new OrderAcceptanceRun(0, 1, 0, 0), OrderLifecycleStatus.Accepted), (due, await StatusAsync(db, id)));
+    }
+
+    [Fact] // WI-070 characterisation: a change saved from an order read as Pending fails once another writer has moved it.
+    public async Task Should_RefuseAStaleSave_When_AnotherWriterAcceptedTheOrderFirst()
+    {
+        await using OrderingDbContext db = await OrderingTestSupport.MigratedAsync(sql, Owner);
+        FakeTimeProvider clock = new(Utc("2026-12-10T12:00:00Z"));
+        Guid id = Guid.NewGuid();
+        await OrderingTestSupport.ReceiveAsync(db, id, clock, acceptance: true);
+        await using OrderingDbContext stale = OrderingTestSupport.Another(db);
+        ReceivedOrder read = await stale.Orders.SingleAsync(order => order.Id == id);
+
+        clock.SetUtcNow(Utc("2026-12-10T16:00:00Z"));
+        Assert.Equal(1, (await OrderingTestSupport.AcceptDueAsync(db, clock)).Accepted);
+        read.Accept(Utc("2026-12-10T16:00:05Z"));
+
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => stale.SaveChangesAsync());
+        Assert.Equal(1, await db.OrderLifecycleEvents.CountAsync(step => step.ToStatus == OrderLifecycleStatus.Accepted));
+        Assert.Equal(1, await db.ReleaseRequests.CountAsync());
+    }
+
     private static async Task<OrderLifecycleStatus> StatusAsync(OrderingDbContext db, Guid id) =>
         await db.Orders.AsNoTracking().Where(order => order.Id == id).Select(order => order.Status).SingleAsync();
 
