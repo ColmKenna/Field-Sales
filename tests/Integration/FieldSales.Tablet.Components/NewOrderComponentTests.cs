@@ -381,6 +381,7 @@ public sealed partial class NewOrderComponentTests
         public Task Type(string inputId, string text) => Renderer.Dispatcher.InvokeAsync(() => Renderer.Type(Id, inputId, text));
         public Task Click(string text) => Renderer.Dispatcher.InvokeAsync(() => Renderer.Click(Id, text));
         public Task ClickLabelled(string label) => Renderer.Dispatcher.InvokeAsync(() => Renderer.ClickLabelled(Id, label));
+        public Task Change(string inputId, object? value) => Renderer.Dispatcher.InvokeAsync(() => Renderer.Change(Id, inputId, value));
         public async Task Pick(string productName)
         {
             await Until(() => Renderer.Text(Id).Contains(productName));
@@ -477,6 +478,10 @@ public sealed partial class NewOrderComponentTests
 
         public Task Type(int id, string inputId, string text) => DispatchEventAsync(
             Input(id, inputId).Single(frame => frame.AttributeName == "oninput").AttributeEventHandlerId, null, new ChangeEventArgs { Value = text });
+
+        /// <summary>A committed change to an input (a checkbox ticked, or text typed and left), as the browser's change event.</summary>
+        public Task Change(int id, string inputId, object? value) => DispatchEventAsync(
+            Input(id, inputId).Single(frame => frame.AttributeName == "onchange").AttributeEventHandlerId, null, new ChangeEventArgs { Value = value });
 
         private RenderTreeFrame[] Input(int id, string inputId)
         {

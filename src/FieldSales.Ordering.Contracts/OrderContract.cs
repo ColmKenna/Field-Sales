@@ -43,9 +43,37 @@ public sealed record OrderLine(Guid Id, Guid ProductId, string ProductCode, stri
 
 /// <summary>An order taken for one Location. For an ordinary order the Location it counts at
 /// (<see cref="OrderedById"/>) is the Location it is for (<see cref="LocationId"/>).</summary>
+/// <param name="Flag">The rep's request that head office look at the order (WI-074), or null. Optional and additive: an
+/// unflagged order serializes exactly as before, and an order from before the flag reads as unflagged.</param>
 public sealed record TabletOrder(string Schema, int Version, Guid Id, OrderState State, Guid LocationId,
     Guid OrderedById, string CapturingRep, DateOnly TakenOn, Guid? CallId, OrderSnapshotRef Snapshot,
-    IReadOnlyList<OrderLine> Lines);
+    IReadOnlyList<OrderLine> Lines,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OrderRepFlag? Flag = null);
+
+/// <summary>A rep's "please look at this" on an order, with an optional note for head office (T-7.4.2, WI-074 D4, D7). It
+/// only informs: head office reads it as an annotation, and it never changes how the order is accepted.</summary>
+public sealed record OrderRepFlag(string? Note)
+{
+    public const int MaximumNoteLength = 200;
+    public const string NoteTooLong = "Keep the note to 200 characters or fewer.";
+    public const string NoteHasControlCharacters = "The note can't contain tabs or line breaks.";
+
+    /// <summary>The flag for what the rep typed: the note trimmed, and none when nothing is left.</summary>
+    public static OrderRepFlag For(string? note) => new(string.IsNullOrWhiteSpace(note) ? null : note.Trim());
+
+    /// <summary>Why <paramref name="note"/> can't be saved as typed (after trimming), or null when it can.</summary>
+    public static string? Problem(string? note) => note?.Trim() switch
+    {
+        null or "" => null,
+        { Length: > MaximumNoteLength } => NoteTooLong,
+        { } text when text.Any(char.IsControl) => NoteHasControlCharacters,
+        _ => null
+    };
+
+    /// <summary>True when the note is absent or already trimmed and within the rules, as the tablet saves it.</summary>
+    [JsonIgnore]
+    public bool IsWellFormed => Note is null || (Note.Length > 0 && Note == Note.Trim() && Problem(Note) is null);
+}
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(TabletOrder))]
@@ -53,4 +81,5 @@ public sealed record TabletOrder(string Schema, int Version, Guid Id, OrderState
 [JsonSerializable(typeof(OrderLinePrice))]
 [JsonSerializable(typeof(OrderPriceCandidate))]
 [JsonSerializable(typeof(OrderSnapshotRef))]
+[JsonSerializable(typeof(OrderRepFlag))]
 public sealed partial class OrderJsonContext : JsonSerializerContext;

@@ -22,6 +22,9 @@ public sealed partial class NewOrderComponentTests
             Guid.NewGuid(), state, ShopId, ShopId, "colm", new DateOnly(2026, 10, 29), null, Snapshot, lines);
 
         public TabletOrder Order { get; private set; }
+        /// <summary>The rep's flag the order was saved with (WI-074).</summary>
+        public OrderRepFlag? Flag { init => Order = Order with { Flag = value }; }
+        public List<(bool Flagged, string? Note)> Flags { get; } = [];
         public OrderStanding? Standing { get; init; }
         public DateTimeOffset? SentUtc { get; init; }
         public List<(Guid Line, decimal Quantity)> Changes { get; } = [];
@@ -45,6 +48,13 @@ public sealed partial class NewOrderComponentTests
                 Removals.Add((line, confirmed));
                 if (Order.Lines.Count > 1) { Order = Order with { Lines = [.. Order.Lines.Where(each => each.Id != line)] }; return new(Order, null); }
                 return confirmed ? new(null, null) { Deleted = true } : new(null, OrderStore.LastLinePrompt) { NeedsConfirmation = true };
+            };
+            screen.Tablet.Flag = (_, _, flagged, note) =>
+            {
+                Flags.Add((flagged, note));
+                if (flagged && OrderRepFlag.Problem(note) is { } problem) return new(null, problem);
+                Order = Order with { Flag = flagged ? OrderRepFlag.For(note) : null };
+                return new(Order, null);
             };
             screen.Tablet.Reopen = (_, _) => { Reopens++; Order = Order with { State = OrderState.InProgress }; return new(Order, null); };
             screen.Tablet.DeleteWork = (_, _, confirmed) =>

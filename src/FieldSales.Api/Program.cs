@@ -52,6 +52,7 @@ builder.Services.AddScoped<OrderDespatches>();
 builder.Services.AddOptions<OrderAnnotationOptions>().Bind(builder.Configuration.GetSection(OrderAnnotationOptions.Section))
     .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddScoped<IOrderAnnotator, NewLocationAnnotator>();
+builder.Services.AddScoped<IOrderAnnotator, RepFlaggedAnnotator>();
 builder.Services.AddScoped<OrderAnnotations>();
 builder.Services.AddHostedService<OrderAcceptanceWorker>();
 builder.Services.AddScoped<WarehouseReleaseSender>();

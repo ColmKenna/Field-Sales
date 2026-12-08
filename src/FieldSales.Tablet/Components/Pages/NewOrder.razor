@@ -17,7 +17,8 @@
    T-5.2.1: the same screen opens a saved order by id; OrderTransitions decides which controls its standing gets.
    T-5.1.4: opened from Record call (the calls/{CallId} routes) it adds for that Call and goes back to it.
    T-5.1.5: an order with no Call carries the gaps the shop's last Call left, and Record call links the order to a new one.
-   T-5.1.6: before it goes, a line far above what the shop usually orders reads "Usually about 48 here". It never blocks. *@
+   T-5.1.6: before it goes, a line far above what the shop usually orders reads "Usually about 48 here". It never blocks.
+   T-7.4.2: the rep can ask head office to look at the order, with an optional note, until it is Ready to Send. *@
 <section class="new-order">
     <nav class="shop-back" aria-label="Order navigation"><a href="@BackHref">@(CallId is null ? "Back to shop" : "Back to call")</a></nav>
     @if (!Ready) { <h1>@Heading</h1><p role="status">Opening order…</p> }
@@ -130,6 +131,7 @@
                 </ul>
             }
         </section>
+        @RepFlag
         @if (confirm is { } ask)
         {
             <section class="order-confirm" role="alertdialog" aria-labelledby="order-confirm-question">
@@ -512,7 +514,7 @@
     private void ResetEntry()
     {
         ++revision; query = ""; results = new([], 0); selected = null; quantityText = ""; addError = null; readyError = null;
-        editingLine = null; lineError = null; confirm = null;
+        editingLine = null; lineError = null; confirm = null; flagDraft = null; flagError = null;
     }
 
     protected override async Task ReadAsync(string repSubject, Func<bool> isCurrent)
@@ -747,6 +749,47 @@
         if (result is null || result.Deleted) return;
         confirm = null;
         if (!result.Succeeded) readyError = result.Error;
+    }
+
+    // T-7.4.2 (WI-074 D1–D3): "please look at this" with an optional note, set and cleared while the order is In Progress and
+    // shown read-only once it is Ready to Send. It moves to Review when Review is built. Each change saves at once.
+    private RenderFragment? RepFlag => order is not { Lines.Count: > 0 } ? null : Standing switch
+    {
+        OrderStanding.InProgress when confirm is null => @<section class="rep-flag" aria-label="Head office">
+            <label class="rep-flag-ask">
+                <input id="rep-flag" type="checkbox" checked="@(order.Flag is not null)" disabled="@busy" @onchange="FlagChangedAsync" />
+                @AskHeadOffice
+            </label>
+            @if (order.Flag is not null)
+            {
+                <label for="flag-note">Note for head office (optional)</label>
+                <input id="flag-note" type="text" maxlength="@OrderRepFlag.MaximumNoteLength" value="@(flagDraft ?? order.Flag.Note)"
+                       disabled="@busy" @onchange="NoteChangedAsync" />
+            }
+            @if (flagError is not null) { <p class="problem" role="alert">@flagError</p> }
+        </section>,
+        OrderStanding.InProgress or OrderStanding.ReadyToSend or OrderStanding.Sending when order.Flag is { } flag =>
+            @<p class="rep-flag rep-flag-set">@(flag.Note is null ? FlaggedNotice : $"{FlaggedNotice} — {flag.Note}")</p>,
+        _ => null
+    };
+
+    public const string AskHeadOffice = "Ask head office to look at this order";
+    public const string FlaggedNotice = "Head office is asked to look at this order";
+    // What the rep typed, kept only while it couldn't be saved; otherwise the note shows as saved.
+    private string? flagDraft;
+    private string? flagError;
+
+    private Task FlagChangedAsync(ChangeEventArgs args) => SaveFlagAsync(args.Value is true, null);
+
+    private Task NoteChangedAsync(ChangeEventArgs args) => SaveFlagAsync(true, args.Value?.ToString());
+
+    private async Task SaveFlagAsync(bool flagged, string? note)
+    {
+        flagError = null;
+        if (await ActAsync((repSubject, id) => Tablet.FlagOrder(repSubject, id, flagged, note)) is not { } result) return;
+        if (result.Succeeded) flagDraft = null;
+        else if (Standing == OrderStanding.InProgress) { flagDraft = note; flagError = result.Error; }
+        else readyError = result.Error;
     }
 
     private async Task ReopenAsync()

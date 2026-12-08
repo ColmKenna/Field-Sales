@@ -252,6 +252,7 @@ public sealed class OrderAcceptanceTests(SqlServerFixture sql)
         services.AddSingleton(clock);
         services.AddOptions<OrderAnnotationOptions>();
         services.AddScoped<IOrderAnnotator, NewLocationAnnotator>();
+        services.AddScoped<IOrderAnnotator, RepFlaggedAnnotator>();
         services.AddScoped<OrderAnnotations>();
         services.AddScoped<OrderAcceptance>();
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });

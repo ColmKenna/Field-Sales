@@ -7,7 +7,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace FieldSales.Api.Tests;
 
-// WI-073 (T-7.4.1): notes recorded at acceptance through the real acceptance job and release (HO-US-002 S2, BR-NEW-001
+// WI-073 (T-7.4.1), WI-074 (T-7.4.2): notes recorded at acceptance through the real acceptance job and release (HO-US-002 S2, BR-NEW-001
 // "Annotate"). Orders are received on Thursday 8 Oct and accepted at its 16:00 cut-off (15:00 UTC in Irish summer time).
 [Collection(SqlServerCollection.Name)]
 [Trait("Category", "Integration")]
@@ -144,21 +144,73 @@ public sealed class OrderAnnotationTests(SqlServerFixture sql)
         Assert.Equal(["New location — 1st order"], await NotesAsync(db, first));
     }
 
+    // ---- WI-074 (T-7.4.2): Rep-flagged, beside New location and in rank order (S1 as notes, D5) ----
+
+    [Fact]
+    public async Task Should_AnnotateRepFlaggedWithTheNote_When_AFlaggedOrderIsAccepted()
+    {
+        await using OrderingDbContext db = await OrderingTestSupport.MigratedAsync(sql, Owner);
+
+        Guid flagged = await AcceptAsync(db, Guid.NewGuid(), flag: new OrderRepFlag("Check with Mary about the Christmas order"));
+
+        Assert.Equal(["Rep-flagged — Check with Mary about the Christmas order", "New location — 1st order"], await NotesAsync(db, flagged));
+        OrderAnnotation note = await db.OrderAnnotations.AsNoTracking().SingleAsync(item => item.OrderId == flagged && item.Position == 1);
+        Assert.Equal((RepFlaggedAnnotator.Kind, OrderAnnotationRank.RepFlagged), (note.Kind, note.Rank));
+        // D7: the note is for head office only; the warehouse release carries the lines, never the flag.
+        string release = await db.ReleaseRequests.AsNoTracking().Where(item => item.OrderId == flagged).Select(item => item.Body).SingleAsync();
+        Assert.DoesNotContain("Mary", release);
+        Assert.DoesNotContain("flag", release, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task Should_AnnotateRepFlagged_When_TheFlagHasNoNote()
+    {
+        await using OrderingDbContext db = await OrderingTestSupport.MigratedAsync(sql, Owner);
+
+        Guid flagged = await AcceptAsync(db, Guid.NewGuid(), newLocationOrders: 0, flag: new OrderRepFlag(null));
+
+        Assert.Equal(["Rep-flagged"], await NotesAsync(db, flagged));
+    }
+
+    [Fact]
+    public async Task Should_NotAnnotate_When_TheOrderIsNotFlagged()
+    {
+        await using OrderingDbContext db = await OrderingTestSupport.MigratedAsync(sql, Owner);
+
+        Guid plain = await AcceptAsync(db, Guid.NewGuid(), newLocationOrders: 0);
+
+        Assert.Empty(await NotesAsync(db, plain));
+        Assert.Equal(OrderLifecycleStatus.Accepted, await StatusAsync(db, plain));
+    }
+
+    [Fact] // Q5 for a flagged order: a release records the flag too, and the flag changes nothing about the release.
+    public async Task Should_AnnotateRepFlaggedAtRelease_When_HeadOfficeReleasesAFlaggedHeldOrder()
+    {
+        await using OrderingDbContext db = await OrderingTestSupport.MigratedAsync(sql, Owner);
+        FakeTimeProvider clock = new(Morning);
+        Guid held = await ReceiveAsync(db, Guid.NewGuid(), clock, new OrderRepFlag("Check with Mary"));
+        await DecideAsync(db, clock, decisions => decisions.HoldAsync(held, "Credit stop", "niamh", default));
+
+        Assert.Equal(OrderDecisionOutcome.Made, await DecideAsync(db, clock, decisions => decisions.ReleaseAsync(held, "niamh", default)));
+
+        Assert.Equal(["Rep-flagged — Check with Mary", "New location — 1st order"], await NotesAsync(db, held));
+    }
+
     /// <summary>An order for <paramref name="location"/>, received on the morning of 8 Oct and accepted at its cut-off.</summary>
-    private static async Task<Guid> AcceptAsync(OrderingDbContext db, Guid location, int newLocationOrders = 3)
+    private static async Task<Guid> AcceptAsync(OrderingDbContext db, Guid location, int newLocationOrders = 3, OrderRepFlag? flag = null)
     {
         FakeTimeProvider clock = new(Morning);
-        Guid id = await ReceiveAsync(db, location, clock);
+        Guid id = await ReceiveAsync(db, location, clock, flag);
         clock.SetUtcNow(CutOff);
         await OrderingTestSupport.AcceptDueAsync(db, clock, newLocationOrders);
         Assert.Equal(OrderLifecycleStatus.Accepted, await StatusAsync(db, id));
         return id;
     }
 
-    private static async Task<Guid> ReceiveAsync(OrderingDbContext db, Guid location, TimeProvider clock)
+    private static async Task<Guid> ReceiveAsync(OrderingDbContext db, Guid location, TimeProvider clock, OrderRepFlag? flag = null)
     {
         Guid id = Guid.NewGuid();
-        TabletOrder order = OrderingTestSupport.Order(id) with { LocationId = location, OrderedById = location };
+        TabletOrder order = OrderingTestSupport.Order(id) with { LocationId = location, OrderedById = location, Flag = flag };
         await OrderingTestSupport.ReceiveAsync(db, id, clock, acceptance: true, order: order);
         return id;
     }

@@ -67,6 +67,7 @@ internal static class OrderingTestSupport
 
     /// <summary>The shipped annotators over <paramref name="db"/>, as the API registers them (T-7.4.1).</summary>
     public static OrderAnnotations Annotations(OrderingDbContext db, int newLocationOrders = 3) =>
-        new([new NewLocationAnnotator(db, Options.Create(new OrderAnnotationOptions { NewLocationOrders = newLocationOrders }))],
+        new([new NewLocationAnnotator(db, Options.Create(new OrderAnnotationOptions { NewLocationOrders = newLocationOrders })),
+            new RepFlaggedAnnotator()],
             NullLogger<OrderAnnotations>.Instance);
 }
