@@ -72,10 +72,16 @@ public sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> opti
 
         modelBuilder.Entity<Product>(entity =>
         {
-            entity.ToTable("Products", table => table.HasCheckConstraint("CK_Products_QuantityRules",
+            entity.ToTable("Products", table => { table.HasCheckConstraint("CK_Products_QuantityRules",
                 "([Unit] = 'Each' AND [QuantityStep] IS NULL AND [MinimumQuantity] IS NULL) OR " +
                 "([Unit] IN ('kg', 'litre', 'metre') AND [QuantityStep] IS NOT NULL AND [MinimumQuantity] IS NOT NULL " +
-                "AND [QuantityStep] > 0 AND [MinimumQuantity] > 0 AND [MinimumQuantity] % NULLIF([QuantityStep], 0) = 0)"));
+                "AND [QuantityStep] > 0 AND [MinimumQuantity] > 0 AND [MinimumQuantity] % NULLIF([QuantityStep], 0) = 0)");
+                table.HasCheckConstraint("CK_Products_Availability",
+                    "[AvailabilityState] IN ('Active', 'Discontinuing', 'RunOut', 'TemporarilyUnavailable', 'Unavailable') " +
+                    "AND ([ExpectedBack] IS NULL OR [AvailabilityState] = 'TemporarilyUnavailable') " +
+                    "AND (([AvailabilityChangedUtc] IS NULL AND [AvailabilityChangedBy] IS NULL) " +
+                    "OR (DATEPART(TZOFFSET, [AvailabilityChangedUtc]) = 0 AND LEN([AvailabilityChangedBy]) > 0))");
+            });
             entity.HasKey(product => product.Id);
             entity.Property(product => product.Code).HasMaxLength(Product.MaximumCodeLength)
                 .UseCollation("Latin1_General_100_CI_AS").IsRequired();
@@ -84,6 +90,9 @@ public sealed class CatalogueDbContext(DbContextOptions<CatalogueDbContext> opti
             entity.Property(product => product.Unit).HasMaxLength(20).IsRequired();
             entity.Property(product => product.QuantityStep).HasPrecision(Quantity.Precision, Quantity.Scale);
             entity.Property(product => product.MinimumQuantity).HasPrecision(Quantity.Precision, Quantity.Scale);
+            // WI-076: availability as its name, with a date only while Temporarily Unavailable and who changed it last.
+            entity.Property(product => product.AvailabilityState).HasConversion<string>().HasMaxLength(30);
+            entity.Property(product => product.AvailabilityChangedBy).HasMaxLength(200);
             entity.HasOne<Category>().WithMany().HasForeignKey(product => product.CategoryId)
                 .OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<Brand>().WithMany().HasForeignKey(product => product.PrimaryBrandId)

@@ -184,3 +184,12 @@ p { line-height: 1.6; }
 .order-decisions { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: end; margin-block: 1rem; }
 .order-decisions details[open] { flex-basis: 100%; padding: 1rem; border: 1px solid #d7dee6; border-radius: .6rem; background: #fff; }
 .order-decisions form { display: grid; gap: .5rem; margin-top: .75rem; }
+
+/* WI-076: the availability state top right of the product record, opening the H-14 panel. */
+.product-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+.availability-state { white-space: nowrap; padding: .4rem .8rem; border: 1px solid #b9c8d6; border-radius: 1rem; font-weight: 600; text-decoration: none; }
+.availability-state.not-orderable { border-color: #a33; color: #a33; }
+.availability-choice input[type="radio"] { width: auto; min-height: auto; margin-right: .5rem; }
+.availability-choice .choice-extra { display: grid; gap: .5rem; margin-left: 1.75rem; }
+.availability-choice:not(:has(input[type="radio"]:checked)) .choice-extra { display: none; }
+.availability-panel fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .75rem; }

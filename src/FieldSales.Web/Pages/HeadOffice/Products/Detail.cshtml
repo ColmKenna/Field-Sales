@@ -6,7 +6,13 @@
     var currency = CultureInfo.GetCultureInfo("en-IE");
 }
 <p><a asp-page="/HeadOffice/Index">Back to catalogue</a></p>
-<h1>@Model.Details.Product.Code · @Model.Details.Product.Name</h1>
+<div class="product-heading">
+    <h1>@Model.Details.Product.Code · @Model.Details.Product.Name</h1>
+    @* WI-076 (H13.3): the availability state sits top right and opens the H-14 panel. *@
+    @{ var availability = Model.Details.Availability; }
+    <a class="availability-state@(availability is { IsOrderable: false } ? " not-orderable" : "")" asp-page="Availability"
+       asp-route-id="@Model.Details.Product.Id" aria-label="Availability: @(availability?.Label ?? ProductAvailabilityText.Active). Change availability">@(availability is { IsOrderable: false } ? "(x) " : "")@(availability?.Label ?? ProductAvailabilityText.Active)</a>
+</div>
 <partial name="_CategoryBreadcrumb" model="Model.Details.Breadcrumb" />
 <div class="product-record">
     <section aria-labelledby="price-heading">

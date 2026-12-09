@@ -1,3 +1,4 @@
+using FieldSales.Catalogue.Contracts;
 using FieldSales.Quantities;
 
 namespace FieldSales.Api.Catalogue;
@@ -37,6 +38,33 @@ public sealed class Product
     public IReadOnlyList<ProductBasePrice> BasePrices => _basePrices.AsReadOnly();
     /// <summary>The product's quantity breaks, by quantity (WI-062). Readers load them.</summary>
     public IReadOnlyList<ProductQuantityBreak> QuantityBreaks => _quantityBreaks.OrderBy(entry => entry.FromQuantity).ToArray();
+
+    /// <summary>The availability head office set on the product (WI-076); Expected Back only while Temporarily Unavailable.</summary>
+    public ProductAvailabilityState AvailabilityState { get; private set; } = ProductAvailabilityState.Active;
+    public DateOnly? ExpectedBack { get; private set; }
+    /// <summary>When and by whom (staff subject) the availability last changed; null until it first does. Set by
+    /// <see cref="ProductAvailabilityEndpoint"/> in one guarded update (D8).</summary>
+    public DateTimeOffset? AvailabilityChangedUtc { get; private set; }
+    public string? AvailabilityChangedBy { get; private set; }
+
+    /// <summary>What the Availability Rule needs from the product itself. Ranges (E9) and Run-out Remaining (E10) join it later.</summary>
+    public ProductAvailabilityFacts AvailabilityFacts => new(AvailabilityState, ExpectedBack);
+
+    /// <summary>The states head office can choose today: Unavailable arrives with WI-077, Discontinuing and Run-out with E10.</summary>
+    public static readonly IReadOnlySet<ProductAvailabilityState> OfferedStates =
+        new HashSet<ProductAvailabilityState> { ProductAvailabilityState.Active, ProductAvailabilityState.TemporarilyUnavailable };
+
+    public const string StateNotOffered = "Choose Active or Temporarily unavailable.";
+    public const string DateOnlyWhenTemporarilyUnavailable = "An expected-back date applies only when the product is temporarily unavailable.";
+    public const string DateNotBeforeToday = "Choose today or a later date.";
+
+    /// <summary>Why this availability can't be set, keyed by field, or null when it can (WI-076 D3): an offered state, and an
+    /// Expected Back only with Temporarily Unavailable and not before <paramref name="today"/>.</summary>
+    public static (string Field, string Error)? AvailabilityProblem(ProductAvailabilityState state, DateOnly? expectedBack, DateOnly today) =>
+        !OfferedStates.Contains(state) ? ("State", StateNotOffered)
+        : expectedBack is not null && state != ProductAvailabilityState.TemporarilyUnavailable ? ("ExpectedBack", DateOnlyWhenTemporarilyUnavailable)
+        : expectedBack < today ? ("ExpectedBack", DateNotBeforeToday)
+        : null;
 
     public static Product Create(string code, string name, Guid categoryId,
         decimal basePrice, DateOnly effectiveFrom, QuantityRules? quantityRules = null)

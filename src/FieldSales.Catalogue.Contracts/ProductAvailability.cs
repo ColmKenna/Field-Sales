@@ -1,9 +1,11 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace FieldSales.Catalogue.Contracts;
 
 /// <summary>The availability head office sets on a product (Range Lifecycle glossary, "Product Availability State"). WI-076 offers
 /// Active and Temporarily Unavailable; Unavailable (direct retirement) comes with WI-077, Discontinuing and Run-out with E10.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ProductAvailabilityState>))]
 public enum ProductAvailabilityState { Active, Discontinuing, RunOut, TemporarilyUnavailable, Unavailable }
 
 /// <summary>Where the product stands in its Ranges (E9). Until Ranges exist every product is Unranged, which is orderable.</summary>
@@ -78,3 +80,13 @@ public static class ProductAvailabilityText
         _ => Active
     };
 }
+
+/// <summary>The product's availability on its record (WI-076): the state, its Expected Back, whether it can be ordered, its label,
+/// and when and by whom it last changed (the changer's name from the staff directory, or their subject).</summary>
+public sealed record ProductAvailabilityItem(ProductAvailabilityState State, DateOnly? ExpectedBack, bool IsOrderable, string Label,
+    DateTimeOffset? ChangedUtc = null, string? ChangedBy = null);
+
+/// <summary>Sets a product's availability. <see cref="CurrentState"/> and <see cref="CurrentExpectedBack"/> are what the panel showed
+/// when it was opened; a save is refused when the availability changed since (WI-076 D8).</summary>
+public sealed record SetProductAvailabilityRequest(ProductAvailabilityState? State, DateOnly? ExpectedBack,
+    ProductAvailabilityState? CurrentState, DateOnly? CurrentExpectedBack);

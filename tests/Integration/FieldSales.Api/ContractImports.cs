@@ -22,3 +22,6 @@ global using CustomerPriceSample = FieldSales.Catalogue.Contracts.CustomerPriceS
 global using CustomerPriceSampleRow = FieldSales.Catalogue.Contracts.CustomerPriceSampleRow;
 global using ChangePriceTierShapeRequest = FieldSales.Catalogue.Contracts.ChangePriceTierShapeRequest;
 global using PriceTierShapes = FieldSales.Catalogue.Contracts.PriceTierShapes;
+global using ProductAvailabilityState = FieldSales.Catalogue.Contracts.ProductAvailabilityState;
+global using ProductAvailabilityItem = FieldSales.Catalogue.Contracts.ProductAvailabilityItem;
+global using SetProductAvailabilityRequest = FieldSales.Catalogue.Contracts.SetProductAvailabilityRequest;

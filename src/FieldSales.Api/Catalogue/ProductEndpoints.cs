@@ -28,7 +28,8 @@ public static class ProductEndpoints
         });
 
         products.MapGet("/{id:guid}", async (Guid id, CatalogueDbContext db,
-            TimeProvider clock, CancellationToken cancellationToken) =>
+            TimeProvider clock, HttpContext http, FieldSales.StaffAccess.IStaffDirectory staff, ILogger<ProductDetails> logger,
+            CancellationToken cancellationToken) =>
         {
             Product? product = await db.Products.AsNoTracking().Include(product => product.BasePrices)
                 .Include(product => product.QuantityBreaks)
@@ -37,7 +38,8 @@ public static class ProductEndpoints
                 .SingleOrDefaultAsync(product => product.Id == id, cancellationToken);
             if (product is null) return Results.NotFound();
             List<Category> categories = await db.Categories.AsNoTracking().ToListAsync(cancellationToken);
-            ProductBasePrice? price = product.BasePriceOn(Today(clock));
+            DateOnly today = Today(clock);
+            ProductBasePrice? price = product.BasePriceOn(today);
             var brands = await db.Brands.AsNoTracking().Where(brand => brand.Id == product.PrimaryBrandId
                 || db.ProductAlternativeBrands.Any(link => link.ProductId == id && link.BrandId == brand.Id))
                 .OrderBy(brand => brand.Name).Select(brand => new ProductBrandItem(brand.Id, brand.Name,
@@ -62,7 +64,8 @@ public static class ProductEndpoints
                     await ActiveChoicesAsync(db.Suppliers, cancellationToken),
                     await ActiveChoicesAsync(db.RestrictionGroups, cancellationToken)),
                 await ActiveChoicesAsync(db.AttributeNames, cancellationToken),
-                QuantityBreakItems(product, price?.Amount)));
+                QuantityBreakItems(product, price?.Amount),
+                await ProductAvailabilityEndpoint.ReadAsync(product, today, http, staff, logger, cancellationToken)));
         });
 
         products.MapGet("/search", ProductSearchQuery.SearchAsync);
@@ -73,6 +76,7 @@ public static class ProductEndpoints
         products.MapPut("/{id:guid}/quantity-breaks", SetQuantityBreaksAsync);
         products.MapPut("/{id:guid}/classification", SetClassificationAsync);
         products.MapPost("/{id:guid}/attributes", AddAttributeAsync);
+        products.MapPut("/{id:guid}/availability", ProductAvailabilityEndpoint.SetAsync);
     }
 
     private static Task<ProductReferenceItem[]> ActiveChoicesAsync<T>(IQueryable<T> items,

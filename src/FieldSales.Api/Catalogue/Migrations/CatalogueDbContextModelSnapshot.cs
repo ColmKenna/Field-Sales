@@ -118,6 +118,18 @@ namespace FieldSales.Api.Catalogue.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("AvailabilityChangedBy")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTimeOffset?>("AvailabilityChangedUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("AvailabilityState")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
                     b.Property<Guid>("CategoryId")
                         .HasColumnType("uniqueidentifier");
 
@@ -126,6 +138,9 @@ namespace FieldSales.Api.Catalogue.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)")
                         .UseCollation("Latin1_General_100_CI_AS");
+
+                    b.Property<DateOnly?>("ExpectedBack")
+                        .HasColumnType("date");
 
                     b.Property<decimal?>("MinimumQuantity")
                         .HasPrecision(18, 6)
@@ -180,6 +195,8 @@ namespace FieldSales.Api.Catalogue.Migrations
 
                     b.ToTable("Products", null, t =>
                         {
+                            t.HasCheckConstraint("CK_Products_Availability", "[AvailabilityState] IN ('Active', 'Discontinuing', 'RunOut', 'TemporarilyUnavailable', 'Unavailable') AND ([ExpectedBack] IS NULL OR [AvailabilityState] = 'TemporarilyUnavailable') AND (([AvailabilityChangedUtc] IS NULL AND [AvailabilityChangedBy] IS NULL) OR (DATEPART(TZOFFSET, [AvailabilityChangedUtc]) = 0 AND LEN([AvailabilityChangedBy]) > 0))");
+
                             t.HasCheckConstraint("CK_Products_QuantityRules", "([Unit] = 'Each' AND [QuantityStep] IS NULL AND [MinimumQuantity] IS NULL) OR ([Unit] IN ('kg', 'litre', 'metre') AND [QuantityStep] IS NOT NULL AND [MinimumQuantity] IS NOT NULL AND [QuantityStep] > 0 AND [MinimumQuantity] > 0 AND [MinimumQuantity] % NULLIF([QuantityStep], 0) = 0)");
                         });
                 });

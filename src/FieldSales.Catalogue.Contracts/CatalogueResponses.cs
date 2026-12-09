@@ -22,7 +22,8 @@ public sealed record ProductDetails(ProductItem Product, IReadOnlyList<CategoryB
     IReadOnlyList<ProductAttribute> Attributes, IReadOnlyList<ProductBrandItem>? Brands = null,
     ProductReferenceItem? Profile = null, ProductReferenceItem? Supplier = null,
     ProductReferenceItem? RestrictionGroup = null, ProductClassificationChoices? ClassificationChoices = null,
-    IReadOnlyList<ProductReferenceItem>? AttributeNameChoices = null, IReadOnlyList<ProductQuantityBreakItem>? QuantityBreaks = null);
+    IReadOnlyList<ProductReferenceItem>? AttributeNameChoices = null, IReadOnlyList<ProductQuantityBreakItem>? QuantityBreaks = null,
+    ProductAvailabilityItem? Availability = null);
 
 /// <summary>One quantity break on the product record (WI-062, H-22), sorted by quantity. The flags say it will never apply: a cheaper
 /// break sits at a smaller quantity, or it is above today's base price. Both are worked out when read; the break saves anyway.</summary>
