@@ -35,9 +35,16 @@ public class AdminSmokeTests : IClassFixture<AdminWebFactory>
         Assert.NotNull(document.Head);
     }
 
-    [Fact]
-    public async Task Should_Return200AndRenderLayout_When_RequestingApisIndex() =>
-        await AssertSuccessfulRenderAsync("/Admin/Apis");
+    [Theory]
+    [InlineData("/Admin/Apis")]
+    [InlineData("/Admin/ApiScopes")]
+    [InlineData("/Admin/IdentityResources")]
+    [InlineData("/Admin/Users")]
+    [InlineData("/Admin/Grants")]
+    [InlineData("/Admin/AuditLogs")]
+    [InlineData("/Admin/Diagnostics")]
+    public async Task Should_Return200AndRenderLayout_When_RequestingAdminIndex(string path) =>
+        await AssertSuccessfulRenderAsync(path);
 
     [Fact]
     public async Task Should_Return200AndRenderAdminLayout_When_RequestingClientsIndex()
@@ -64,28 +71,4 @@ public class AdminSmokeTests : IClassFixture<AdminWebFactory>
 
         Assert.Null(document.QuerySelector("aside.sidebar"));
     }
-
-    [Fact]
-    public async Task Should_Return200AndRenderLayout_When_RequestingApiScopesIndex() =>
-        await AssertSuccessfulRenderAsync("/Admin/ApiScopes");
-
-    [Fact]
-    public async Task Should_Return200AndRenderLayout_When_RequestingIdentityResourcesIndex() =>
-        await AssertSuccessfulRenderAsync("/Admin/IdentityResources");
-
-    [Fact]
-    public async Task Should_Return200AndRenderLayout_When_RequestingUsersIndex() =>
-        await AssertSuccessfulRenderAsync("/Admin/Users");
-
-    [Fact]
-    public async Task Should_Return200AndRenderLayout_When_RequestingGrantsIndex() =>
-        await AssertSuccessfulRenderAsync("/Admin/Grants");
-
-    [Fact]
-    public async Task Should_Return200AndRenderLayout_When_RequestingAuditLogsIndex() =>
-        await AssertSuccessfulRenderAsync("/Admin/AuditLogs");
-
-    [Fact]
-    public async Task Should_Return200AndRenderLayout_When_RequestingDiagnosticsIndex() =>
-        await AssertSuccessfulRenderAsync("/Admin/Diagnostics");
 }

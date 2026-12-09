@@ -57,10 +57,23 @@ public sealed class CompetitorNotePayloadTests
 
         Assert.Null(read);
         Assert.Equal((ReceiveOutcome.Refused, expected), (refused!.Outcome, refused.Fault));
-        // The same Call with well-formed notes, one of each link type, is accepted.
-        Guid good = Guid.NewGuid();
-        Assert.NotNull(TabletWorkReceiver.ReadCall(good, Encoding.UTF8.GetBytes(Json(Call(good, Note(), Note(CompetitorLinkType.Products, products: [Spf30]),
-            Note(CompetitorLinkType.Category, category: Suncare), Note(CompetitorLinkType.Range, range: new(Guid.NewGuid(), "Autumn"))))), out _));
+    }
+
+    [Fact]
+    public void Should_AcceptTheCall_When_CompetitorNotesCoverAllLinkTypes()
+    {
+        Guid id = Guid.NewGuid();
+        TabletCall call = Call(
+            id,
+            Note(),
+            Note(CompetitorLinkType.Products, products: [Spf30]),
+            Note(CompetitorLinkType.Category, category: Suncare),
+            Note(CompetitorLinkType.Range, range: new(Guid.NewGuid(), "Autumn")));
+
+        TabletCall? read = TabletWorkReceiver.ReadCall(id, Encoding.UTF8.GetBytes(Json(call)), out ReceiveResult? result);
+
+        Assert.NotNull(read);
+        Assert.Null(result);
     }
 
     private static string Json(TabletCall call) => JsonSerializer.Serialize(call, CallJsonContext.Default.TabletCall);

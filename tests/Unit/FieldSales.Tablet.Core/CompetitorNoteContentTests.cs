@@ -49,6 +49,14 @@ public sealed class CompetitorNoteContentTests
         CallContent content = new(CallChannel.InPerson, "Presented autumn range", null, [Note("Fine note"), refused]);
 
         Assert.Equal(problem, content.Problem);
-        Assert.Null(new CallContent(CallChannel.InPerson, null, null, [Note(new string('x', CallCompetitorNote.MaximumTextLength))]).Problem);
+    }
+
+    [Fact]
+    public void Should_AcceptTheNote_When_TextIsAtMaximumLength()
+    {
+        CallContent content = new(CallChannel.InPerson, null, null,
+            [Note(new string('x', CallCompetitorNote.MaximumTextLength))]);
+
+        Assert.Null(content.Problem);
     }
 }

@@ -225,20 +225,31 @@ public sealed class SnapshotExportTests : IDisposable
         string[] required = ["--output", destination, "--as-of", "2026-10-20"];
         using var output = new StringWriter();
         using var error = new StringWriter();
+
         Assert.Equal(2, await SpikeCommand.RunAsync([.. required, .. invalid], output, error));
         Assert.Contains("Invalid spike options", error.ToString());
         Assert.Empty(Directory.EnumerateFileSystemEntries(root));
+    }
 
-        // Reject overlapping paths and existing output without touching prior artifacts.
+    [Fact]
+    public async Task Should_RejectOverlappingPathsBadAsOfAndExistingOutput_When_RunningSpikeCommand()
+    {
+        string destination = Path.Combine(root, "invalid");
+        string[] required = ["--output", destination, "--as-of", "2026-10-20"];
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
         Assert.Equal(2, await SpikeCommand.RunAsync([.. required, "--unsent", Path.Combine(destination, "unsent.json")], output, error));
         Assert.Equal(2, await SpikeCommand.RunAsync([.. required, "--unsent", root], output, error));
         Assert.Equal(2, await SpikeCommand.RunAsync(["--output", destination, "--as-of", "0001-01-01"], output, error));
         Assert.Equal(2, await SpikeCommand.RunAsync(["--output", destination, "--as-of", "not-a-date"], output, error));
         Assert.Equal(2, await SpikeCommand.RunAsync(["--output", destination], output, error));
         Assert.Empty(Directory.EnumerateFileSystemEntries(root));
+
         Directory.CreateDirectory(destination);
         string sentinel = Path.Combine(destination, "keep.txt");
         await File.WriteAllTextAsync(sentinel, "previous data");
+
         Assert.Equal(2, await SpikeCommand.RunAsync(required, output, error));
         Assert.Equal("previous data", await File.ReadAllTextAsync(sentinel));
     }

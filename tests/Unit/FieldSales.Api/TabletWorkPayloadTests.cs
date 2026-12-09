@@ -187,9 +187,24 @@ public sealed class TabletWorkPayloadTests
         Assert.Null(read);
         Assert.Equal((ReceiveOutcome.Refused, UploadFaults.Incomplete), (refused!.Outcome, refused.Fault));
         Assert.Contains(detail, refused.Detail);
-        // The same entries with a valid count are accepted: a measured product counts in decimals with its unit.
-        TabletCall valid = Call(id) with { PitchNotes = null, StockEntries = [counted, oats, counted with { ProductId = Guid.NewGuid(), Count = null }] };
-        Assert.NotNull(TabletWorkReceiver.ReadCall(id, Body(valid), out _));
+    }
+
+    [Fact]
+    public void Should_AcceptTheCall_When_StockEntriesHaveValidCountsAndUnits()
+    {
+        Guid id = Guid.NewGuid();
+        CallStockEntry counted = new(Product, "VD-1000", "Vitamin D 1000IU 90s", "Each", 4m);
+        CallStockEntry oats = new(Guid.NewGuid(), "OAT-1", "Loose Porridge Oats", "kg", 3.5m);
+        TabletCall valid = Call(id) with
+        {
+            PitchNotes = null,
+            StockEntries = [counted, oats, counted with { ProductId = Guid.NewGuid(), Count = null }]
+        };
+
+        TabletCall? read = TabletWorkReceiver.ReadCall(id, Body(valid), out ReceiveResult? result);
+
+        Assert.NotNull(read);
+        Assert.Null(result);
     }
 
     // WI-050 scenario 12 (D8): a phone Call carries only mentioned products, each with Low or a count; Out is Low with 0.
