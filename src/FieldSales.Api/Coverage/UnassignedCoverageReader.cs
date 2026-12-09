@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using FieldSales.Api.Directory;
 using FieldSales.Directory.Contracts;
-using FieldSales.StaffAccess;
 using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Api.Coverage;
@@ -10,9 +9,7 @@ public sealed class UnassignedCoverageReader(DirectoryDbContext db, CoverageOwne
 {
     public Task<UnassignedCoveragePage> ReadAsync(ClaimsPrincipal actor, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(actor.GetStaffSubject())
-            || !actor.IsInRole(BusinessRoles.SalesManager) && !actor.IsInRole(BusinessRoles.HeadOfficeUser))
-            throw new CoverageReadForbiddenException();
+        CoverageRules.RequireManagerOrHeadOffice(actor);
         return GeographyTransactions.RunAsync(db, async () =>
         {
             // One serializable snapshot for resolution, labels, counts and action availability.
@@ -21,11 +18,7 @@ public sealed class UnassignedCoverageReader(DirectoryDbContext db, CoverageOwne
             var customers = await (from location in db.Locations.AsNoTracking()
                 join customer in db.Customers on location.CustomerId equals customer.Id
                 select new { location.Id, CustomerId = customer.Id, CustomerName = customer.Name }).ToDictionaryAsync(row => row.Id, ct);
-            var activeTowns = await (from town in db.Towns.AsNoTracking()
-                join county in db.Counties on town.CountyId equals county.Id
-                join region in db.Regions on county.RegionId equals region.Id
-                where !town.IsArchived && !county.IsArchived && !region.IsArchived
-                select town.Id).ToArrayAsync(ct);
+            var activeTowns = await CoverageRules.ActiveTowns(db).Select(town => town.Id).ToArrayAsync(ct);
             var active = activeTowns.ToHashSet();
             var towns = snapshot.Locations.Where(path => snapshot.Owners[path.LocationId] is null)
                 .GroupBy(path => path.TownId).Select(group =>

@@ -209,6 +209,21 @@ public sealed class RestrictionPermissionCohortTests(CoverageReadApplication app
     internal static Task<GroupPermissionsPage> GroupAsync(HttpClient api, Guid group) => ReadGroupAsync(api, group);
     private static async Task<GroupPermissionsPage> ReadGroupAsync(HttpClient api, Guid group) =>
         (await api.GetFromJsonAsync<GroupPermissionsPage>(Path(group)))!;
+    [Fact]
+    public async Task Should_RecordNothing_When_TheCohortHasMoreThanFiveHundredReps()
+    {
+        var group = (await _host!.ResetAsync(Pharmacy))[0];
+        using var api = _host!.ApiAs("orla", BusinessRoles.HeadOfficeUser);
+        string[] reps = Enumerable.Range(1, 501).Select(index => $"rep-{index:000}").ToArray();
+
+        using var response = await GrantAsync(api, group, reps);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var error = (await response.Content.ReadFromJsonAsync<CoverageError>())!;
+        Assert.Equal(("Reps", "Select up to 500 reps at a time."), (error.Field, error.Error));
+        Assert.Equal((0, 0), await _host!.CountsAsync());
+    }
+
     internal static Task<HttpResponseMessage> GrantAsync(HttpClient api, Guid group, string[] reps, string? reason = Training) =>
         api.PostAsJsonAsync(Path(group) + "/grants", new GrantCohortPermissionRequest(reps.Select(rep => new CohortPermissionSelection(rep, null)).ToArray(), reason));
 }

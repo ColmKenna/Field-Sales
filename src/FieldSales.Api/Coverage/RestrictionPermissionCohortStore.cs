@@ -13,6 +13,8 @@ namespace FieldSales.Api.Coverage;
 public sealed class RestrictionPermissionCohortStore(CatalogueDbContext catalogue, DirectoryDbContext directory,
     CoverageStaffProvider staff, RestrictionPermissionWriter writer, TimeProvider clock)
 {
+    public const int MaximumCohortSize = 500;
+
     public async Task<IReadOnlyList<PermissionGroupChoice>> GroupsAsync(bool includeArchived, CancellationToken ct) =>
         (await catalogue.RestrictionGroups.AsNoTracking().Where(group => !group.IsArchived || includeArchived
             && catalogue.RestrictionPermissions.Any(permission => permission.RestrictionGroupId == group.Id)).ToArrayAsync(ct))
@@ -24,26 +26,24 @@ public sealed class RestrictionPermissionCohortStore(CatalogueDbContext catalogu
         var people = await staff.ListAsync(ct);
         var managers = await directory.RepReportingLines.AsNoTracking()
             .ToDictionaryAsync(row => row.RepSubject, row => row.ManagerSubject, StringComparer.Ordinal, ct);
-        var (subject, roles) = Actor(actor);
+        var (subject, roles) = CoverageRules.Actor(actor);
         return await CatalogueTransactions.RunAsync<GroupPermissionsPage?>(catalogue, IsolationLevel.Serializable, async () =>
         {
             var group = await catalogue.RestrictionGroups.AsNoTracking().SingleOrDefaultAsync(row => row.Id == groupId, ct);
             if (group is null) return null;
             var held = (await catalogue.RestrictionPermissions.AsNoTracking().Where(row => row.RestrictionGroupId == groupId)
                 .Select(row => row.RepSubject).ToArrayAsync(ct)).ToHashSet(StringComparer.Ordinal);
-            var changes = await catalogue.RestrictionPermissionChanges.AsNoTracking().Where(row => row.RestrictionGroupId == groupId)
-                .OrderByDescending(row => row.Sequence).ToArrayAsync(ct);
-            var lastChanges = changes.GroupBy(row => row.RepSubject, StringComparer.Ordinal)
-                .ToDictionary(rows => rows.Key, rows => rows.First(), StringComparer.Ordinal);
-            var rows = people.Values.Where(person => IsActiveRep(person) || held.Contains(person.Subject))
+            var lastChanges = await RestrictionPermissionChange.Latest(catalogue.RestrictionPermissionChanges.AsNoTracking()
+                .Where(row => row.RestrictionGroupId == groupId)).ToDictionaryAsync(row => row.RepSubject, StringComparer.Ordinal, ct);
+            var rows = people.Values.Where(person => CoverageRules.IsActiveRep(person) || held.Contains(person.Subject))
                 .OrderBy(person => person.DisplayName, StringComparer.OrdinalIgnoreCase).ThenBy(person => person.Subject, StringComparer.Ordinal)
                 .Select(person =>
                 {
                     bool granted = held.Contains(person.Subject);
                     var last = lastChanges.TryGetValue(person.Subject, out var change) ? RestrictionPermissionFormatter.Details(change) : null;
                     bool canChange = RestrictionPermissionRule.CanChange(subject, roles, person.Subject, managers.GetValueOrDefault(person.Subject));
-                    return new GroupPermissionRep(new(person.Subject, person.DisplayName), IsActiveRep(person), granted, last,
-                        CanGrant: canChange && !group.IsArchived && IsActiveRep(person) && !granted,
+                    return new GroupPermissionRep(new(person.Subject, person.DisplayName), CoverageRules.IsActiveRep(person), granted, last,
+                        CanGrant: canChange && !group.IsArchived && CoverageRules.IsActiveRep(person) && !granted,
                         CanRemove: canChange && granted);
                 }).ToArray();
             return new GroupPermissionsPage(new(group.Id, group.Name, group.IsArchived), rows);
@@ -66,6 +66,9 @@ public sealed class RestrictionPermissionCohortStore(CatalogueDbContext catalogu
         if (selected is not { Count: > 0 } || selected.Any(row => row is null))
             throw new CoverageValidationException("Reps", change == RestrictionPermissionChangeKind.Granted
                 ? "Select at least one rep to grant the permission to." : "Select at least one rep to remove the permission from.");
+        // Both databases stay locked while a cohort is written, so a single request is kept small.
+        if (selected.Count > MaximumCohortSize)
+            throw new CoverageValidationException("Reps", $"Select up to {MaximumCohortSize} reps at a time.");
         var selections = selected.OrderBy(row => row.RepSubject, StringComparer.Ordinal).ToArray();
         foreach (var row in selections) CoverageSubjects.Validate(row.RepSubject, "Reps");
         string[] reps = selections.Select(row => row.RepSubject).ToArray();
@@ -77,7 +80,7 @@ public sealed class RestrictionPermissionCohortStore(CatalogueDbContext catalogu
         // Inactive/former reps may still hold permissions; only grants require an active salesperson.
         if (change == RestrictionPermissionChangeKind.Granted)
             foreach (string rep in reps) CoverageStaffProvider.RequireEligible(people, rep, BusinessRoles.FieldSalesperson, "Reps");
-        var (subject, roles) = Actor(actor);
+        var (subject, roles) = CoverageRules.Actor(actor);
         var snapshot = new HistoryStaffSnapshot(subject, people.Values);
         return await GeographyTransactions.RunAsync<IReadOnlyList<RestrictionPermissionChangeDetails>?>(directory, async () =>
         {
@@ -91,23 +94,13 @@ public sealed class RestrictionPermissionCohortStore(CatalogueDbContext catalogu
 
             return await CatalogueTransactions.RunAsync<IReadOnlyList<RestrictionPermissionChangeDetails>?>(catalogue, IsolationLevel.Serializable, async transaction =>
             {
-                var changes = new List<RestrictionPermissionChangeDetails>();
-                var changedAt = clock.GetUtcNow();
-                foreach (var row in selections)
-                {
-                    var entry = await writer.ApplyAsync(change, row.RepSubject, groupId,
-                        row.ExpectedLastChangeId, snapshot, changedAt, reason, ct);
-                    if (entry is null) return null;
-                    changes.Add(RestrictionPermissionFormatter.Details(entry));
-                }
+                var entries = await writer.ApplyManyAsync(change, selections.Select(row =>
+                        new RestrictionPermissionWriter.PermissionSelection(row.RepSubject, row.ExpectedLastChangeId)).ToArray(),
+                    groupId, snapshot, clock.GetUtcNow(), reason, ct);
+                if (entries is null) return null;
                 await transaction.CommitAsync(ct);
-                return changes;
+                return entries.Select(RestrictionPermissionFormatter.Details).ToArray();
             }, ct);
         }, ct);
     }
-
-    private static bool IsActiveRep(StaffDirectoryEntry person) =>
-        person.Available && person.Roles.Contains(BusinessRoles.FieldSalesperson, StringComparer.Ordinal);
-    private static (string Subject, string[] Roles) Actor(ClaimsPrincipal actor) =>
-        (actor.GetStaffSubject() ?? throw new CoverageReadForbiddenException(), BusinessRoles.All.Where(actor.IsInRole).ToArray());
 }

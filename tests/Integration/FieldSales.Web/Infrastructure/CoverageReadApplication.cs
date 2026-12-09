@@ -41,7 +41,7 @@ public sealed class CoverageReadApplication(CoverageSqlServerFixture sql) : Geog
 
     public async Task ResetCoverageAsync()
     {
-        Roles.Unavailable = false; ClockOverride = null;
+        Roles.Unavailable = false; ClockOverride = null; Reads.ClearHook();
         await using (var scope = Api.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<DirectoryDbContext>();
@@ -86,9 +86,11 @@ public sealed class CoverageReadApplication(CoverageSqlServerFixture sql) : Geog
         public bool Unavailable { get; set; }
         public bool SawTransaction { get; set; }
         public int Calls { get; set; }
+        // Found by subject but left out of the full list, as the real directory can for people it no longer lists.
+        public HashSet<string> HiddenFromList { get; } = new(StringComparer.Ordinal);
         public void Reset()
         {
-            Entries.Clear(); Unavailable = false; SawTransaction = false; Calls = 0;
+            Entries.Clear(); Unavailable = false; SawTransaction = false; Calls = 0; HiddenFromList.Clear();
             Entries.Add("niamh", new("niamh", "Niamh Byrne", [BusinessRoles.HeadOfficeUser], true));
             Entries.Add("colm", new("colm", "Colm", [BusinessRoles.FieldSalesperson], true));
             Entries.Add("aoife", new("aoife", "Aoife", [BusinessRoles.FieldSalesperson], true));
@@ -100,7 +102,7 @@ public sealed class CoverageReadApplication(CoverageSqlServerFixture sql) : Geog
     private sealed class CoverageStaffDirectory(DirectoryDbContext db, CoverageStaffState staff) : IStaffDirectory
     {
         public Task<IReadOnlyList<StaffDirectoryEntry>> ListAsync(string accessToken, CancellationToken ct) =>
-            LookupAsync(accessToken, staff.Entries.Keys.ToArray(), ct);
+            LookupAsync(accessToken, staff.Entries.Keys.Where(subject => !staff.HiddenFromList.Contains(subject)).ToArray(), ct);
         public Task<IReadOnlyList<StaffDirectoryEntry>> LookupAsync(string accessToken, IReadOnlyCollection<string> subjects, CancellationToken ct)
         {
             staff.Calls++; staff.SawTransaction |= db.Database.CurrentTransaction is not null;
@@ -113,11 +115,18 @@ public sealed class CoverageReadApplication(CoverageSqlServerFixture sql) : Geog
     public sealed class ReadProbe : DbCommandInterceptor
     {
         public ConcurrentQueue<IsolationLevel?> Commands { get; } = new();
-        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
+        private (Func<DbCommand, bool> Matches, Func<Task> Action)? hook;
+
+        /// <summary>Runs the action once, just before the first read that matches, to simulate a concurrent save.</summary>
+        public void BeforeFirst(Func<DbCommand, bool> matches, Func<Task> action) => hook = (matches, action);
+        public void ClearHook() => hook = null;
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command,
             CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
             Commands.Enqueue(command.Transaction?.IsolationLevel);
-            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+            if (hook is { } pending && pending.Matches(command)) { hook = null; await pending.Action(); }
+            return await base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
 }

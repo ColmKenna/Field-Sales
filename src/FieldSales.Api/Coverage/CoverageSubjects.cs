@@ -13,8 +13,3 @@ internal static class CoverageSubjects
         return subject;
     }
 }
-
-public sealed class CoverageValidationException(string field, string message) : Exception(message)
-{
-    public string Field { get; } = field;
-}
