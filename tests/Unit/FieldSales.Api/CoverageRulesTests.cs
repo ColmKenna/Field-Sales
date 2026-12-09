@@ -1,4 +1,6 @@
+using System.Security.Claims;
 using FieldSales.Api.Coverage;
+using FieldSales.StaffAccess;
 
 namespace FieldSales.Api.Tests;
 
@@ -60,5 +62,69 @@ public sealed class CoverageRulesTests
     {
         var error = Assert.Throws<CoverageValidationException>(validate);
         Assert.Equal(("Reason", "Enter a reason of up to 1000 characters."), (error.Field, error.Message));
+    }
+
+    [Fact]
+    public void Should_PreferHeadOfficeRole_When_ActorHasBothRoles()
+    {
+        ClaimsPrincipal both = Principal("niamh", BusinessRoles.SalesManager, BusinessRoles.HeadOfficeUser);
+        ClaimsPrincipal managerOnly = Principal("orla", BusinessRoles.SalesManager);
+
+        Assert.Equal(BusinessRoles.HeadOfficeUser, CoverageRules.ActingRole(both));
+        Assert.Equal(BusinessRoles.SalesManager, CoverageRules.ActingRole(managerOnly));
+    }
+
+    [Fact]
+    public void Should_CheckHeadOfficeRoleAndSubject_When_CallingIsHeadOffice()
+    {
+        Assert.True(CoverageRules.IsHeadOffice(Principal("niamh", BusinessRoles.HeadOfficeUser)));
+        Assert.False(CoverageRules.IsHeadOffice(Principal("orla", BusinessRoles.SalesManager)));
+        Assert.False(CoverageRules.IsHeadOffice(Principal(null, BusinessRoles.HeadOfficeUser)));
+    }
+
+    [Fact]
+    public void Should_AllowManagerOrHeadOfficeAndForbidOthers_When_CallingRequireManagerOrHeadOffice()
+    {
+        CoverageRules.RequireManagerOrHeadOffice(Principal("orla", BusinessRoles.SalesManager));
+        CoverageRules.RequireManagerOrHeadOffice(Principal("niamh", BusinessRoles.HeadOfficeUser));
+
+        Assert.Throws<CoverageReadForbiddenException>(() =>
+            CoverageRules.RequireManagerOrHeadOffice(Principal(null, BusinessRoles.HeadOfficeUser)));
+        Assert.Throws<CoverageReadForbiddenException>(() =>
+            CoverageRules.RequireManagerOrHeadOffice(Principal("colm", BusinessRoles.FieldSalesperson)));
+    }
+
+    [Fact]
+    public void Should_ReturnSubjectAndBusinessRoles_When_ReadingActor()
+    {
+        ClaimsPrincipal actor = Principal("niamh", BusinessRoles.HeadOfficeUser, BusinessRoles.SalesManager, "SysAdmin");
+
+        var (subject, roles) = CoverageRules.Actor(actor);
+
+        Assert.Equal("niamh", subject);
+        Assert.Equal([BusinessRoles.SalesManager, BusinessRoles.HeadOfficeUser], roles);
+        Assert.Throws<CoverageReadForbiddenException>(() =>
+            CoverageRules.Actor(Principal(null, BusinessRoles.HeadOfficeUser)));
+    }
+
+    [Theory]
+    [InlineData(true, new[] { BusinessRoles.FieldSalesperson }, true)]
+    [InlineData(false, new[] { BusinessRoles.FieldSalesperson }, false)]
+    [InlineData(true, new[] { BusinessRoles.SalesManager }, false)]
+    [InlineData(true, new string[0], false)]
+    public void Should_RequireAvailableFieldSalesperson_When_CheckingIsActiveRep(bool available, string[] roles, bool expected)
+    {
+        StaffDirectoryEntry entry = new("colm", "Colm", roles, available);
+
+        Assert.Equal(expected, CoverageRules.IsActiveRep(entry));
+    }
+
+    private static ClaimsPrincipal Principal(string? subject, params string[] roles)
+    {
+        List<Claim> claims = [];
+        if (subject is not null)
+            claims.Add(new Claim("sub", subject));
+        claims.AddRange(roles.Select(role => new Claim("role", role)));
+        return new ClaimsPrincipal(new ClaimsIdentity(claims, "Bearer", "name", "role"));
     }
 }

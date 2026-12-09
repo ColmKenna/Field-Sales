@@ -32,6 +32,54 @@ public sealed class AssignmentImpactPreviewTests
         Assert.False(proofs.Matches(proof, true, "actor", "command", "inputs"));
         Assert.Throws<CoverageValidationException>(() => new AssignmentPreviewProofs(clock).Matches(proof, true, "actor", "command", "inputs"));
     }
+
+    [Theory]
+    [InlineData(false, "any-proof")]
+    [InlineData(true, null)]
+    [InlineData(true, "")]
+    public void Should_ThrowValidationException_When_ConfirmationIsFalseOrProofIsMissing(bool confirmed, string? proof)
+    {
+        AssignmentPreviewProofs proofs = new(new PreviewClock());
+
+        Assert.Throws<CoverageValidationException>(() =>
+            proofs.Matches(proof, confirmed, "actor", "command", "inputs"));
+    }
+
+    [Fact]
+    public void Should_ThrowValidationException_When_ProofExceedsMaximumLengthOrIsCorrupt()
+    {
+        AssignmentPreviewProofs proofs = new(new PreviewClock());
+
+        Assert.Throws<CoverageValidationException>(() =>
+            proofs.Matches(new string('a', 16385), true, "actor", "command", "inputs"));
+        Assert.Throws<CoverageValidationException>(() =>
+            proofs.Matches("not-a-valid-protected-payload", true, "actor", "command", "inputs"));
+    }
+
+    [Fact]
+    public void Should_ThrowValidationException_When_ProofActorOrCommandDoesNotMatch()
+    {
+        AssignmentPreviewProofs proofs = new(new PreviewClock());
+        string proof = proofs.Issue("actor", "command", "inputs");
+
+        Assert.Throws<CoverageValidationException>(() =>
+            proofs.Matches(proof, true, "other-actor", "command", "inputs"));
+        Assert.Throws<CoverageValidationException>(() =>
+            proofs.Matches(proof, true, "actor", "other-command", "inputs"));
+    }
+
+    [Fact]
+    public void Should_ReturnFalseAtExactExpiryBoundary_When_ThirtyMinutesHaveElapsed()
+    {
+        PreviewClock clock = new();
+        AssignmentPreviewProofs proofs = new(clock);
+        string proof = proofs.Issue("actor", "command", "inputs");
+
+        clock.Now += TimeSpan.FromMinutes(30);
+
+        Assert.False(proofs.Matches(proof, true, "actor", "command", "inputs"));
+    }
+
     private sealed class PreviewClock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = new(2026, 10, 3, 12, 0, 0, TimeSpan.Zero);
