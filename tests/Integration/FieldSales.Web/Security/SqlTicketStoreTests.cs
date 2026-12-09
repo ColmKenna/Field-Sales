@@ -90,6 +90,26 @@ public sealed class SqlTicketStoreTests
         Assert.Empty(await scope.ServiceProvider.GetRequiredService<StaffWebDbContext>().Tickets.ToListAsync());
     }
 
+    [Fact]
+    public async Task Should_TreatSessionAsSignedOutAndDeleteIt_When_StoredTicketCannotBeDecrypted()
+    {
+        await using SqliteConnection connection = new("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using ServiceProvider services = CreateServices(connection);
+        await CreateSchemaAsync(services);
+        SqlTicketStore store = services.GetRequiredService<SqlTicketStore>();
+        string key = await store.StoreAsync(CreateTicket("lost-key"), CancellationToken.None);
+        // As after a lost or replaced key ring: the row is intact but no longer readable.
+        await using (AsyncServiceScope scope = services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<StaffWebDbContext>().Tickets
+                .ExecuteUpdateAsync(set => set.SetProperty(ticket => ticket.ProtectedValue, new byte[] { 1, 2, 3, 4 }));
+
+        Assert.Null(await store.RetrieveAsync(key, CancellationToken.None));
+
+        await using AsyncServiceScope check = services.CreateAsyncScope();
+        Assert.Empty(await check.ServiceProvider.GetRequiredService<StaffWebDbContext>().Tickets.ToListAsync());
+    }
+
     private static ServiceProvider CreateServices(SqliteConnection connection, TimeProvider? clock = null)
     {
         ServiceCollection services = new();
