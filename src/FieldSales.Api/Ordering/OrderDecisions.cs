@@ -1,5 +1,4 @@
 using System.Text.Json;
-using FieldSales.Api.Catalogue;
 using FieldSales.Ordering.Contracts;
 using Microsoft.EntityFrameworkCore;
 

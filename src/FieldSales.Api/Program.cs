@@ -219,7 +219,7 @@ app.MapGet("/staff/session", (ClaimsPrincipal user) => Results.Ok(new StaffSessi
         user.GetStaffSubject()!, user.FindAll("role").Select(claim => claim.Value)
             .Where(BusinessRoles.Contains).ToArray())))
     .RequireAuthorization("StaffApi");
-app.MapCatalogueEndpoints();
+app.MapCategoryEndpoints();
 app.MapProductEndpoints();
 app.MapPriceTierEndpoints();
 app.MapCustomerTierEndpoints();

@@ -1,6 +1,6 @@
 using Microsoft.Data.SqlClient;
 
-namespace FieldSales.Api.Catalogue;
+namespace FieldSales.Api;
 
 public static class SqlServerErrors
 {

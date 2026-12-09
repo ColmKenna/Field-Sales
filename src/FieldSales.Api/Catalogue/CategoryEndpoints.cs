@@ -5,9 +5,9 @@ namespace FieldSales.Api.Catalogue;
 public sealed record CreateCategoryRequest(string? Name, Guid? ParentId);
 public sealed record RenameCategoryRequest(string? Name);
 
-public static class CatalogueEndpoints
+public static class CategoryEndpoints
 {
-    public static void MapCatalogueEndpoints(this WebApplication app)
+    public static void MapCategoryEndpoints(this WebApplication app)
     {
         RouteGroupBuilder categories = app.MapGroup("/catalogue/categories")
             .RequireAuthorization("HeadOfficeCatalogue");
