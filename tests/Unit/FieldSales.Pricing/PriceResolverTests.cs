@@ -240,4 +240,18 @@ public sealed class PriceResolverTests
         Assert.Equal("€9.99 — Autumn promotion (better than your tier price €11.20)", promoted.Summary);
         Assert.Equal("Tier B", tied.Winner.Label);
     }
+
+    [Fact]
+    public void Should_ThrowArgumentNullException_When_ProductIsNull() =>
+        Assert.Throws<ArgumentNullException>(() => PriceResolver.Resolve(null!, [], 1m, Day));
+
+    [Fact]
+    public void Should_ThrowArgumentNullException_When_TiersIsNull() =>
+        Assert.Throws<ArgumentNullException>(() => PriceResolver.Resolve(Lozenges, null!, 1m, Day));
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Should_ThrowArgumentOutOfRangeException_When_QuantityIsZeroOrNegative(decimal quantity) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => PriceResolver.Resolve(Lozenges, [], quantity, Day));
 }
