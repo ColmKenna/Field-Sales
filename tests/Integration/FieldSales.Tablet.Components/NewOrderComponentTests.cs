@@ -4,7 +4,6 @@ using FieldSales.Tablet;
 using FieldSales.Tablet.Components.Pages;
 using FieldSales.Tablet.Core;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -357,8 +356,8 @@ public sealed partial class NewOrderComponentTests
     {
         private readonly ServiceProvider services;
         public TabletApp Tablet { get; }
-        public TestNavigation Navigation { get; } = new();
-        public ComponentRenderer Renderer { get; }
+        public TabletTestNavigation Navigation { get; } = new($"http://localhost/locations/{ShopId}/orders/new");
+        public TabletTestRenderer Renderer { get; }
         public int Id { get; }
 
         public Screen(FakeOrders orders, bool assigned, ProductSearchIndex? index = null)
@@ -373,11 +372,13 @@ public sealed partial class NewOrderComponentTests
             };
             services = new ServiceCollection().AddLogging().AddSingleton(Tablet).AddSingleton<NavigationManager>(Navigation).BuildServiceProvider();
             Renderer = new(services, services.GetRequiredService<ILoggerFactory>());
-            Id = Renderer.Attach();
+            Id = Renderer.Attach(typeof(NewOrder));
         }
 
-        public Task Show() => Renderer.Dispatcher.InvokeAsync(() => Renderer.Open(Id, ShopId));
-        public Task ShowOrder(Guid order) => Renderer.Dispatcher.InvokeAsync(() => Renderer.Open(Id, ShopId, order));
+        public Task Show() => Renderer.Dispatcher.InvokeAsync(() => Renderer.Open(Id,
+            new Dictionary<string, object?> { [nameof(NewOrder.LocationId)] = ShopId }));
+        public Task ShowOrder(Guid order) => Renderer.Dispatcher.InvokeAsync(() => Renderer.Open(Id,
+            new Dictionary<string, object?> { [nameof(NewOrder.LocationId)] = ShopId, [nameof(NewOrder.OrderId)] = (Guid?)order }));
         public Task Type(string inputId, string text) => Renderer.Dispatcher.InvokeAsync(() => Renderer.Type(Id, inputId, text));
         public Task Click(string text) => Renderer.Dispatcher.InvokeAsync(() => Renderer.Click(Id, text));
         public Task ClickLabelled(string label) => Renderer.Dispatcher.InvokeAsync(() => Renderer.ClickLabelled(Id, label));
@@ -387,125 +388,16 @@ public sealed partial class NewOrderComponentTests
             await Until(() => Renderer.Text(Id).Contains(productName));
             await Renderer.Dispatcher.InvokeAsync(() => Renderer.ClickContaining(Id, productName));
         }
-        public async Task Until(Func<bool> predicate)
-        {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            while (!await Renderer.Dispatcher.InvokeAsync(predicate)) await Task.Delay(10, timeout.Token);
-        }
+        public Task Until(Func<bool> predicate) => Renderer.UntilAsync(predicate);
         public async ValueTask DisposeAsync()
         {
-            await Renderer.DisposeAsync();
-            await services.DisposeAsync();
-            Assert.Empty(Renderer.Errors);
-        }
-    }
-
-    private sealed class TestNavigation : NavigationManager
-    {
-        public List<string> Destinations { get; } = [];
-        public TestNavigation() => Initialize("http://localhost/", $"http://localhost/locations/{ShopId}/orders/new");
-        protected override void NavigateToCore(string uri, bool forceLoad) => Destinations.Add(uri);
-    }
-
-    private sealed class ComponentRenderer(IServiceProvider services, ILoggerFactory logger) : Renderer(services, logger)
-    {
-        public override Dispatcher Dispatcher { get; } = Dispatcher.CreateDefault();
-        public List<Exception> Errors { get; } = [];
-        protected override void HandleException(Exception exception) => Errors.Add(exception);
-        protected override Task UpdateDisplayAsync(in RenderBatch batch) => Task.CompletedTask;
-        public int Attach() => AssignRootComponentId(InstantiateComponent(typeof(NewOrder)));
-        public Task Open(int id, Guid location) => RenderRootComponentAsync(id,
-            ParameterView.FromDictionary(new Dictionary<string, object?> { [nameof(NewOrder.LocationId)] = location }));
-        public Task Open(int id, Guid location, Guid order) => RenderRootComponentAsync(id, ParameterView.FromDictionary(
-            new Dictionary<string, object?> { [nameof(NewOrder.LocationId)] = location, [nameof(NewOrder.OrderId)] = (Guid?)order }));
-
-        private RenderTreeFrame[] Frames(int id)
-        {
-            var frames = GetCurrentRenderTreeFrames(id);
-            return frames.Array.Take(frames.Count).ToArray();
-        }
-
-        private static string TextOf(IEnumerable<RenderTreeFrame> frames) => System.Net.WebUtility.HtmlDecode(string.Concat(frames
-            .Where(frame => frame.FrameType is RenderTreeFrameType.Text or RenderTreeFrameType.Markup)
-            .Select(frame => frame.FrameType == RenderTreeFrameType.Text ? frame.TextContent : frame.MarkupContent)));
-
-        public string Text(int id) => TextOf(Frames(id));
-
-        public IReadOnlyList<string> AttributeValues(int id, string name) => Frames(id)
-            .Where(frame => frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == name)
-            .Select(frame => frame.AttributeValue?.ToString() ?? "").ToArray();
-
-        public IReadOnlyList<string> Buttons(int id) => ButtonEvents(id).Select(button => button.Text).ToArray();
-        public Task Click(int id, string text) => DispatchEventAsync(ButtonEvents(id).Single(button => button.Text == text).Event, null, EventArgs.Empty);
-        public Task ClickContaining(int id, string text) =>
-            DispatchEventAsync(ButtonEvents(id).First(button => button.Text.Contains(text)).Event, null, EventArgs.Empty);
-
-        /// <summary>The button whose aria-label is <paramref name="label"/>: its attributes by name (a false boolean attribute is absent).</summary>
-        public IReadOnlyDictionary<string, string> LabelledButton(int id, string label) =>
-            LabelledButtonFrames(id, label).Where(frame => frame.FrameType == RenderTreeFrameType.Attribute)
-                .ToDictionary(frame => frame.AttributeName, frame => frame.AttributeValue?.ToString() ?? "");
-
-        public Task ClickLabelled(int id, string label) => DispatchEventAsync(LabelledButtonFrames(id, label)
-            .Single(frame => frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == "onclick").AttributeEventHandlerId, null, EventArgs.Empty);
-
-        private RenderTreeFrame[] LabelledButtonFrames(int id, string label)
-        {
-            RenderTreeFrame[] frames = Frames(id);
-            for (int index = 0; index < frames.Length; index++)
+            try
             {
-                if (frames[index].FrameType != RenderTreeFrameType.Element || frames[index].ElementName != "button") continue;
-                RenderTreeFrame[] button = frames.Skip(index + 1).Take(frames[index].ElementSubtreeLength - 1).ToArray();
-                if (button.Any(frame => frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == "aria-label"
-                        && frame.AttributeValue?.ToString() == label)) return button;
+                await Renderer.DisposeAsync();
             }
-            throw new InvalidOperationException($"Button labelled {label} was not found.");
-        }
-
-        public IReadOnlyList<string> AttributeNamesOnButton(int id, string text)
-        {
-            RenderTreeFrame[] frames = Frames(id);
-            for (int index = 0; index < frames.Length; index++)
+            finally
             {
-                if (frames[index].FrameType != RenderTreeFrameType.Element || frames[index].ElementName != "button") continue;
-                RenderTreeFrame[] button = frames.Skip(index + 1).Take(frames[index].ElementSubtreeLength - 1).ToArray();
-                if (TextOf(button) == text)
-                    return button.Where(frame => frame.FrameType == RenderTreeFrameType.Attribute).Select(frame => frame.AttributeName).ToArray();
-            }
-            throw new InvalidOperationException($"Button {text} was not found.");
-        }
-
-        public string InputValue(int id, string inputId) => Input(id, inputId).Single(frame => frame.AttributeName == "value").AttributeValue?.ToString() ?? "";
-
-        public Task Type(int id, string inputId, string text) => DispatchEventAsync(
-            Input(id, inputId).Single(frame => frame.AttributeName == "oninput").AttributeEventHandlerId, null, new ChangeEventArgs { Value = text });
-
-        /// <summary>A committed change to an input (a checkbox ticked, or text typed and left), as the browser's change event.</summary>
-        public Task Change(int id, string inputId, object? value) => DispatchEventAsync(
-            Input(id, inputId).Single(frame => frame.AttributeName == "onchange").AttributeEventHandlerId, null, new ChangeEventArgs { Value = value });
-
-        private RenderTreeFrame[] Input(int id, string inputId)
-        {
-            RenderTreeFrame[] frames = Frames(id);
-            for (int index = 0; index < frames.Length; index++)
-            {
-                if (frames[index].FrameType != RenderTreeFrameType.Element || frames[index].ElementName != "input") continue;
-                RenderTreeFrame[] attributes = frames.Skip(index + 1).Take(frames[index].ElementSubtreeLength - 1)
-                    .Where(frame => frame.FrameType == RenderTreeFrameType.Attribute).ToArray();
-                if (attributes.Any(frame => frame.AttributeName == "id" && frame.AttributeValue?.ToString() == inputId)) return attributes;
-            }
-            throw new InvalidOperationException($"Input {inputId} was not found.");
-        }
-
-        private IEnumerable<(string Text, ulong Event)> ButtonEvents(int id)
-        {
-            RenderTreeFrame[] frames = Frames(id);
-            for (int index = 0; index < frames.Length; index++)
-            {
-                if (frames[index].FrameType != RenderTreeFrameType.Element || frames[index].ElementName != "button") continue;
-                RenderTreeFrame[] button = frames.Skip(index + 1).Take(frames[index].ElementSubtreeLength - 1).ToArray();
-                // Only buttons the rep can press: a disabled one with no handler (WI-075's Open on website) isn't listed.
-                RenderTreeFrame[] click = [.. button.Where(frame => frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == "onclick")];
-                if (click.Length == 1) yield return (TextOf(button), click[0].AttributeEventHandlerId);
+                await services.DisposeAsync();
             }
         }
     }

@@ -3,7 +3,6 @@ using FieldSales.Tablet.Core;
 using FieldSales.Tablet.Components.Layout;
 using FieldSales.Tablet.Components.Pages;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
@@ -515,15 +514,15 @@ public sealed partial class TabletSessionScreenTests
     {
         private readonly ServiceProvider services;
         public TabletApp Tablet { get; } = new();
-        public TestNavigation Navigation { get; } = new();
-        public ScreenRenderer Renderer { get; }
+        public TabletTestNavigation Navigation { get; } = new();
+        public TabletTestRenderer Renderer { get; }
         public int Id { get; private set; }
         private readonly Type component;
         public Screen(Type component)
         {
             this.component = component;
             services = new ServiceCollection().AddLogging().AddSingleton(Tablet)
-                .AddSingleton<NavigationManager>(Navigation).AddSingleton<IJSRuntime>(new NoopJS()).BuildServiceProvider();
+                .AddSingleton<NavigationManager>(Navigation).AddSingleton<IJSRuntime>(new NoopJsRuntime()).BuildServiceProvider();
             Renderer = new(services, services.GetRequiredService<ILoggerFactory>());
             Id = Renderer.Attach(component);
         }
@@ -551,133 +550,16 @@ public sealed partial class TabletSessionScreenTests
         public Task ClickContaining(string text) => Renderer.Dispatcher.InvokeAsync(() => Renderer.ClickContaining(Id, text));
         public Task ClickLink(string text) => Renderer.Dispatcher.InvokeAsync(() => Renderer.ClickLink(Id, text));
         public Task Type(string elementId, string text) => Renderer.Dispatcher.InvokeAsync(() => Renderer.Type(Id, elementId, text));
-        public async Task Until(Func<bool> predicate)
-        {
-            for (int attempt = 0; attempt < 200; attempt++)
-            {
-                if (await Renderer.Dispatcher.InvokeAsync(predicate)) return;
-                await Task.Delay(10);
-            }
-            Assert.Fail("The screen never reached the expected state.");
-        }
+        public Task Until(Func<bool> predicate) => Renderer.UntilAsync(predicate);
         public async ValueTask DisposeAsync()
         {
-            await Renderer.DisposeAsync(); await services.DisposeAsync(); Assert.Empty(Renderer.Errors);
-        }
-    }
-    private sealed class TestNavigation : NavigationManager
-    {
-        public List<string> Destinations { get; } = [];
-        public TestNavigation() => Initialize("http://localhost/", "http://localhost/home");
-        protected override void NavigateToCore(string uri, bool forceLoad) => Destinations.Add(uri);
-        protected override void NavigateToCore(string uri, NavigationOptions options) => Destinations.Add(uri);
-    }
-    private sealed class NoopJS : IJSRuntime
-    {
-        public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) => ValueTask.FromResult(default(T)!);
-        public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken ct, object?[]? args) => InvokeAsync<T>(identifier, args);
-    }
-    private sealed class ScreenRenderer(IServiceProvider services, ILoggerFactory logger) : Renderer(services, logger)
-    {
-        public override Dispatcher Dispatcher { get; } = Dispatcher.CreateDefault();
-        public List<Exception> Errors { get; } = [];
-        protected override void HandleException(Exception exception) => Errors.Add(exception);
-        protected override Task UpdateDisplayAsync(in RenderBatch batch) => Task.CompletedTask;
-        public int Attach(Type type) => AssignRootComponentId(InstantiateComponent(type));
-        public Task Open(int id, Dictionary<string, object?> parameters) => RenderRootComponentAsync(id, ParameterView.FromDictionary(parameters));
-        public void Remove(int id) => RemoveRootComponent(id);
-        private RenderTreeFrame[] Frames(int id)
-        {
-            var frames = GetCurrentRenderTreeFrames(id);
-            return frames.Array.Take(frames.Count).ToArray();
-        }
-        public string Text(int id) => string.Concat(Frames(id).Select(frame => frame.FrameType switch
-        {
-            RenderTreeFrameType.Text => frame.TextContent,
-            RenderTreeFrameType.Markup => System.Net.WebUtility.HtmlDecode(frame.MarkupContent),
-            RenderTreeFrameType.Component => Text(frame.ComponentId),
-            _ => ""
-        }));
-        public string[] Buttons(int id) => Events(id).Select(e => e.Text).ToArray();
-
-        /// <summary>Raises the input event of the element (input or textarea) with this id, as typing does.</summary>
-        public Task Type(int id, string elementId, string text) => DispatchEventAsync(
-            ElementAttributes(id, attributes => attributes.Any(a => a.AttributeName == "id" && a.AttributeValue?.ToString() == elementId))
-                .Single(a => a.AttributeName == "oninput").AttributeEventHandlerId, null, new ChangeEventArgs { Value = text });
-
-        /// <summary>The value of an attribute on the button whose text is <paramref name="text"/>, or null when it is absent.</summary>
-        public string? ButtonAttribute(int id, string text, string name)
-        {
-            RenderTreeFrame[] frames = Frames(id);
-            for (int i = 0; i < frames.Length; i++)
+            try
             {
-                if (frames[i].FrameType != RenderTreeFrameType.Element || frames[i].ElementName != "button") continue;
-                RenderTreeFrame[] children = frames.Skip(i + 1).Take(frames[i].ElementSubtreeLength - 1).ToArray();
-                if (string.Concat(children.Where(f => f.FrameType == RenderTreeFrameType.Text).Select(f => f.TextContent)) != text) continue;
-                return children.FirstOrDefault(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == name).AttributeValue?.ToString();
+                await Renderer.DisposeAsync();
             }
-            throw new InvalidOperationException($"Button {text} was not found.");
-        }
-
-        /// <summary>Every value of this attribute, in document order, child components included.</summary>
-        public IReadOnlyList<string> AttributeValues(int id, string name) => Frames(id)
-            .SelectMany(frame => frame.FrameType == RenderTreeFrameType.Component ? AttributeValues(frame.ComponentId, name)
-                : frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == name ? [frame.AttributeValue?.ToString() ?? ""]
-                : [])
-            .ToArray();
-
-        private RenderTreeFrame[] ElementAttributes(int id, Func<RenderTreeFrame[], bool> match) =>
-            FindAttributes(id, match) ?? throw new InvalidOperationException("The element was not found.");
-
-        // The first matching element in document order, looking inside child components (e.g. a shared popover) too.
-        private RenderTreeFrame[]? FindAttributes(int id, Func<RenderTreeFrame[], bool> match)
-        {
-            RenderTreeFrame[] frames = Frames(id);
-            for (int i = 0; i < frames.Length; i++)
+            finally
             {
-                if (frames[i].FrameType == RenderTreeFrameType.Component && FindAttributes(frames[i].ComponentId, match) is { } inner) return inner;
-                if (frames[i].FrameType != RenderTreeFrameType.Element) continue;
-                RenderTreeFrame[] attributes = frames.Skip(i + 1).Take(frames[i].ElementSubtreeLength - 1)
-                    .TakeWhile(f => f.FrameType == RenderTreeFrameType.Attribute).ToArray();
-                if (match(attributes)) return attributes;
-            }
-            return null;
-        }
-        public Task Click(int id, string text) => DispatchEventAsync(Events(id).First(e => e.Text == text).Event, null, EventArgs.Empty);
-
-        /// <summary>Clicks the first button whose text contains <paramref name="text"/>, e.g. a search result naming a product.</summary>
-        public Task ClickContaining(int id, string text) =>
-            DispatchEventAsync(Events(id).First(e => e.Text.Contains(text, StringComparison.Ordinal)).Event, null, EventArgs.Empty);
-
-        /// <summary>Clicks the button whose accessible name (aria-label) is <paramref name="label"/>, as a screen reader names it.</summary>
-        public Task ClickLabelled(int id, string label) => DispatchEventAsync(
-            ElementAttributes(id, attributes => attributes.Any(a => a.AttributeName == "aria-label" && a.AttributeValue?.ToString() == label)
-                    && attributes.Any(a => a.AttributeName == "onclick"))
-                .Single(a => a.AttributeName == "onclick").AttributeEventHandlerId, null, EventArgs.Empty);
-
-        /// <summary>An attribute of the element whose accessible name (aria-label) is <paramref name="label"/>, or null when it is absent.</summary>
-        public string? LabelledAttribute(int id, string label, string name) =>
-            ElementAttributes(id, attributes => attributes.Any(a => a.AttributeName == "aria-label" && a.AttributeValue?.ToString() == label))
-                .FirstOrDefault(a => a.AttributeName == name).AttributeValue?.ToString();
-
-        /// <summary>The value attribute of the element with this id.</summary>
-        public string? Value(int id, string elementId) =>
-            ElementAttributes(id, attributes => attributes.Any(a => a.AttributeName == "id" && a.AttributeValue?.ToString() == elementId))
-                .FirstOrDefault(a => a.AttributeName == "value").AttributeValue?.ToString();
-
-        public Task ClickLink(int id, string text) => DispatchEventAsync(Events(id, "a").First(e => e.Text.Contains(text, StringComparison.Ordinal)).Event, null, EventArgs.Empty);
-        private IEnumerable<(string Text, ulong Event)> Events(int id, string element = "button")
-        {
-            var frames = Frames(id);
-            for (int i = 0; i < frames.Length; i++)
-            {
-                if (frames[i].FrameType == RenderTreeFrameType.Component)
-                    foreach (var child in Events(frames[i].ComponentId, element)) yield return child;
-                if (frames[i].FrameType != RenderTreeFrameType.Element || frames[i].ElementName != element) continue;
-                var children = frames.Skip(i + 1).Take(frames[i].ElementSubtreeLength - 1).ToArray();
-                if (!children.Any(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "onclick")) continue;
-                yield return (string.Concat(children.Where(f => f.FrameType == RenderTreeFrameType.Text).Select(f => f.TextContent)),
-                    children.Single(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "onclick").AttributeEventHandlerId);
+                await services.DisposeAsync();
             }
         }
     }

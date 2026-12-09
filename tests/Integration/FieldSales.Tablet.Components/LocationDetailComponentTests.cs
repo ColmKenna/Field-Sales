@@ -3,7 +3,6 @@ using FieldSales.Tablet;
 using FieldSales.Tablet.Core;
 using FieldSales.Tablet.Components.Pages;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -246,8 +245,8 @@ public sealed class LocationDetailComponentTests
     {
         private readonly ServiceProvider services;
         public TabletApp Tablet { get; }
-        public TestNavigation Navigation { get; } = new();
-        public ComponentRenderer Renderer { get; }
+        public TabletTestNavigation Navigation { get; } = new("http://localhost/locations/");
+        public TabletTestRenderer Renderer { get; }
         public int Id { get; }
 
         public Screen(Func<string, Guid, OfflineLocationDetail?> read)
@@ -256,77 +255,21 @@ public sealed class LocationDetailComponentTests
             services = new ServiceCollection().AddLogging().AddSingleton(Tablet)
                 .AddSingleton<NavigationManager>(Navigation).BuildServiceProvider();
             Renderer = new(services, services.GetRequiredService<ILoggerFactory>());
-            Id = Renderer.Attach();
+            Id = Renderer.Attach(typeof(LocationDetail));
         }
 
-        public Task Open(Guid id) => Renderer.Dispatcher.InvokeAsync(() => Renderer.Open(Id, id));
-        public async Task Until(Func<bool> predicate)
-        {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            while (!await Renderer.Dispatcher.InvokeAsync(predicate)) await Task.Delay(10, timeout.Token);
-        }
+        public Task Open(Guid id) => Renderer.Dispatcher.InvokeAsync(() =>
+            Renderer.Open(Id, new Dictionary<string, object?> { [nameof(LocationDetail.Id)] = id }));
+        public Task Until(Func<bool> predicate) => Renderer.UntilAsync(predicate);
         public async ValueTask DisposeAsync()
         {
-            await Renderer.DisposeAsync();
-            await services.DisposeAsync();
-            Assert.Empty(Renderer.Errors);
-        }
-    }
-
-    private sealed class TestNavigation : NavigationManager
-    {
-        public List<string> Destinations { get; } = [];
-        public TestNavigation() => Initialize("http://localhost/", "http://localhost/locations/");
-        protected override void NavigateToCore(string uri, bool forceLoad) => Destinations.Add(uri);
-    }
-
-    private sealed class ComponentRenderer(IServiceProvider services, ILoggerFactory logger) : Renderer(services, logger)
-    {
-        public override Dispatcher Dispatcher { get; } = Dispatcher.CreateDefault();
-        public List<Exception> Errors { get; } = [];
-        protected override void HandleException(Exception exception) => Errors.Add(exception);
-        protected override Task UpdateDisplayAsync(in RenderBatch batch) => Task.CompletedTask;
-        public int Attach() => AssignRootComponentId(InstantiateComponent(typeof(LocationDetail)));
-        public Task Open(int id, Guid location) => RenderRootComponentAsync(id,
-            ParameterView.FromDictionary(new Dictionary<string, object?> { [nameof(LocationDetail.Id)] = location }));
-        private RenderTreeFrame[] Frames(int id)
-        {
-            var frames = GetCurrentRenderTreeFrames(id);
-            return frames.Array.Take(frames.Count).ToArray();
-        }
-        public string Text(int id) => System.Net.WebUtility.HtmlDecode(string.Concat(Frames(id)
-            .Where(frame => frame.FrameType is RenderTreeFrameType.Text or RenderTreeFrameType.Markup)
-            .Select(frame => frame.FrameType == RenderTreeFrameType.Text ? frame.TextContent : frame.MarkupContent)));
-        public string TextWithinClass(int id, string name)
-        {
-            RenderTreeFrame[] frames = Frames(id);
-            for (int index = 0; index < frames.Length; index++)
+            try
             {
-                if (frames[index].FrameType != RenderTreeFrameType.Element) continue;
-                RenderTreeFrame[] children = frames.Skip(index + 1).Take(frames[index].ElementSubtreeLength - 1).ToArray();
-                if (!children.TakeWhile(frame => frame.FrameType == RenderTreeFrameType.Attribute)
-                    .Any(frame => frame.AttributeName == "class" && frame.AttributeValue?.ToString() == name)) continue;
-                return System.Net.WebUtility.HtmlDecode(string.Concat(children
-                    .Where(frame => frame.FrameType is RenderTreeFrameType.Text or RenderTreeFrameType.Markup)
-                    .Select(frame => frame.FrameType == RenderTreeFrameType.Text ? frame.TextContent : frame.MarkupContent)));
+                await Renderer.DisposeAsync();
             }
-            throw new InvalidOperationException($"Rendered element .{name} was not found.");
-        }
-        public IReadOnlyList<string> AttributeValues(int id, string name) => Frames(id)
-            .Where(frame => frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == name)
-            .Select(frame => frame.AttributeValue?.ToString() ?? "").ToArray();
-        public IReadOnlyList<string> Buttons(int id) => ButtonEvents(id).Select(button => button.Text).ToArray();
-        public Task Click(int id, string text) => DispatchEventAsync(ButtonEvents(id).Single(button => button.Text == text).Event,
-            null, EventArgs.Empty);
-        private IEnumerable<(string Text, ulong Event)> ButtonEvents(int id)
-        {
-            RenderTreeFrame[] frames = Frames(id);
-            for (int index = 0; index < frames.Length; index++)
+            finally
             {
-                if (frames[index].FrameType != RenderTreeFrameType.Element || frames[index].ElementName != "button") continue;
-                RenderTreeFrame[] button = frames.Skip(index + 1).Take(frames[index].ElementSubtreeLength - 1).ToArray();
-                yield return (string.Concat(button.Where(frame => frame.FrameType == RenderTreeFrameType.Text).Select(frame => frame.TextContent)),
-                    button.Single(frame => frame.FrameType == RenderTreeFrameType.Attribute && frame.AttributeName == "onclick").AttributeEventHandlerId);
+                await services.DisposeAsync();
             }
         }
     }

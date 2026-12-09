@@ -1,7 +1,6 @@
 using FieldSales.Tablet.Components.Layout;
 using FieldSales.Tablet.Core;
 using Microsoft.AspNetCore.Components;
-using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
@@ -24,8 +23,8 @@ public sealed class SignOutControlTests
         Assert.True(screen.JS.IsOpen);
         Assert.Equal(0, screen.SignOuts);
         Assert.Empty(screen.Navigation.Destinations);
-        Assert.Single(screen.Renderer.Attributes(screen.Id, "aria-labelledby"));
-        Assert.Single(screen.Renderer.Attributes(screen.Id, "aria-describedby"));
+        Assert.Single(screen.Renderer.AttributeValues(screen.Id, "aria-labelledby"));
+        Assert.Single(screen.Renderer.AttributeValues(screen.Id, "aria-describedby"));
     }
 
     [Fact]
@@ -141,7 +140,7 @@ public sealed class SignOutControlTests
         await using var screen = new Screen { Read = () => pending.Task };
         await screen.Open();
         Task opening = screen.Click("Sign out");
-        await screen.Renderer.Dispatcher.InvokeAsync(() => screen.Renderer.DisposeControl(screen.Id));
+        await screen.Renderer.Dispatcher.InvokeAsync(() => screen.Renderer.Remove(screen.Id));
         pending.SetResult([]);
         await opening;
         Assert.Equal(0, screen.SignOuts);
@@ -154,8 +153,8 @@ public sealed class SignOutControlTests
         public Func<Task<IReadOnlyList<UnsentKind>>> Read { get; set; } =
             () => Task.FromResult<IReadOnlyList<UnsentKind>>([UnsentKind.Call, UnsentKind.Call, UnsentKind.Order]);
         public DialogJS JS { get; } = new();
-        public TestNavigation Navigation { get; } = new();
-        public DialogRenderer Renderer { get; }
+        public TabletTestNavigation Navigation { get; } = new();
+        public TabletTestRenderer Renderer { get; }
         public int Id { get; }
         public int SignOuts { get; private set; }
         public bool WasOpenAtSignOut { get; private set; }
@@ -165,7 +164,7 @@ public sealed class SignOutControlTests
             services = new ServiceCollection().AddLogging().AddSingleton<IJSRuntime>(JS)
                 .AddSingleton<NavigationManager>(Navigation).BuildServiceProvider();
             Renderer = new(services, services.GetRequiredService<ILoggerFactory>());
-            Id = Renderer.Attach();
+            Id = Renderer.Attach(typeof(SignOutControl));
         }
         public Task Open() => Renderer.Dispatcher.InvokeAsync(() => Renderer.Open(Id, new()
         {
@@ -179,9 +178,14 @@ public sealed class SignOutControlTests
         public Task Click(string label, int occurrence = 0) => Renderer.Dispatcher.InvokeAsync(() => Renderer.Click(Id, label, occurrence));
         public async ValueTask DisposeAsync()
         {
-            await Renderer.DisposeAsync();
-            await services.DisposeAsync();
-            Assert.Empty(Renderer.Errors);
+            try
+            {
+                await Renderer.DisposeAsync();
+            }
+            finally
+            {
+                await services.DisposeAsync();
+            }
         }
     }
 
@@ -195,50 +199,6 @@ public sealed class SignOutControlTests
             Calls.Add(identifier);
             IsOpen = identifier == "tabletSignOut.open";
             return ValueTask.FromResult(default(TValue)!);
-        }
-    }
-
-    private sealed class TestNavigation : NavigationManager
-    {
-        public List<string> Destinations { get; } = [];
-        public TestNavigation() => Initialize("http://localhost/", "http://localhost/home");
-        protected override void NavigateToCore(string uri, bool forceLoad) => Destinations.Add(uri);
-    }
-
-    private sealed class DialogRenderer(IServiceProvider services, ILoggerFactory logger) : Renderer(services, logger)
-    {
-        public override Dispatcher Dispatcher { get; } = Dispatcher.CreateDefault();
-        public List<Exception> Errors { get; } = [];
-        protected override void HandleException(Exception exception) => Errors.Add(exception);
-        protected override Task UpdateDisplayAsync(in RenderBatch batch) => Task.CompletedTask;
-        public int Attach() => AssignRootComponentId(InstantiateComponent(typeof(SignOutControl)));
-        public Task Open(int id, Dictionary<string, object?> parameters) => RenderRootComponentAsync(id, ParameterView.FromDictionary(parameters));
-        public void DisposeControl(int id) => RemoveRootComponent(id);
-        private RenderTreeFrame[] Frames(int id)
-        {
-            var frames = GetCurrentRenderTreeFrames(id);
-            return frames.Array.Take(frames.Count).ToArray();
-        }
-        public string Text(int id) => System.Net.WebUtility.HtmlDecode(string.Concat(Frames(id)
-            .Where(f => f.FrameType is RenderTreeFrameType.Text or RenderTreeFrameType.Markup)
-            .Select(f => f.FrameType == RenderTreeFrameType.Text ? f.TextContent : f.MarkupContent)));
-        public string[] Attributes(int id, string name) => Frames(id)
-            .Where(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == name)
-            .Select(f => f.AttributeValue?.ToString() ?? "").ToArray();
-        public string[] Buttons(int id) => ButtonEvents(id).Select(b => b.Text).ToArray();
-        public Task Click(int id, string label, int occurrence) => DispatchEventAsync(
-            ButtonEvents(id).Where(b => b.Text == label).ElementAt(occurrence).Event, null, EventArgs.Empty);
-        private IEnumerable<(string Text, ulong Event)> ButtonEvents(int id)
-        {
-            RenderTreeFrame[] frames = Frames(id);
-            for (int i = 0; i < frames.Length; i++)
-            {
-                if (frames[i].FrameType != RenderTreeFrameType.Element || frames[i].ElementName != "button") continue;
-                RenderTreeFrame[] children = frames.Skip(i + 1).Take(frames[i].ElementSubtreeLength - 1).ToArray();
-                yield return (System.Net.WebUtility.HtmlDecode(string.Concat(children
-                        .Where(f => f.FrameType == RenderTreeFrameType.Text).Select(f => f.TextContent))),
-                    children.Single(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "onclick").AttributeEventHandlerId);
-            }
         }
     }
 }
