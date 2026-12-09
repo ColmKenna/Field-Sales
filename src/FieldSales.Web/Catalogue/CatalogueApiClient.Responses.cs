@@ -61,7 +61,14 @@ public sealed partial class CatalogueApiClient
         FieldSales.Ordering.Contracts.DespatchForm form => form.Reference is not null && form.Location is not null && form.Status is not null
             && form.Lines is not null && form.Lines.All(line => line is not null && line.ProductName is not null && line.ProductCode is not null
                 && line.Unit is not null && line.Sent is not null && line.Sent.All(sent => sent is not null)),
-        _ => true
+        IReadOnlyList<CategoryItem> categories => categories.All(category => category is not null && category.Name is not null),
+        IReadOnlyList<CategorySearchResult> found => found.All(result => result is not null && result.Path is not null),
+        IReadOnlyList<ProductCategoryChoice> choices => choices.All(choice => choice is not null && choice.Path is not null),
+        IReadOnlyList<ProductOrderUnit> units => units.All(unit => unit is not null && unit.Unit is not null && unit.Orders >= 0),
+        IReadOnlyList<FieldSales.Ordering.Contracts.OrderReleaseListItem> releases =>
+            releases.All(release => release is not null && release.Status is not null),
+        // As in the Directory and Coverage clients, a reply type with no checks is refused rather than shown unchecked.
+        _ => false
     };
 
     private static async Task<T?> ReadBodyAsync<T>(HttpResponseMessage response, CancellationToken cancellationToken)

@@ -239,6 +239,41 @@ public sealed class CatalogueHttpContractTests
         Assert.Equal("2026-09-01", document.RootElement.GetProperty("currentPrice").GetProperty("effectiveFrom").GetString());
     }
 
+    public static TheoryData<string, string> ListReads => new()
+    {
+        { "roots", """[{"id":"8f7a2f9e-6c1b-4a5e-9d3a-0b1c2d3e4f50","name":"Suncare"}]""" },
+        { "category-search", """[{"id":"8f7a2f9e-6c1b-4a5e-9d3a-0b1c2d3e4f50","path":"Suncare"}]""" },
+        { "category-choices", """[{"id":"8f7a2f9e-6c1b-4a5e-9d3a-0b1c2d3e4f50","path":"Suncare"}]""" },
+        { "order-units", """[{"unit":"kg","orders":2}]""" },
+        { "releases", """[{"releaseId":"8f7a2f9e-6c1b-4a5e-9d3a-0b1c2d3e4f50","orderId":"8f7a2f9e-6c1b-4a5e-9d3a-0b1c2d3e4f51","status":"Waiting","createdUtc":"2026-12-01T09:00:00Z","attempts":0,"nextAttemptUtc":"2026-12-01T09:00:00Z"}]""" }
+    };
+
+    /// <summary>Every list the client reads has its own check: a usable list is found, and a list with a null row is
+    /// refused as unavailable rather than shown (the client refuses reply types it has no check for).</summary>
+    [Theory]
+    [MemberData(nameof(ListReads))]
+    public async Task Should_AcceptUsableListAndRefuseNullRow_When_ReadingEachCatalogueList(string read, string usable)
+    {
+        foreach ((string body, bool found) in new[] { (usable, true), ("[]", true), ("[null]", false) })
+        {
+            using var services = TokenServices();
+            using var http = new HttpClient(new ReplyHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") })))
+                { BaseAddress = new Uri("https://api.test") };
+            CatalogueApiClient client = Client(http, services);
+            Guid id = Guid.NewGuid();
+            CatalogueReadStatus status = read switch
+            {
+                "roots" => (await client.RootsAsync(CancellationToken.None)).Status,
+                "category-search" => (await client.SearchCategoriesAsync("sun", CancellationToken.None)).Status,
+                "category-choices" => (await client.ProductCategoriesAsync(CancellationToken.None)).Status,
+                "order-units" => (await client.ProductOrderUnitsAsync(id, CancellationToken.None)).Status,
+                _ => (await client.ReadReleasesAsync(CancellationToken.None)).Status
+            };
+            Assert.Equal(found ? CatalogueReadStatus.Found : CatalogueReadStatus.Unavailable, status);
+        }
+    }
+
     private static ServiceProvider TokenServices() => new ServiceCollection().AddLogging()
         .AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, TokenHandler>("Test", _ => { })
         .Services.BuildServiceProvider();
