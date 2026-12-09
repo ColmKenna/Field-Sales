@@ -123,9 +123,29 @@ public sealed class WarehouseReleaseTests(SqlServerFixture sql)
         await using OrderingDbContext db = await OrderingTestSupport.MigratedAsync(sql, Owner);
         FakeTimeProvider clock = new(CutOff);
         await AcceptedReleaseAsync(db, clock);
-        StubWarehouse warehouse = new() { Delay = TimeSpan.FromMilliseconds(200) };
+        TaskCompletionSource firstEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        TaskCompletionSource releaseFirst = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        StubWarehouse warehouse = new()
+        {
+            OnBeforeReplyAsync = async ct =>
+            {
+                firstEntered.TrySetResult();
+                await releaseFirst.Task.WaitAsync(TimeSpan.FromSeconds(10), ct);
+            }
+        };
 
-        WarehouseReleaseRun[] runs = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => SendAsync(db, warehouse, clock)));
+        Task<WarehouseReleaseRun> first = SendAsync(db, warehouse, clock);
+        Task<WarehouseReleaseRun>[] others = [];
+        try
+        {
+            await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            others = [.. Enumerable.Range(0, 3).Select(_ => SendAsync(db, warehouse, clock))];
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+        }
+        WarehouseReleaseRun[] runs = await Task.WhenAll([first, .. others]);
 
         Assert.Equal(1, runs.Sum(run => run.Confirmed));
         Assert.Single(warehouse.Requests);
@@ -171,7 +191,7 @@ public sealed class WarehouseReleaseTests(SqlServerFixture sql)
         private readonly Lock _gate = new();
         public HttpStatusCode Answer { get; set; } = HttpStatusCode.Created;
         public bool LoseNextAcknowledgement { get; set; }
-        public TimeSpan Delay { get; init; }
+        public Func<CancellationToken, Task>? OnBeforeReplyAsync { get; init; }
         public List<(string IdempotencyKey, string Body)> Requests { get; } = [];
         public Dictionary<string, string> Orders { get; } = [];
 
@@ -179,7 +199,7 @@ public sealed class WarehouseReleaseTests(SqlServerFixture sql)
         {
             string key = Assert.Single(request.Headers.GetValues(WarehouseReleaseClient.IdempotencyKeyHeader));
             string body = await request.Content!.ReadAsStringAsync(cancellationToken);
-            await Task.Delay(Delay, cancellationToken);
+            if (OnBeforeReplyAsync is not null) await OnBeforeReplyAsync(cancellationToken);
             lock (_gate)
             {
                 Requests.Add((key, body));

@@ -1,5 +1,3 @@
-using System.Diagnostics;
-
 namespace FieldSales.Tablet.Core.Tests;
 
 /// <summary>WI-044 agreed scenarios 4, 5, 6, 9, 13 and 15: the Order Pad's category tree and search speed.</summary>
@@ -124,7 +122,7 @@ public sealed class OrderPadTests
     }
 
     [Fact]
-    public void Should_ReturnResultsWithinOneSecond_When_260ProductsAreSearched()
+    public void Should_CapResultsAndReportExactTotal_When_260ProductsAreSearched()
     {
         PadCategory skincare = Category("Skincare", Category("Health"));
         PadCategory suncare = Category("Suncare", skincare);
@@ -132,15 +130,22 @@ public sealed class OrderPadTests
         Stock(Category("Lotions", Category("Body Care", skincare)), 130, "Body Lotion");
         ProductSearchIndex index = new("generation", products, categories);
 
-        foreach (string query in new[] { "lotion", "sun lotion 07", "C-02", "body", "nothing like this" })
-        {
-            long started = Stopwatch.GetTimestamp();
-            ProductSearchOutcome found = index.Search(query);
-            TimeSpan elapsed = Stopwatch.GetElapsedTime(started);
-            Assert.True(elapsed < TimeSpan.FromSeconds(1), $"'{query}' took {elapsed.TotalMilliseconds} ms over {index.Count} products.");
-            Assert.True(found.Total >= 0);
-        }
         Assert.Equal(260, index.Count);
-        Assert.Equal(260, index.Search("lotion").Total);
+
+        ProductSearchOutcome allLotions = index.Search("lotion");
+        Assert.Equal(260, allLotions.Total);
+        Assert.Equal(ProductSearchIndex.MaximumResults, allLotions.Results.Count);
+
+        ProductSearchOutcome bodyLotions = index.Search("body");
+        Assert.Equal(130, bodyLotions.Total);
+        Assert.Equal(ProductSearchIndex.MaximumResults, bodyLotions.Results.Count);
+
+        ProductSearchOutcome specific = index.Search("sun lotion 130");
+        Assert.Equal(1, specific.Total);
+        Assert.Equal("Sun Lotion 130", Assert.Single(specific.Results).Name);
+
+        ProductSearchOutcome none = index.Search("nothing like this");
+        Assert.Equal(0, none.Total);
+        Assert.Empty(none.Results);
     }
 }

@@ -1,7 +1,8 @@
 using FieldSales.Tablet.Core;
 
-namespace FieldSales.Tablet.Core.UnitTests;
+namespace FieldSales.Tablet.Core.Tests;
 
+[Trait("Category", "Integration")]
 public sealed class InstallationSecureStoreTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "fieldsales-install-" + Guid.NewGuid().ToString("N"));

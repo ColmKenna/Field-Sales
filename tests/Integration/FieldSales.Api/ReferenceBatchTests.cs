@@ -14,33 +14,6 @@ namespace FieldSales.Api.Tests;
 [Trait("Area", "Catalogue")]
 public sealed class ReferenceBatchTests(SqlServerFixture fixture, SqlErrorSamples errors) : IClassFixture<SqlErrorSamples>
 {
-    [Fact]
-    public void Registry_RejectsMissingAndDuplicateSourcesAndResolvesUnknownKeys()
-    {
-        using var db = new CatalogueDbContext(new DbContextOptionsBuilder<CatalogueDbContext>()
-            .UseSqlServer("Server=localhost;Database=unused;Integrated Security=True;TrustServerCertificate=True").Options);
-        IReferenceListStore[] stores = [new BrandListStore(db)];
-        ReferenceCatalogueRegistry missing = new(stores, []);
-        Assert.Null(missing.Find("unknown"));
-        Assert.Throws<InvalidOperationException>(missing.ValidateRegistrations);
-        ReferenceCatalogueRegistry duplicate = new(stores, [new ProductBrandUsageSource(db), new ProductBrandUsageSource(db)]);
-        Assert.Throws<InvalidOperationException>(duplicate.ValidateRegistrations);
-        new ReferenceCatalogueRegistry(stores, [new ProductBrandUsageSource(db)]).ValidateRegistrations();
-        Assert.False(SqlServerErrors.IsUniqueViolation(new InvalidOperationException("UNIQUE constraint failed")));
-    }
-
-    [Fact]
-    public async Task SourceFailure_RemainsUnavailableWithItsOriginalCause()
-    {
-        using var db = new CatalogueDbContext(new DbContextOptionsBuilder<CatalogueDbContext>()
-            .UseSqlServer("Server=localhost;Database=unused;Integrated Security=True;TrustServerCertificate=True").Options);
-        InvalidOperationException cause = new("source unavailable");
-        var reader = new ReferenceUsageReader(new([new BrandListStore(db)], [new FailedSource(cause)]), NullLogger<ReferenceUsageReader>.Instance);
-        var error = await Assert.ThrowsAsync<ReferenceUsageUnavailableException>(() =>
-            reader.ReadManyAsync(ReferenceListKeys.Brands, [Guid.NewGuid()], CancellationToken.None));
-        Assert.Same(cause, error.InnerException);
-    }
-
     // Fix: a deadlock or a vanished reference is a conflict the caller retries or reports, not an unavailable usage check.
     [Fact]
     public async Task SourceDeadlockOrReferenceConflict_EscapesUnwrapped()

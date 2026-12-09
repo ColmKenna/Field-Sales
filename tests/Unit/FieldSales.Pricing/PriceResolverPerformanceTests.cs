@@ -5,7 +5,7 @@ namespace FieldSales.Pricing.Tests;
 
 /// <summary>WI-058 agreed scenario 19 (T-6.4.1 increment 5): pricing a whole Order Pad must not delay it. The budget (50 ms for 260
 /// products, each against 3 tiers, at quantity 1) is inferred and measured on the build machine, not on the target tablet.</summary>
-[Trait("Category", "Unit")]
+[Trait("Category", "Performance")]
 public sealed class PriceResolverPerformanceTests
 {
     [Fact]
