@@ -20,10 +20,10 @@ public sealed class RestrictionPermissionStore(CatalogueDbContext catalogue, Dir
             .ToArrayAsync(ct)).ToHashSet(StringComparer.Ordinal);
         var managers = await directory.RepReportingLines.AsNoTracking()
             .ToDictionaryAsync(row => row.RepSubject, row => row.ManagerSubject, StringComparer.Ordinal, ct);
-        var (subject, roles) = Actor(actor);
+        var (subject, roles) = CoverageRules.Actor(actor);
         // Reps who still hold a permission stay listed after they stop being active, so it can be removed.
-        return people.Values.Where(entry => IsActiveRep(entry) || holders.Contains(entry.Subject))
-            .Select(entry => new PermissionRepChoice(new(entry.Subject, entry.DisplayName), IsActiveRep(entry),
+        return people.Values.Where(entry => CoverageRules.IsActiveRep(entry) || holders.Contains(entry.Subject))
+            .Select(entry => new PermissionRepChoice(new(entry.Subject, entry.DisplayName), CoverageRules.IsActiveRep(entry),
                 RestrictionPermissionRule.CanChange(subject, roles, entry.Subject, managers.GetValueOrDefault(entry.Subject))))
             .OrderBy(choice => choice.Rep.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(choice => choice.Rep.Subject, StringComparer.Ordinal).ToArray();
@@ -34,18 +34,17 @@ public sealed class RestrictionPermissionStore(CatalogueDbContext catalogue, Dir
         rep = CoverageSubjects.Validate(rep, "RepSubject");
         var person = CoverageStaffProvider.Find(await staff.LookupAsync([rep], ct), rep);
         string? manager = await GeographyTransactions.RunAsync(directory, () => ManagerAsync(rep, ct), ct);
-        var (subject, roles) = Actor(actor);
+        var (subject, roles) = CoverageRules.Actor(actor);
         bool canChange = RestrictionPermissionRule.CanChange(subject, roles, rep, manager);
-        bool active = IsActiveRep(person);
+        bool active = CoverageRules.IsActiveRep(person);
         return await CatalogueTransactions.RunAsync<RepPermissionsPage?>(catalogue, IsolationLevel.Serializable, async () =>
         {
             var held = (await catalogue.RestrictionPermissions.AsNoTracking().Where(row => row.RepSubject == rep)
                 .Select(row => row.RestrictionGroupId).ToArrayAsync(ct)).ToHashSet();
-            var changes = await catalogue.RestrictionPermissionChanges.AsNoTracking().Where(row => row.RepSubject == rep)
-                .OrderByDescending(row => row.Sequence).ToArrayAsync(ct);
+            var lastChanges = await RestrictionPermissionChange.Latest(catalogue.RestrictionPermissionChanges.AsNoTracking()
+                .Where(row => row.RepSubject == rep)).ToDictionaryAsync(row => row.RestrictionGroupId, ct);
             // Only reps, or people with a permission record, have a permissions page.
-            if (!person.Roles.Contains(BusinessRoles.FieldSalesperson, StringComparer.Ordinal) && changes.Length == 0) return null;
-            var lastChanges = changes.GroupBy(row => row.RestrictionGroupId).ToDictionary(group => group.Key, group => group.First());
+            if (!person.Roles.Contains(BusinessRoles.FieldSalesperson, StringComparer.Ordinal) && lastChanges.Count == 0) return null;
             var groups = await catalogue.RestrictionGroups.AsNoTracking().ToArrayAsync(ct);
             // Archived groups grant nothing, so only those the rep still holds are listed (with Remove only).
             var rows = groups.Where(group => !group.IsArchived || held.Contains(group.Id))
@@ -69,7 +68,7 @@ public sealed class RestrictionPermissionStore(CatalogueDbContext catalogue, Dir
         if (request is null || !Enum.IsDefined(request.Change))
             throw new CoverageValidationException("Change", "Choose whether to grant or remove the permission.");
         var people = await staff.LookupAsync([rep], ct);
-        var (subject, roles) = Actor(actor);
+        var (subject, roles) = CoverageRules.Actor(actor);
         var snapshot = new HistoryStaffSnapshot(subject, people.Values);
         // Only an active Field Salesperson can be granted; a permission can be removed from anyone who holds it.
         if (request.Change == RestrictionPermissionChangeKind.Granted)
@@ -93,10 +92,4 @@ public sealed class RestrictionPermissionStore(CatalogueDbContext catalogue, Dir
     private Task<string?> ManagerAsync(string rep, CancellationToken ct) =>
         directory.RepReportingLines.AsNoTracking().Where(row => row.RepSubject == rep)
             .Select(row => row.ManagerSubject).SingleOrDefaultAsync(ct);
-
-    private static bool IsActiveRep(StaffDirectoryEntry entry) =>
-        entry.Available && entry.Roles.Contains(BusinessRoles.FieldSalesperson, StringComparer.Ordinal);
-
-    private static (string Subject, string[] Roles) Actor(ClaimsPrincipal actor) =>
-        (actor.GetStaffSubject() ?? throw new CoverageReadForbiddenException(), BusinessRoles.All.Where(actor.IsInRole).ToArray());
 }

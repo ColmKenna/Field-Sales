@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using FieldSales.Api.Directory;
 using FieldSales.Directory.Contracts;
-using FieldSales.StaffAccess;
 using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Api.Coverage;
@@ -9,7 +8,7 @@ namespace FieldSales.Api.Coverage;
 // This shop-level read deliberately does not grant access to rep books or writes.
 // Existing CoverageReadStore/AssignmentHistoryReadStore team checks stay intact.
 public sealed class LocationCoverageReader(DirectoryDbContext db, CoverageOwnershipReader ownership,
-    CoverageStaffProvider staff)
+    CoverageStaffProvider staff, CoverageReadStore access)
 {
     public async Task<LocationCoveragePage?> ReadAsync(ClaimsPrincipal actor, Guid id, CancellationToken ct)
         => (await ReadContextAsync(actor, id, false, ct))?.Location;
@@ -19,7 +18,7 @@ public sealed class LocationCoverageReader(DirectoryDbContext db, CoverageOwners
 
     private async Task<LocationCoverageActions?> ReadContextAsync(ClaimsPrincipal actor, Guid id, bool actions, CancellationToken ct)
     {
-        RequireManager(actor);
+        CoverageRules.RequireManagerOrHeadOffice(actor);
         // Fetch trusted labels before SQL locks. Resolve against the authoritative
         // transaction snapshot, so a concurrent assignment cannot use a stale owner.
         var people = await staff.ListAsync(ct);
@@ -42,13 +41,8 @@ public sealed class LocationCoverageReader(DirectoryDbContext db, CoverageOwners
             var page = new LocationCoveragePage(path.LocationId, path.LocationName, path.TownId, path.TownName,
                 details, paths.Count(row => row.LocationId != id && resolver.Resolve(row) is null));
             if (!actions) return new LocationCoverageActions(page, null, 0, false, false, false);
-            bool active = await (from town in db.Towns join county in db.Counties on town.CountyId equals county.Id
-                join region in db.Regions on county.RegionId equals region.Id
-                where town.Id == path.TownId && !town.IsArchived && !county.IsArchived && !region.IsArchived
-                select town.Id).AnyAsync(ct);
-            bool manageSource = owner is not null && (actor.IsInRole(BusinessRoles.HeadOfficeUser)
-                || await db.RepReportingLines.AnyAsync(row => row.RepSubject == owner.RepSubject
-                    && row.ManagerSubject == actor.GetStaffSubject(), ct));
+            bool active = await CoverageRules.ActiveTowns(db).AnyAsync(town => town.Id == path.TownId, ct);
+            bool manageSource = owner is not null && await access.HasRepAccessAsync(actor, owner.RepSubject, ct);
             int count = owner?.Source.Target.Level switch
             {
                 TerritoryLevel.Location => 1,
@@ -67,7 +61,7 @@ public sealed class LocationCoverageReader(DirectoryDbContext db, CoverageOwners
 
     public Task<LocationCoverageHistoryPage?> HistoryAsync(ClaimsPrincipal actor, Guid id, CancellationToken ct)
     {
-        RequireManager(actor);
+        CoverageRules.RequireManagerOrHeadOffice(actor);
         // History is entirely captured data: current staff labels/availability
         // must not erase the record or require another identity directory lookup.
         return GeographyTransactions.RunAsync(db, async () =>
@@ -79,12 +73,5 @@ public sealed class LocationCoverageReader(DirectoryDbContext db, CoverageOwners
             return new LocationCoverageHistoryPage(id, path.LocationName, path.TownName,
                 rows.Select(AssignmentHistoryFormatter.Details).ToArray());
         }, ct);
-    }
-
-    private static void RequireManager(ClaimsPrincipal actor)
-    {
-        if (string.IsNullOrWhiteSpace(actor.GetStaffSubject())
-            || !actor.IsInRole(BusinessRoles.SalesManager) && !actor.IsInRole(BusinessRoles.HeadOfficeUser))
-            throw new CoverageReadForbiddenException();
     }
 }

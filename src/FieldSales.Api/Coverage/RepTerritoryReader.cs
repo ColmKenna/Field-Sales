@@ -38,16 +38,21 @@ public sealed class RepTerritoryReader(DirectoryDbContext db, CoverageReadStore 
                 .Select(group => new TerritoryCarveOut(Person(group.Key), group.Count()))
                 .OrderBy(row => row.Rep.Name, StringComparer.OrdinalIgnoreCase).ThenBy(row => row.Rep.Subject, StringComparer.Ordinal).ToArray();
             var townAssignments = assignments.Where(row => row.TownId != null).ToDictionary(row => row.TownId!.Value);
+            // Each unit's Locations, looked up once instead of scanning every path per assignment and per town.
+            var byRegion = paths.ToLookup(path => path.RegionId);
+            var byCounty = paths.ToLookup(path => path.CountyId);
+            var byTown = paths.ToLookup(path => path.TownId);
+            var byLocation = paths.ToLookup(path => path.LocationId);
             List<RepTerritoryAssignment> rows = [];
             foreach (var assignment in assignments.Where(row => row.RepSubject == rep))
             {
                 var target = assignment.Target;
-                var locations = paths.Where(path => target.Level switch
+                var locations = (target.Level switch
                 {
-                    TerritoryLevel.Region => path.RegionId == target.UnitId,
-                    TerritoryLevel.County => path.CountyId == target.UnitId,
-                    TerritoryLevel.Town => path.TownId == target.UnitId,
-                    _ => path.LocationId == target.UnitId
+                    TerritoryLevel.Region => byRegion[target.UnitId],
+                    TerritoryLevel.County => byCounty[target.UnitId],
+                    TerritoryLevel.Town => byTown[target.UnitId],
+                    _ => byLocation[target.UnitId]
                 }).ToArray();
                 string name; string context; bool archived;
                 switch (target.Level)
@@ -70,7 +75,7 @@ public sealed class RepTerritoryReader(DirectoryDbContext db, CoverageReadStore 
                     .OrderBy(town => town.Name, StringComparer.OrdinalIgnoreCase).ThenBy(town => town.Id)
                     .Select(town =>
                     {
-                        var townLocations = locations.Where(path => path.TownId == town.Id).ToArray();
+                        var townLocations = byTown[town.Id].ToArray();
                         var other = townAssignments.GetValueOrDefault(town.Id);
                         return new TerritoryTown(town.Id, town.Name, archived || town.IsArchived, townLocations.Length,
                             other is not null && other.RepSubject != rep ? Person(other.RepSubject) : null, CarveOuts(townLocations));
