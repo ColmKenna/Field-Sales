@@ -13,7 +13,7 @@ public sealed class QuantityBreakInputRow
     public decimal? Price { get; set; }
 }
 
-public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
+public sealed partial class DetailModel(CatalogueApiClient catalogue) : PageModel
 {
     public ProductDetails Details { get; private set; } = null!;
     public ProductPriceItem? UpcomingPrice { get; private set; }
@@ -40,53 +40,38 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
     public async Task<IActionResult> OnPostAttributeAsync(Guid id)
     {
         // Each record form validates only the fields it submits.
-        foreach (string key in ModelState.Keys.Where(key => key != nameof(Attribute)
-                     && !key.StartsWith(nameof(Attribute) + ".", StringComparison.Ordinal)).ToArray())
-            ModelState.Remove(key);
+        ModelState.KeepOnly(nameof(Attribute));
         Attribute ??= new();
         if (!ModelState.IsValid) return await ShowAsync(id, populate: true);
         var result = await catalogue.AddProductAttributeAsync(id, new(Attribute.NameId, Attribute.Value),
             HttpContext.RequestAborted);
-        if (result.Status == AddProductAttributeStatus.Saved) return RedirectToPage("Detail", new { id });
-        if (result.Status == AddProductAttributeStatus.Missing) return NotFound();
-        if (result.Status != AddProductAttributeStatus.Invalid || result.Errors is null)
-            return StatusCode(StatusCodes.Status503ServiceUnavailable);
-        ModelState.AddErrors(result.Errors, nameof(Attribute));
+        if (Finished(id, result.Status == AddProductAttributeStatus.Saved, result.Status == AddProductAttributeStatus.Missing,
+                result.Status == AddProductAttributeStatus.Invalid ? result.Errors : null) is { } done) return done;
+        ModelState.AddErrors(result.Errors!, nameof(Attribute));
         return await ShowAsync(id, populate: true);
     }
 
     public async Task<IActionResult> OnPostClassificationAsync(Guid id)
     {
-        ModelState.Remove(nameof(Unit));
-        ModelState.Remove(nameof(QuantityStep));
-        ModelState.Remove(nameof(MinimumQuantity));
-        ModelState.Remove(nameof(BasePrice));
-        ModelState.Remove(nameof(EffectiveFrom));
+        ModelState.KeepOnly(nameof(Classification));
         Classification ??= new();
         if (!ModelState.IsValid) return await ShowAsync(id, populate: true);
         var result = await catalogue.SetProductClassificationAsync(id, Classification.ToRequest(), HttpContext.RequestAborted);
-        if (result.Status == SetProductClassificationStatus.Saved) return RedirectToPage("Detail", new { id });
-        if (result.Status == SetProductClassificationStatus.Missing) return NotFound();
-        if (result.Status != SetProductClassificationStatus.Invalid || result.Errors is null)
-            return StatusCode(StatusCodes.Status503ServiceUnavailable);
-        ModelState.AddErrors(result.Errors, nameof(Classification));
+        if (Finished(id, result.Status == SetProductClassificationStatus.Saved, result.Status == SetProductClassificationStatus.Missing,
+                result.Status == SetProductClassificationStatus.Invalid ? result.Errors : null) is { } done) return done;
+        ModelState.AddErrors(result.Errors!, nameof(Classification));
         return await ShowAsync(id, populate: true);
     }
 
     public async Task<IActionResult> OnPostPriceAsync(Guid id)
     {
-        // This form does not submit the unit form's fields. Validate only its own inputs.
-        ModelState.Remove(nameof(Unit));
-        ModelState.Remove(nameof(QuantityStep));
-        ModelState.Remove(nameof(MinimumQuantity));
+        ModelState.KeepOnly(nameof(BasePrice), nameof(EffectiveFrom));
         if (!ModelState.IsValid) return await ShowAsync(id, populate: true);
         AddProductBasePriceResult result = await catalogue.AddProductBasePriceAsync(id, BasePrice,
             EffectiveFrom, HttpContext.RequestAborted);
-        if (result.Status == AddProductBasePriceStatus.Created) return RedirectToPage("Detail", new { id });
-        if (result.Status == AddProductBasePriceStatus.Missing) return NotFound();
-        if (result.Status != AddProductBasePriceStatus.Invalid || result.Errors is null)
-            return StatusCode(StatusCodes.Status503ServiceUnavailable);
-        ModelState.AddErrors(result.Errors);
+        if (Finished(id, result.Status == AddProductBasePriceStatus.Created, result.Status == AddProductBasePriceStatus.Missing,
+                result.Status == AddProductBasePriceStatus.Invalid ? result.Errors : null) is { } done) return done;
+        ModelState.AddErrors(result.Errors!);
         return await ShowAsync(id, populate: true);
     }
 
@@ -94,21 +79,18 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
     /// button was pressed. Refusals come back against the rows as they were on the form.</summary>
     public async Task<IActionResult> OnPostBreaksAsync(Guid id, int? remove)
     {
-        foreach (string key in ModelState.Keys.Where(key => !key.StartsWith(nameof(Breaks) + "[", StringComparison.Ordinal)).ToArray())
-            ModelState.Remove(key);
+        ModelState.KeepOnly(nameof(Breaks));
         if (!ModelState.IsValid) return await ShowAsync(id, populate: true, keepBreaks: true);
         if (remove is int removed && removed >= 0 && removed < Breaks.Count) Breaks.RemoveAt(removed);
         // Which form row each sent break came from, so the API's refusals land on the right row.
         int[] rows = [.. Enumerable.Range(0, Breaks.Count).Where(row => Breaks[row].FromQuantity is not null || Breaks[row].Price is not null)];
         QuantityBreakRequestItem[] sent = [.. rows.Select(row => new QuantityBreakRequestItem(Breaks[row].FromQuantity, Breaks[row].Price))];
         SaveQuantityBreaksResult result = await catalogue.SetProductQuantityBreaksAsync(id, sent, HttpContext.RequestAborted);
-        if (result.Status == SaveQuantityBreaksStatus.Saved) return RedirectToPage("Detail", new { id });
-        if (result.Status == SaveQuantityBreaksStatus.Missing) return NotFound();
-        if (result.Status != SaveQuantityBreaksStatus.Invalid || result.Errors is null)
-            return StatusCode(StatusCodes.Status503ServiceUnavailable);
-        foreach ((string field, string[] messages) in result.Errors)
+        if (Finished(id, result.Status == SaveQuantityBreaksStatus.Saved, result.Status == SaveQuantityBreaksStatus.Missing,
+                result.Status == SaveQuantityBreaksStatus.Invalid ? result.Errors : null) is { } done) return done;
+        foreach ((string field, string[] messages) in result.Errors!)
         {
-            System.Text.RegularExpressions.Match match = System.Text.RegularExpressions.Regex.Match(field, @"^Breaks\[(\d+)\]\.(\w+)$");
+            System.Text.RegularExpressions.Match match = BreakField().Match(field);
             // A refusal that isn't about one row (the breaks changed while saving) goes to the section's summary.
             string key = match.Success && int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) is int index
                 && index < rows.Length ? $"{nameof(Breaks)}[{rows[index]}].{match.Groups[2].Value}" : string.Empty;
@@ -136,13 +118,22 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
         if (!ModelState.IsValid) return await ShowAsync(id);
         UpdateProductUnitResult result = await catalogue.UpdateProductUnitAsync(id, Unit, QuantityStep,
             MinimumQuantity, HttpContext.RequestAborted);
-        if (result.Status == UpdateProductUnitStatus.Saved) return RedirectToPage("Detail", new { id });
-        if (result.Status == UpdateProductUnitStatus.Missing) return NotFound();
-        if (result.Status != UpdateProductUnitStatus.Invalid || result.Errors is null)
-            return StatusCode(StatusCodes.Status503ServiceUnavailable);
-        ModelState.AddErrors(result.Errors);
+        if (Finished(id, result.Status == UpdateProductUnitStatus.Saved, result.Status == UpdateProductUnitStatus.Missing,
+                result.Status == UpdateProductUnitStatus.Invalid ? result.Errors : null) is { } done) return done;
+        ModelState.AddErrors(result.Errors!);
         return await ShowAsync(id);
     }
+
+    /// <summary>The response to a save on this page, or null when it was refused with errors to show on the form: a save
+    /// returns to the record, a missing product is 404, and anything else without errors is 503.</summary>
+    private IActionResult? Finished(Guid id, bool saved, bool missing, IReadOnlyDictionary<string, string[]>? errors) =>
+        saved ? RedirectToPage("Detail", new { id })
+        : missing ? NotFound()
+        : errors is null ? StatusCode(StatusCodes.Status503ServiceUnavailable)
+        : null;
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^Breaks\[(\d+)\]\.(\w+)$")]
+    private static partial System.Text.RegularExpressions.Regex BreakField();
 
     private async Task<IActionResult> ShowAsync(Guid id, bool populate = false, bool keepBreaks = false)
     {

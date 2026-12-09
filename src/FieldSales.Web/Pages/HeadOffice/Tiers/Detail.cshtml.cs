@@ -48,7 +48,7 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
 
     public async Task<IActionResult> OnPostTermsAsync(Guid id)
     {
-        Keep(nameof(Terms));
+        ModelState.KeepOnly(nameof(Terms), nameof(Find));
         Terms ??= new();
         if (!ModelState.IsValid) return await ShowAsync(id, populate: false);
         PriceTierSaveResult result = await catalogue.ChangePriceTierAsync(id, Terms.Name, Terms.PercentOff, HttpContext.RequestAborted);
@@ -60,7 +60,7 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
 
     public async Task<IActionResult> OnPostOverrideAsync(Guid id)
     {
-        Keep(nameof(Override));
+        ModelState.KeepOnly(nameof(Override), nameof(Find));
         Override ??= new();
         if (!ModelState.IsValid) return await RefusedAsync(id);
         bool isFixed = Override.Kind == OverrideInput.FixedKind;
@@ -76,7 +76,7 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
 
     public async Task<IActionResult> OnPostRemoveAsync(Guid id, Guid productId)
     {
-        Keep(string.Empty);
+        ModelState.KeepOnly(nameof(Find));
         PriceTierSaveResult result = await catalogue.RemovePriceTierOverrideAsync(id, productId, HttpContext.RequestAborted);
         // An override already removed elsewhere leaves the page as wanted.
         if (result.Status is PriceTierSaveStatus.Saved or PriceTierSaveStatus.Missing) return RedirectToPage("Detail", new { id });
@@ -87,14 +87,6 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
     {
         RefusedProduct = Override!.ProductId;
         return ShowAsync(id, populate: true);
-    }
-
-    // Each form validates only the fields it submits.
-    private void Keep(string prefix)
-    {
-        foreach (string key in ModelState.Keys.Where(key => prefix.Length == 0 || (key != prefix
-                     && !key.StartsWith(prefix + ".", StringComparison.Ordinal))).Where(key => key != nameof(Find)).ToArray())
-            ModelState.Remove(key);
     }
 
     private IActionResult? Failed(PriceTierSaveResult result) => result.Status switch
