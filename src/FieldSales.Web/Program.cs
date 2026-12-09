@@ -38,14 +38,11 @@ builder.Services.AddSingleton<FieldSales.Web.Coverage.PermissionRemovalReviews>(
 builder.Services.AddSingleton<IPostConfigureOptions<CookieAuthenticationOptions>, TicketStoreCookieOptions>();
 builder.Services.AddHttpClient(StaffCookieEvents.TokenClientName).AddSafeReadResilience();
 builder.Services.AddHttpContextAccessor();
-builder.Services.AddHttpClient<CatalogueApiClient>((services, client) =>
-    client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>().Required("StaffApi:BaseUrl", "StaffApi:BaseUrl is required.", allowBlank: true))).AddSafeReadResilience();
+AddStaffApiClient<CatalogueApiClient>();
+AddStaffApiClient<DirectoryApiClient>();
+AddStaffApiClient<FieldSales.Web.Coverage.CoverageApiClient>();
 builder.Services.AddHttpClient<IStaffRoleLookup, HttpStaffRoleLookup>().AddSafeReadResilience();
-builder.Services.AddHttpClient<DirectoryApiClient>((services, client) =>
-    client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>().Required("StaffApi:BaseUrl", "StaffApi:BaseUrl is required.", allowBlank: true))).AddSafeReadResilience();
 builder.Services.AddScoped<StaffCookieEvents>();
-builder.Services.AddHttpClient<FieldSales.Web.Coverage.CoverageApiClient>((services, client) =>
-    client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>().Required("StaffApi:BaseUrl", "StaffApi:BaseUrl is required.", allowBlank: true))).AddSafeReadResilience();
 builder.Services.AddHostedService<ExpiredTicketsCleanupService>();
 
 builder.Services.AddAuthentication(options =>
@@ -150,5 +147,11 @@ if (app.Environment.IsEnvironment("Testing"))
 }
 app.MapDefaultEndpoints();
 app.Run();
+
+// The Staff API clients share one base address, read when a client is created, and a pipeline that never replays a write.
+void AddStaffApiClient<TClient>() where TClient : class =>
+    builder.Services.AddHttpClient<TClient>((services, client) => client.BaseAddress = new Uri(services
+            .GetRequiredService<IConfiguration>().Required("StaffApi:BaseUrl", "StaffApi:BaseUrl is required.", allowBlank: true)))
+        .AddSafeReadResilience();
 
 public partial class Program;
