@@ -50,7 +50,7 @@ public sealed class DetailModel(DirectoryApiClient directory, CatalogueApiClient
     private async Task<IActionResult> ShowAsync(Guid id, bool ticked)
     {
         var customer = await directory.CustomerAsync(id, HttpContext.RequestAborted);
-        if (!customer.Success) return StatusCode((int)customer.Status);
+        if (!customer.Success) return customer.FailureResult();
         Customer = customer.Value!;
         // Pricing is one section of the record: if it can't be read, the section says so and the rest still shows.
         var tiers = await catalogue.ReadCustomerTiersAsync(id, HttpContext.RequestAborted);

@@ -96,7 +96,7 @@ public sealed class DetailModel(DirectoryApiClient directory) : ContactFormPageM
     private async Task<IActionResult?> ReadAsync(Guid id)
     {
         var read = await Directory.ContactAsync(id, HttpContext.RequestAborted);
-        if (!read.Success) return StatusCode((int)read.Status);
+        if (!read.Success) return read.FailureResult();
         Contact = read.Value!;
         return null;
     }
@@ -112,7 +112,7 @@ public sealed class DetailModel(DirectoryApiClient directory) : ContactFormPageM
             UnlinkLocation = Contact.Locations.SingleOrDefault(location => location.LocationId == id);
             if (UnlinkLocation is null) return NotFound();
             var roster = await Directory.LocationContactsAsync(id, false, HttpContext.RequestAborted);
-            if (!roster.Success) return StatusCode((int)roster.Status);
+            if (!roster.Success) return roster.FailureResult();
             Replacements = roster.Value!.Contacts.Where(link => link.Contact.Id != Contact.Id && link.Contact.Status == ContactStatus.Active)
                 .Select(link => link.Contact).ToArray();
             if (HttpMethods.IsGet(Request.Method)) LocationVersion = UnlinkLocation.LocationVersion;

@@ -81,12 +81,12 @@ public sealed class PermissionsModel(CoverageApiClient coverage, PermissionRemov
         if (string.IsNullOrWhiteSpace(RepSubject))
         {
             var reps = await coverage.PermissionRepsAsync(HttpContext.RequestAborted);
-            if (!reps.Success) return StatusCode((int)reps.Status);
+            if (!reps.Success) return reps.FailureResult();
             Reps = reps.Value!;
             return null;
         }
         var page = await coverage.RepPermissionsAsync(RepSubject, HttpContext.RequestAborted);
-        if (!page.Success) return StatusCode((int)page.Status);
+        if (!page.Success) return page.FailureResult();
         Permissions = page.Value!;
         return null;
     }

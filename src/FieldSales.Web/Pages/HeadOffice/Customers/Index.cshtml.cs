@@ -11,7 +11,7 @@ public sealed class IndexModel(DirectoryApiClient directory) : PageModel
     public async Task<IActionResult> OnGetAsync()
     {
         var result = await directory.CustomersAsync(HttpContext.RequestAborted);
-        if (!result.Success) return StatusCode((int)result.Status);
+        if (!result.Success) return result.FailureResult();
         Customers = result.Value!;
         return Page();
     }

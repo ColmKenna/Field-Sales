@@ -18,7 +18,7 @@ public sealed class LinkModel(DirectoryApiClient directory) : PageModel
         if (LocationId is Guid id)
         {
             var read = await directory.LocationContactsAsync(id, false, HttpContext.RequestAborted);
-            if (!read.Success) return StatusCode((int)read.Status);
+            if (!read.Success) return read.FailureResult();
             LocationVersion = read.Value!.LocationVersion;
         }
         return await LoadAsync();
@@ -43,10 +43,10 @@ public sealed class LinkModel(DirectoryApiClient directory) : PageModel
     private async Task<IActionResult> LoadAsync()
     {
         var contacts = await directory.ContactChoicesAsync(HttpContext.RequestAborted);
-        if (!contacts.Success) return StatusCode((int)contacts.Status);
+        if (!contacts.Success) return contacts.FailureResult();
         Contacts = contacts.Value!;
         var locations = await directory.ContactLocationChoicesAsync(HttpContext.RequestAborted);
-        if (!locations.Success) return StatusCode((int)locations.Status);
+        if (!locations.Success) return locations.FailureResult();
         Locations = locations.Value!;
         return Page();
     }

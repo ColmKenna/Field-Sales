@@ -43,14 +43,14 @@ public sealed class AssignmentsModel(CoverageApiClient coverage) : PageModel
             var result = await coverage.PreviewAddAsync(AddRequest(), HttpContext.RequestAborted);
             if (result.Success) SetPreview(result.Value!);
             else if (result.IsRefusal) ModelState.AddModelError("", result.Error ?? "This change cannot be previewed.");
-            else return StatusCode((int)result.Status);
+            else return result.FailureResult();
         }
         else
         {
             var result = await coverage.PreviewRemoveAsync(AssignmentId!.Value, RemoveRequest(), HttpContext.RequestAborted);
             if (result.Success) SetPreview(result.Value!);
             else if (result.IsRefusal) ModelState.AddModelError("", result.Error ?? "Reload the assignment before reviewing it.");
-            else return StatusCode((int)result.Status);
+            else return result.FailureResult();
         }
         return await LoadAsync() ?? Page();
     }
@@ -73,7 +73,7 @@ public sealed class AssignmentsModel(CoverageApiClient coverage) : PageModel
         }
         else if (result.IsRefusal)
             ModelState.AddModelError("", result.Error ?? "This change was not saved. Review it again.");
-        else return StatusCode((int)result.Status);
+        else return result.FailureResult();
         return await LoadAsync() ?? Page();
     }
 
@@ -106,7 +106,7 @@ public sealed class AssignmentsModel(CoverageApiClient coverage) : PageModel
     private async Task<IActionResult?> LoadAsync()
     {
         var result = await coverage.OptionsAsync(RepSubject, HttpContext.RequestAborted);
-        if (!result.Success) return StatusCode((int)result.Status);
+        if (!result.Success) return result.FailureResult();
         Options = result.Value!; return null;
     }
 }

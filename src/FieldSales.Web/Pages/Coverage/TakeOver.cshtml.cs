@@ -23,7 +23,7 @@ public sealed class TakeOverModel(CoverageApiClient coverage) : PageModel
     {
         if (string.IsNullOrWhiteSpace(RepSubject)) return BadRequest();
         var result = await coverage.TransferSourcesAsync(RepSubject, HttpContext.RequestAborted);
-        if (!result.Success) return StatusCode((int)result.Status);
+        if (!result.Success) return result.FailureResult();
         Options = result.Value!; return null;
     }
 }

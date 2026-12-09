@@ -41,7 +41,7 @@ public sealed class ReportingLinesModel(CoverageApiClient coverage) : PageModel
     private async Task<IActionResult?> LoadAsync()
     {
         var result = await coverage.ReportingLinesAsync(HttpContext.RequestAborted);
-        if (!result.Success) return StatusCode((int)result.Status);
+        if (!result.Success) return result.FailureResult();
         Data = result.Value!; return null;
     }
 }

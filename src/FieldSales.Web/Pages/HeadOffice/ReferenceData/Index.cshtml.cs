@@ -27,7 +27,7 @@ public sealed class IndexModel(CatalogueApiClient catalogue, DirectoryApiClient 
         if (IsTypeList)
         {
             var type = await directory.TypeItemAsync(ListKey, id, HttpContext.RequestAborted);
-            if (!type.Success) return StatusCode((int)type.Status);
+            if (!type.Success) return type.FailureResult();
             Confirmation = type.Value!;
             Action = ReferenceRetirementPolicy.Decide(Confirmation.IsArchived, Confirmation.Usage);
             return await ShowAsync();
@@ -74,7 +74,7 @@ public sealed class IndexModel(CatalogueApiClient catalogue, DirectoryApiClient 
         if (IsTypeList)
         {
             var read = await directory.TypeListAsync(ListKey, ShowArchived, HttpContext.RequestAborted);
-            if (!read.Success) return StatusCode((int)read.Status);
+            if (!read.Success) return read.FailureResult();
             List = read.Value!;
         }
         else
