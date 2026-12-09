@@ -105,7 +105,7 @@ public sealed class RestrictionPermissionPageTests(CoverageReadApplication app)
             ["Reason"] = Training, ["ExpectedLastChangeId"] = ""
         };
         using var refused = await browser.PostAsync(Page + "?handler=Change", new FormUrlEncodedContent(forged));
-        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        AccessRefusal.AssertRedirected(refused);
         Assert.Equal((1, 1), await _host!.CountsAsync());
     }
 

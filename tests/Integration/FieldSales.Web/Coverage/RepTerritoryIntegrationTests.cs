@@ -162,7 +162,8 @@ public sealed class RepTerritoryIntegrationTests(CoverageReadApplication app) : 
         html = await HtmlAsync(browser, Page); Assert.Contains("repSubject=colm", html);
         Assert.Equal(role == BusinessRoles.HeadOfficeUser, html.Contains("repSubject=brian", StringComparison.Ordinal));
         using var foreign = await browser.GetAsync(Page + "?repSubject=brian");
-        Assert.Equal(role == BusinessRoles.HeadOfficeUser ? HttpStatusCode.OK : HttpStatusCode.Forbidden, foreign.StatusCode);
+        if (role == BusinessRoles.HeadOfficeUser) Assert.Equal(HttpStatusCode.OK, foreign.StatusCode);
+        else AccessRefusal.AssertRedirected(foreign);
         website.Roles.SetRoles("niamh", BusinessRoles.FieldSalesperson);
         using var denied = await browser.GetAsync(Page + "?repSubject=colm"); Assert.Equal(HttpStatusCode.Redirect, denied.StatusCode);
     }
@@ -229,7 +230,7 @@ public sealed class RepTerritoryIntegrationTests(CoverageReadApplication app) : 
         using var denied = await browser.PostAsync(Review + "?handler=Preview", new FormUrlEncodedContent(fields)); Assert.Equal(HttpStatusCode.OK, denied.StatusCode);
         Assert.Contains("Reload the rep&#x27;s assignments", await denied.Content.ReadAsStringAsync()); Assert.Equal((1, 0), await CountsAsync());
         fields["RepSubject"] = "brian";
-        using var foreign = await browser.PostAsync(Review + "?handler=Save", new FormUrlEncodedContent(fields)); Assert.Equal(HttpStatusCode.Forbidden, foreign.StatusCode);
+        using var foreign = await browser.PostAsync(Review + "?handler=Save", new FormUrlEncodedContent(fields)); AccessRefusal.AssertRedirected(foreign);
         Assert.Equal((1, 0), await CountsAsync());
     }
 
