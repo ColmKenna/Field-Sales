@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace FieldSales.Tablet.Components.Tests;
 
+[Trait("Category", "Integration")]
 public sealed class HomeRecordComponentTests
 {
     private static readonly HomeLocation Murphys = new(Guid.Parse("48000000-0000-0000-0000-000000000001"), "Murphy's Pharmacy", "Rathdrum", "Murphy's");

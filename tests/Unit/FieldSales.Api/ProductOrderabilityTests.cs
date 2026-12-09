@@ -5,6 +5,7 @@ namespace FieldSales.Api.Tests;
 
 /// <summary>WI-076 (T-8.1.1, criterion 6): the one "orderable, and why not" answer across all five states and the range rule,
 /// so Discontinuing, Run-out (E10) and Ranges (E9) slot in without changing its callers.</summary>
+[Trait("Category", "Unit")]
 public sealed class ProductOrderabilityTests
 {
     private static readonly DateOnly Today = new(2026, 10, 1);

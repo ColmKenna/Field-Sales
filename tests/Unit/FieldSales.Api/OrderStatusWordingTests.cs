@@ -3,6 +3,7 @@ using FieldSales.Ordering.Contracts;
 namespace FieldSales.Api.Tests;
 
 // WI-070 (T-7.2.1) agreed scenario W1: what the rep and customer read for each status. The hold note is never an input.
+[Trait("Category", "Unit")]
 public sealed class OrderStatusWordingTests
 {
     [Theory]

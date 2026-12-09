@@ -4,6 +4,7 @@ using FieldSales.Ordering.Contracts;
 namespace FieldSales.Api.Tests;
 
 // WI-067 (T-7.1.1) increment 4: an order is accepted only from Pending and only at or after its cut-off.
+[Trait("Category", "Unit")]
 public sealed class OrderAcceptanceRulesTests
 {
     private static readonly DateTimeOffset Received = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);

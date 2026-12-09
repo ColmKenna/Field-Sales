@@ -5,6 +5,7 @@ namespace FieldSales.Api.Tests;
 
 // WI-072 (T-7.3.1): what the warehouse sent against an order's lines, and what is outstanding, at the rule level. The stored
 // behaviour, append-only history and the race are covered by OrderDespatchTests.
+[Trait("Category", "Unit")]
 public sealed class OrderDespatchRulesTests
 {
     private static readonly Guid OrderId = Guid.NewGuid();

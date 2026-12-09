@@ -3,6 +3,7 @@ using FieldSales.Tablet.Core;
 
 namespace FieldSales.Tablet.Core.Tests;
 
+[Trait("Category", "Unit")]
 public sealed class QuantityBreakPromptTests
 {
     private static readonly ProductSearchResult Each = new(Guid.NewGuid(), "P-01", "Soap", "Toiletries", "Each", 2.20m, Guid.NewGuid());

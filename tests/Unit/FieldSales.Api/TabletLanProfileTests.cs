@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace FieldSales.Api.UnitTests;
 
+[Trait("Category", "Unit")]
 public sealed class TabletLanProfileTests
 {
     [Fact]

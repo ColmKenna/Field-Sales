@@ -7,6 +7,7 @@ namespace FieldSales.Api.Tests;
 
 // WI-067 (T-7.1.1) increment 5: the release adapter sends one whole order and says whether the warehouse confirmed it, failed
 // for now, or refused it. The warehouse here is a stub of its confirmed contract (MI-04).
+[Trait("Category", "Unit")]
 public sealed class WarehouseReleaseClientTests
 {
     private static readonly Guid ReleaseId = new("0f8e6c1a-0000-0000-0000-000000000001");

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace FieldSales.Tablet.Core.Tests;
 
+[Trait("Category", "Integration")]
 public sealed partial class HomeRecordTests
 {
     [Fact]

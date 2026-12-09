@@ -3,6 +3,7 @@ using System.Diagnostics;
 namespace FieldSales.Tablet.Core.Tests;
 
 /// <summary>WI-044 agreed scenarios 4, 5, 6, 9, 13 and 15: the Order Pad's category tree and search speed.</summary>
+[Trait("Category", "Unit")]
 public sealed class OrderPadTests
 {
     private readonly List<PadCategory> categories = [];

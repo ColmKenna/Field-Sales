@@ -5,6 +5,7 @@ namespace FieldSales.Api.Tests;
 
 // WI-070 (T-7.2.1): head office holds, rejects and releases orders by hand before the cut-off (H2.9). Agreed scenarios H2, H3,
 // R2, R3 and L2 at the rule level; the stored behaviour and the race are covered by OrderDecisionTests.
+[Trait("Category", "Unit")]
 public sealed class OrderDecisionRulesTests
 {
     private static readonly DateTimeOffset Received = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 namespace FieldSales.Api.Tests;
 
 // WI-067 (T-7.1.1) increment 2: the cut-off for each weekday is a validated server setting (MI-05, BR-NEW-009 rule 4).
+[Trait("Category", "Unit")]
 public sealed class OrderCutOffOptionsTests
 {
     [Fact]

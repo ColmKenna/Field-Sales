@@ -7,6 +7,7 @@ namespace FieldSales.Api.Tests;
 
 // WI-073 (T-7.4.1): order annotations at the rule level: New location's wording and limit, the order notes are listed in, an
 // annotator that fails, and the setting's range. The acceptance job, release and storage are covered by OrderAnnotationTests.
+[Trait("Category", "Unit")]
 public sealed class OrderAnnotationRulesTests
 {
     private static readonly DateTimeOffset Accepted = new(2026, 10, 8, 15, 0, 0, TimeSpan.Zero);

@@ -4,6 +4,7 @@ namespace FieldSales.Api.Tests;
 
 // WI-067 (T-7.1.1) increment 3: the next cut-off after an instant, from the agreed scenario matrix (S1-S7). Times are
 // Dublin local unless written as UTC; Dublin is UTC+0 in December and UTC+1 in July.
+[Trait("Category", "Unit")]
 public sealed class OrderCutOffScheduleTests
 {
     private static readonly TimeZoneInfo Dublin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Dublin");
