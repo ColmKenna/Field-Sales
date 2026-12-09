@@ -66,12 +66,7 @@ public sealed class CoverageApiClient(HttpClient client, IHttpContextAccessor co
     {
         var result = await SendAsync<CohortPermissionGrantResult>(HttpMethod.Post,
             "/coverage/permissions/groups/" + group + "/grants", value, ct);
-        if (!result.Success) return result;
-        var changes = result.Value!.Changes;
-        var expected = value.Reps.Select(row => row.RepSubject).ToHashSet(StringComparer.Ordinal);
-        return result.Value.RestrictionGroupId != group || changes.Count != value.Reps.Count
-            || !expected.SetEquals(changes.Select(row => row.Rep.Subject))
-            || changes.Any(row => row.Reason != (string.IsNullOrWhiteSpace(value.Reason) ? null : value.Reason.Trim()))
+        return result.Success && !EchoesCohortRequest(group, value.Reps, value.Reason, result.Value!.RestrictionGroupId, result.Value.Changes)
             ? new(HttpStatusCode.ServiceUnavailable) : result;
     }
     public async Task<DirectoryResult<CohortPermissionRemovalResult>> RemoveCohortPermissionAsync(Guid group,
@@ -79,13 +74,18 @@ public sealed class CoverageApiClient(HttpClient client, IHttpContextAccessor co
     {
         var result = await SendAsync<CohortPermissionRemovalResult>(HttpMethod.Post,
             "/coverage/permissions/groups/" + group + "/removals", value, ct);
-        if (!result.Success) return result;
-        var changes = result.Value!.Changes;
-        var expected = value.Reps.Select(row => row.RepSubject).ToHashSet(StringComparer.Ordinal);
-        return result.Value.RestrictionGroupId != group || changes.Count != value.Reps.Count
-            || !expected.SetEquals(changes.Select(row => row.Rep.Subject))
-            || changes.Any(row => row.Reason != (string.IsNullOrWhiteSpace(value.Reason) ? null : value.Reason.Trim()))
+        return result.Success && !EchoesCohortRequest(group, value.Reps, value.Reason, result.Value!.RestrictionGroupId, result.Value.Changes)
             ? new(HttpStatusCode.ServiceUnavailable) : result;
+    }
+    /// <summary>Whether a cohort grant or removal reports exactly the group, reps and reason that were sent.</summary>
+    private static bool EchoesCohortRequest(Guid group, IReadOnlyList<CohortPermissionSelection> reps, string? reason,
+        Guid reportedGroup, IReadOnlyList<RestrictionPermissionChangeDetails> changes)
+    {
+        string? sentReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        var sent = reps.Select(row => row.RepSubject).ToHashSet(StringComparer.Ordinal);
+        return reportedGroup == group && changes.Count == reps.Count
+            && sent.SetEquals(changes.Select(row => row.Rep.Subject))
+            && changes.All(row => row.Reason == sentReason);
     }
     public async Task<DirectoryResult<RepPermissionsPage>> RepPermissionsAsync(string rep, CancellationToken ct)
     {
