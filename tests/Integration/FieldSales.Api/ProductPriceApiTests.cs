@@ -222,6 +222,7 @@ public sealed class ProductPriceApplication(string connectionString) : IAsyncLif
     private OwnedCatalogReset? _reset;
     public PriceRoleLookup Roles { get; } = new();
     public PriceSaveBarrier ConcurrentSaves { get; private set; } = new();
+    public BeforeSaveHook BeforeSave { get; private set; } = new();
     public WebApplicationFactory<Program> Api { get; private set; } = null!;
 
     public async Task InitializeAsync()
@@ -250,6 +251,7 @@ public sealed class ProductPriceApplication(string connectionString) : IAsyncLif
         await (_reset ?? throw new InvalidOperationException("The product catalog is not initialized.")).ResetAsync();
         Roles.Current = [BusinessRoles.HeadOfficeUser];
         ConcurrentSaves = new();
+        BeforeSave = new();
     }
 
     public async Task DisposeAsync()
@@ -295,7 +297,7 @@ public sealed class ProductPriceApplication(string connectionString) : IAsyncLif
         {
             services.RemoveAll<CatalogueDbContext>();
             services.AddScoped(_ => new CatalogueDbContext(new DbContextOptionsBuilder<CatalogueDbContext>()
-                .UseSqlServer(connectionString).AddInterceptors(ConcurrentSaves).Options));
+                .UseSqlServer(connectionString).AddInterceptors(ConcurrentSaves, BeforeSave).Options));
             services.RemoveAll<IStaffRoleLookup>();
             services.AddSingleton<IStaffRoleLookup>(Roles);
             services.RemoveAll<TimeProvider>();
@@ -342,6 +344,22 @@ public sealed class ProductPriceApplication(string connectionString) : IAsyncLif
                 if (Interlocked.Increment(ref _arrivals) == 2) _bothReady.TrySetResult();
                 await _bothReady.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
             }
+            return result;
+        }
+    }
+
+    /// <summary>Runs an action once, on the saving context's connection and transaction, just before the next save reaches
+    /// SQL: a way to make a concurrent change land at exactly that moment.</summary>
+    public sealed class BeforeSaveHook : SaveChangesInterceptor
+    {
+        private Func<DbContext, CancellationToken, Task>? _action;
+
+        public void Once(Func<DbContext, CancellationToken, Task> action) => _action = action;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Exchange(ref _action, null) is { } action) await action(eventData.Context!, cancellationToken);
             return result;
         }
     }

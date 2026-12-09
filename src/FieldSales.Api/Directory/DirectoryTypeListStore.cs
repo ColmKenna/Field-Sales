@@ -17,8 +17,9 @@ public class DirectoryTypeListStore<T>(DirectoryDbContext db, ReferenceListDefin
     Func<string, string?, T> create) : IDirectoryTypeListStore where T : DirectoryType
 {
     public ReferenceListDefinition Definition => definition;
-    public async Task<IReadOnlyList<ReferenceStoredItem>> ListAsync(CancellationToken ct) =>
-        await db.Set<T>().AsNoTracking().OrderBy(type => type.Name).ThenBy(type => type.Id)
+    public async Task<IReadOnlyList<ReferenceStoredItem>> ListAsync(CancellationToken ct, bool includeArchived = true) =>
+        await db.Set<T>().AsNoTracking().Where(type => includeArchived || !type.IsArchived)
+            .OrderBy(type => type.Name).ThenBy(type => type.Id)
             .Select(type => new ReferenceStoredItem(type.Id, type.Name, type.IsArchived, type.Description,
                 Convert.ToBase64String(type.Version))).ToArrayAsync(ct);
     public Task<ReferenceStoredItem?> FindAsync(Guid id, CancellationToken ct) => db.Set<T>().AsNoTracking()

@@ -11,7 +11,8 @@ public sealed record ReferenceStoredItem(Guid Id, string Name, bool IsArchived,
 public interface IReferenceListStore
 {
     ReferenceListDefinition Definition { get; }
-    Task<IReadOnlyList<ReferenceStoredItem>> ListAsync(CancellationToken cancellationToken);
+    /// <param name="includeArchived">False to read only the active items, filtered in the database.</param>
+    Task<IReadOnlyList<ReferenceStoredItem>> ListAsync(CancellationToken cancellationToken, bool includeArchived = true);
     Task<ReferenceStoredItem?> FindAsync(Guid id, CancellationToken cancellationToken);
     Task<ReferenceStoredItem?> SaveAsync(Guid? id, string name, CancellationToken cancellationToken);
     Task<ReferenceMutationStatus> RetireAsync(Guid id, ReferenceAction action,
@@ -23,9 +24,13 @@ public class ReferenceListStore<T>(CatalogueDbContext db, ReferenceListDefinitio
     Func<string, T> create) : IReferenceListStore where T : NamedReferenceItem
 {
     public ReferenceListDefinition Definition { get; } = definition;
-    public async Task<IReadOnlyList<ReferenceStoredItem>> ListAsync(CancellationToken cancellationToken) =>
-        await db.Set<T>().AsNoTracking().OrderBy(item => item.Name)
+    public async Task<IReadOnlyList<ReferenceStoredItem>> ListAsync(CancellationToken cancellationToken, bool includeArchived = true)
+    {
+        IQueryable<T> items = db.Set<T>().AsNoTracking();
+        if (!includeArchived) items = items.Where(item => !item.IsArchived);
+        return await items.OrderBy(item => item.Name)
             .Select(item => new ReferenceStoredItem(item.Id, item.Name, item.IsArchived)).ToArrayAsync(cancellationToken);
+    }
     public async Task<ReferenceStoredItem?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         await db.Set<T>().AsNoTracking().Where(item => item.Id == id)
             .Select(item => new ReferenceStoredItem(item.Id, item.Name, item.IsArchived)).SingleOrDefaultAsync(cancellationToken);
@@ -57,48 +62,4 @@ public class ReferenceListStore<T>(CatalogueDbContext db, ReferenceListDefinitio
             await transaction.CommitAsync(cancellationToken);
             return ReferenceMutationStatus.Saved;
         }, cancellationToken);
-}
-
-public sealed class BrandListStore(CatalogueDbContext db)
-    : ReferenceListStore<Brand>(db, new(ReferenceListKeys.Brands, "Brand", "Brands", ["products"]), Brand.Create);
-public sealed class ProductProfileListStore(CatalogueDbContext db)
-    : ReferenceListStore<ProductProfile>(db, new(ReferenceListKeys.Profiles, "Product Profile", "Product Profiles", ["products"]), ProductProfile.Create);
-public sealed class AttributeNameListStore(CatalogueDbContext db)
-    : ReferenceListStore<AttributeName>(db, new(ReferenceListKeys.AttributeNames, "Attribute", "Attribute names", ["products"]), AttributeName.Create);
-public sealed class SupplierListStore(CatalogueDbContext db)
-    : ReferenceListStore<Supplier>(db, new(ReferenceListKeys.Suppliers, "Supplier", "Suppliers", ["products"]), Supplier.Create);
-public sealed class RestrictionGroupListStore(CatalogueDbContext db)
-    : ReferenceListStore<RestrictionGroup>(db, ListDefinition, RestrictionGroup.Create)
-{
-    /// <summary>The Coverage area's permission usage source key, counted by RestrictionPermissionUsageSource.</summary>
-    public const string PermissionSource = "restriction-permissions";
-
-    // While archived, a group's permissions grant nothing and its products are hidden from every rep (MI-45).
-    // A group someone holds is in use, so it can be archived but not deleted.
-    private static readonly ReferenceListDefinition ListDefinition = new(ReferenceListKeys.RestrictionGroups,
-        "Restriction Group", "Restriction Groups", ["products", PermissionSource],
-    [
-        new(ReferenceAction.Archive, PermissionSource,
-            "permission will be kept but has no effect while archived", "permissions will be kept but have no effect while archived"),
-        new(ReferenceAction.Archive, "products",
-            "product will be hidden from every rep while archived", "products will be hidden from every rep while archived"),
-        new(ReferenceAction.Unarchive, PermissionSource, "permission will take effect again", "permissions will take effect again")
-    ]);
-}
-
-/// <summary>Storage boundary for the later assignment editor. Reads and writes share one transaction.</summary>
-public sealed class ProductBrandAssignments(CatalogueDbContext db)
-{
-    public Task SetAsync(Guid productId, Guid? primaryId, IReadOnlyList<Guid> alternativeIds,
-        CancellationToken cancellationToken = default) => CatalogueTransactions.RunAsync(db, IsolationLevel.Serializable, async transaction =>
-    {
-        var product = await db.Products.Include(product => product.AlternativeBrands)
-            .SingleAsync(product => product.Id == productId, cancellationToken);
-        var ids = alternativeIds.Concat(primaryId is Guid primary ? [primary] : Array.Empty<Guid>()).Distinct().ToArray();
-        var brands = await db.Brands.Where(brand => ids.Contains(brand.Id)).ToDictionaryAsync(brand => brand.Id, cancellationToken);
-        if (brands.Count != ids.Length) throw new ArgumentException("A selected brand no longer exists.");
-        product.SetBrands(primaryId is Guid id ? brands[id] : null, alternativeIds.Select(id => brands[id]).ToArray());
-        await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-    }, cancellationToken);
 }

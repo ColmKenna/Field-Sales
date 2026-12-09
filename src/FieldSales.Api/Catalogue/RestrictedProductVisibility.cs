@@ -15,6 +15,9 @@ public static class RestrictedProductVisibility
         IQueryable<RestrictionGroup> groups, IReadOnlyCollection<Guid> permittedGroupIds)
     {
         ArgumentNullException.ThrowIfNull(permittedGroupIds);
+        // A rep with no permissions sees only unrestricted products; skip the group lookup entirely.
+        if (permittedGroupIds.Count == 0)
+            return products.Where(product => product.RestrictionGroupId == null);
         return products.Where(product => product.RestrictionGroupId == null
             || groups.Any(group => group.Id == product.RestrictionGroupId
                 && !group.IsArchived && permittedGroupIds.Contains(group.Id)));

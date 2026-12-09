@@ -19,22 +19,35 @@ public static class ProductAvailabilityEndpoint
         DateTimeOffset now = clock.GetUtcNow();
         if (Product.AvailabilityProblem(state, request.ExpectedBack, BusinessCalendar.Today(now)) is { } problem)
             return Invalid(problem.Field, problem.Error);
-        string changedBy = user.GetStaffSubject()!;
+        // The change is recorded against the staff subject, so a caller without one can't make it.
+        if (user.GetStaffSubject() is not { } changedBy || string.IsNullOrWhiteSpace(changedBy)) return Results.Forbid();
         ProductAvailabilityState? current = request.CurrentState;
         DateOnly? currentBack = request.CurrentExpectedBack;
+        if (state == current && request.ExpectedBack == currentBack)
+        {
+            // Saving what the panel showed changes nothing, so who last changed it and when stand.
+            if (await db.Products.AsNoTracking().AnyAsync(
+                    product => product.Id == id && product.AvailabilityState == current && product.ExpectedBack == currentBack,
+                    cancellationToken))
+                return Results.NoContent();
+            return await MismatchAsync(id, db, cancellationToken);
+        }
         // One guarded update: it applies only while the availability is still what the panel showed (D8).
         int changed = await db.Products
             .Where(product => product.Id == id && product.AvailabilityState == current && product.ExpectedBack == currentBack)
             .ExecuteUpdateAsync(set => set
                 .SetProperty(product => product.AvailabilityState, state)
                 .SetProperty(product => product.ExpectedBack, request.ExpectedBack)
-                .SetProperty(product => product.AvailabilityChangedUtc, now.ToUniversalTime())
+                .SetProperty(product => product.AvailabilityChangedUtc, now)
                 .SetProperty(product => product.AvailabilityChangedBy, changedBy), cancellationToken);
-        if (changed == 1) return Results.NoContent();
-        return await db.Products.AnyAsync(product => product.Id == id, cancellationToken)
+        return changed == 1 ? Results.NoContent() : await MismatchAsync(id, db, cancellationToken);
+    }
+
+    // The availability wasn't what the panel showed: changed meanwhile, or the product is gone.
+    private static async Task<IResult> MismatchAsync(Guid id, CatalogueDbContext db, CancellationToken cancellationToken) =>
+        await db.Products.AsNoTracking().AnyAsync(product => product.Id == id, cancellationToken)
             ? Results.Conflict(new ProductSaveError(string.Empty, Changed))
             : Results.NotFound();
-    }
 
     /// <summary>The record's availability, with the changer's name when the staff directory knows it.</summary>
     public static async Task<ProductAvailabilityItem> ReadAsync(Product product, DateOnly today, HttpContext http, IStaffDirectory staff,

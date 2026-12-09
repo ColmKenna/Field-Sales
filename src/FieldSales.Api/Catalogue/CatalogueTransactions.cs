@@ -6,14 +6,15 @@ namespace FieldSales.Api.Catalogue;
 
 public static class CatalogueTransactions
 {
+    // The token also reaches the execution strategy, so cancelling stops a wait between retries.
     public static Task<T> RunAsync<T>(CatalogueDbContext db, IsolationLevel isolationLevel,
         Func<IDbContextTransaction, Task<T>> operation, CancellationToken cancellationToken) =>
-        db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        db.Database.CreateExecutionStrategy().ExecuteAsync(operation, async (_, run, token) =>
         {
             db.ChangeTracker.Clear();
-            await using var transaction = await db.Database.BeginTransactionAsync(isolationLevel, cancellationToken);
-            return await operation(transaction);
-        });
+            await using var transaction = await db.Database.BeginTransactionAsync(isolationLevel, token);
+            return await run(transaction);
+        }, verifySucceeded: null, cancellationToken);
 
     public static Task<T> RunAsync<T>(CatalogueDbContext db, IsolationLevel isolationLevel,
         Func<Task<T>> operation, CancellationToken cancellationToken) =>

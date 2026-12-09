@@ -1,11 +1,16 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
+using FieldSales.Api.Catalogue;
 using FieldSales.Api.Ordering;
 using FieldSales.Directory.Contracts;
 using FieldSales.Ordering.Contracts;
 using FieldSales.StaffAccess;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace FieldSales.Api.Tests;
@@ -215,5 +220,49 @@ public sealed class ProductAvailabilityApiTests(TabletSnapshotFixture fixture) :
         using HttpResponseMessage response = await PutAsync(rep, spf30, ProductAvailabilityState.TemporarilyUnavailable, Oct25);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact] // Fix: a save that changes nothing used to restamp who changed it and when.
+    public async Task Should_KeepWhoLastChangedIt_When_TheSameAvailabilityIsSavedAgain()
+    {
+        Guid spf30 = await Spf30Async();
+        Guid untouched = await _app.ProductAsync("HAND-75", "Hand Cream 75ml", (await _app.CategoryAsync("Hands")).Id, price: 4.00m);
+        _app.Staff.Name("niamh", "Niamh Byrne");
+        using HttpClient niamh = HeadOffice();
+        await SavedAsync(niamh, spf30, ProductAvailabilityState.TemporarilyUnavailable, Oct25);
+        DateTimeOffset changed = _app.Clock.GetUtcNow();
+        _app.Clock.UtcNow = changed.AddHours(2);
+        using HttpClient aoife = _app.ClientAs("aoife", [BusinessRoles.HeadOfficeUser]);
+
+        await SavedAsync(aoife, spf30, ProductAvailabilityState.TemporarilyUnavailable, Oct25,
+            ProductAvailabilityState.TemporarilyUnavailable, Oct25);
+        await SavedAsync(aoife, untouched, ProductAvailabilityState.Active, null);
+        using HttpResponseMessage drifted = await PutAsync(aoife, spf30, ProductAvailabilityState.Active, null);
+        using HttpResponseMessage missing = await PutAsync(aoife, Guid.NewGuid(), ProductAvailabilityState.Active, null);
+
+        ProductAvailabilityItem saved = (await DetailsAsync(aoife, spf30)).Availability!;
+        ProductAvailabilityItem never = (await DetailsAsync(aoife, untouched)).Availability!;
+        Assert.Equal((ProductAvailabilityState.TemporarilyUnavailable, (DateOnly?)Oct25, (DateTimeOffset?)changed, "Niamh Byrne"),
+            (saved.State, saved.ExpectedBack, saved.ChangedUtc, saved.ChangedBy));
+        Assert.Equal((ProductAvailabilityState.Active, (DateTimeOffset?)null, (string?)null), (never.State, never.ChangedUtc, never.ChangedBy));
+        Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.NotFound), (drifted.StatusCode, missing.StatusCode));
+    }
+
+    [Fact] // Fix: a caller with no staff subject used to fail the save with a database error.
+    public async Task Should_ForbidWithoutSaving_When_TheCallerHasNoStaffSubject()
+    {
+        Guid spf30 = await Spf30Async();
+        await using AsyncServiceScope scope = _app.Api.Services.CreateAsyncScope();
+        CatalogueDbContext db = scope.ServiceProvider.GetRequiredService<CatalogueDbContext>();
+
+        foreach (ClaimsPrincipal caller in new[] { new ClaimsPrincipal(new ClaimsIdentity("Bearer")),
+                     new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "  ")], "Bearer")) })
+        {
+            IResult result = await ProductAvailabilityEndpoint.SetAsync(spf30,
+                new SetProductAvailabilityRequest(ProductAvailabilityState.TemporarilyUnavailable, Oct25, ProductAvailabilityState.Active, null),
+                caller, db, _app.Clock, CancellationToken.None);
+            Assert.IsType<ForbidHttpResult>(result);
+        }
+        Assert.Equal(ProductAvailabilityState.Active, (await db.Products.AsNoTracking().SingleAsync(product => product.Id == spf30)).AvailabilityState);
     }
 }
