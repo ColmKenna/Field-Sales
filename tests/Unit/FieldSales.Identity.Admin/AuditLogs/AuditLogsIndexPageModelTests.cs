@@ -81,7 +81,12 @@ public class AuditLogsIndexPageModelTests
         await model.OnGetAsync(CancellationToken.None);
 
         mockService.Verify(s => s.GetAuditLogEntriesAsync(It.Is<AuditLogFilter>(filter =>
-                filter.ActorSubjectId == "admin-123" && filter.TargetId == "client-123"), page2,
+                filter.ActorSubjectId == "admin-123" &&
+                filter.TargetId == "client-123" &&
+                filter.Category == AuditCategory.Client &&
+                filter.Action == AuditAction.Update &&
+                filter.Outcome == AuditOutcome.Succeeded &&
+                filter.CorrelationId == "correlation-123"), page2,
             It.IsAny<CancellationToken>()), Times.Once);
     }
 

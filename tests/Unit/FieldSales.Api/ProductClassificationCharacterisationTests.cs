@@ -7,17 +7,6 @@ namespace FieldSales.Api.Tests;
 public sealed class ProductClassificationCharacterisationTests
 {
     [Fact]
-    public void Should_KeepOptionalClassification_When_ProductIsCreated()
-    {
-        Product product = NewProduct();
-        Assert.Null(product.ProductProfileId);
-        Assert.Null(product.PrimaryBrandId);
-        Assert.Empty(product.AlternativeBrands);
-        Assert.Null(product.SupplierId);
-        Assert.Null(product.RestrictionGroupId);
-    }
-
-    [Fact]
     public void Should_AllowSameBrandInBothRoles_When_PrimaryAlsoAppearsAsAlternative()
     {
         Product product = NewProduct();

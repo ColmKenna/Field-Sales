@@ -382,10 +382,10 @@ public class ApiResourceEditorPageModelTests
         Assert.Equal("The secret cannot be revoked.", model.ModelState[string.Empty]!.Errors.Single().ErrorMessage);
     }
 
-    // ---------- OnPostSaveBasicsAsync (invalid ModelState) ----------
+    // ---------- OnPostSaveBasicsAsync (validation failure) ----------
 
     [Fact]
-    public async Task OnPostSaveBasicsAsync_InvalidModelState_ReloadsEditorAndRedisplaysBasicsTabWithoutSaving()
+    public async Task Should_ReloadEditorAndAddModelError_When_SaveBasicsReturnsValidationFailure()
     {
         ApiResourceEditorModel editor = MakeEditor();
         var mock = new Mock<IApiResourceEditorService>();
@@ -406,6 +406,8 @@ public class ApiResourceEditorPageModelTests
         Assert.IsType<PageResult>(result);
         Assert.Same(editor, model.Editor);
         Assert.Equal("basics", model.Tab);
+        Assert.False(model.ModelState.IsValid);
+        Assert.Contains("The Name field is required.", model.ModelState["Basics.Name"]!.Errors.Select(e => e.ErrorMessage));
     }
 
     [Fact]

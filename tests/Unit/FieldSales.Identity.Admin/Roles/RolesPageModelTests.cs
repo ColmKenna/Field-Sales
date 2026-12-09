@@ -105,6 +105,7 @@ public class RolesPageModelTests
         IActionResult result = await model.OnPostDeleteAsync("sysadmin", CancellationToken.None);
 
         RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
+        Assert.Null(redirect.PageName);
         Assert.Equal("Cannot delete protected role.", model.ErrorMessage);
     }
 

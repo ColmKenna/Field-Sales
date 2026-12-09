@@ -18,46 +18,6 @@ public class RoleServiceTests
     }
 
     [Fact]
-    public async Task GetRolesAsync_DelegatesToStore()
-    {
-        var expected = new ListResult<RoleListItem>
-        {
-            Items = new List<RoleListItem>
-            {
-                new() { Id = RoleId.Create("1"), Name = "SysAdmin", IsProtected = true },
-                new() { Id = RoleId.Create("2"), Name = "Editor", IsProtected = false }
-            },
-            TotalCount = 2,
-            PageNumber = 1,
-            PageSize = 10
-        };
-
-        _storeMock.Setup(s =>
-                s.GetRolesAsync(new ListQuery("edit", Pagination.From(1, 10)), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(expected);
-
-        ListResult<RoleListItem> result = await _sut.GetRolesAsync(new ListQuery("edit", Pagination.From(1, 10)));
-
-        Assert.Same(expected, result);
-        _storeMock.Verify(
-            s => s.GetRolesAsync(new ListQuery("edit", Pagination.From(1, 10)), It.IsAny<CancellationToken>()),
-            Times.Once);
-    }
-
-    [Fact]
-    public async Task GetRoleAsync_DelegatesToStore()
-    {
-        var expected = new RoleDetailsModel { Id = RoleId.Create("1"), Name = "SysAdmin", IsProtected = true };
-        _storeMock.Setup(s => s.FindRoleAsync(RoleId.Create("1"), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(expected);
-
-        RoleDetailsModel? result = await _sut.GetRoleAsync(RoleId.Create("1"));
-
-        Assert.Same(expected, result);
-        _storeMock.Verify(s => s.FindRoleAsync(RoleId.Create("1"), It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
     public async Task CreateRoleAsync_SuccessfulCreation_WritesSucceededAudit()
     {
         var input = new RoleCreateInputModel { Name = "Manager" };

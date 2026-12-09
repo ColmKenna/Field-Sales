@@ -91,6 +91,7 @@ public class UsersIndexPageModelTests
         IActionResult result = await model.OnPostUnlockAsync("u1", CancellationToken.None);
 
         RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
+        Assert.Null(redirect.PageName);
         Assert.NotNull(model.StatusMessage);
         mock.Verify(s => s.UnlockUserAsync(UserId.Create("u1"), It.IsAny<CancellationToken>()), Times.Once);
     }

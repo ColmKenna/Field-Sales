@@ -81,6 +81,7 @@ public class IdentityResourcesIndexPageModelTests
         IActionResult result = await model.OnPostDeleteAsync("openid", CancellationToken.None);
 
         RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
+        Assert.Null(redirect.PageName);
         Assert.NotNull(model.DeleteErrorMessage);
         Assert.Contains("openid", model.DeleteErrorMessage);
     }

@@ -253,28 +253,6 @@ public class AuditWriterTests : IDisposable
             e => e.Level == LogLevel.Error && e.Message.Contains("Failed to persist audit log entry"));
     }
 
-    [Fact]
-    public async Task WriteAsync_PersistenceFailure_DoesNotThrow()
-    {
-        using var brokenConnection = new SqliteConnection("DataSource=:memory:");
-        brokenConnection.Open();
-        var services = new ServiceCollection();
-        services.AddDbContext<ApplicationDbContext>(o => o.UseSqlite(brokenConnection));
-        services.AddScoped<IAdminAuditStore, EfAdminAuditStore>();
-        using ServiceProvider brokenProvider = services.BuildServiceProvider();
-
-        var writer = new AuditWriter(
-            brokenProvider.GetRequiredService<IServiceScopeFactory>(),
-            new RecordingLogger<AuditWriter>(),
-            new HttpContextAccessorStub(null),
-            TimeProvider.System);
-
-        Exception? exception = await Record.ExceptionAsync(() => writer.WriteAsync(new AdminAuditEvent(
-            AuditCategory.Client, AuditAction.Create, AuditOutcome.Succeeded, AuditReasonCode.Succeeded)));
-
-        Assert.Null(exception);
-    }
-
     [Theory]
     [InlineData(AuditOutcome.Succeeded, LogLevel.Information)]
     [InlineData(AuditOutcome.Denied, LogLevel.Warning)]

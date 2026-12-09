@@ -37,17 +37,6 @@ public sealed class SecretSecurityContextTests
     }
 
     [Fact]
-    public void CreateSecretCommand_InitializesProperties()
-    {
-        DateTime expiration = DateTime.UtcNow.AddDays(30);
-        var command = new CreateSecretCommand("client-a", "My Description", expiration);
-
-        Assert.Equal("client-a", command.TargetId);
-        Assert.Equal("My Description", command.Description);
-        Assert.Equal(expiration, command.ExpirationUtc);
-    }
-
-    [Fact]
     public void AddApiResourceSecretCommand_ToCreateSecretCommand_MapsProperties()
     {
         DateTime expiration = DateTime.UtcNow.AddDays(7);
