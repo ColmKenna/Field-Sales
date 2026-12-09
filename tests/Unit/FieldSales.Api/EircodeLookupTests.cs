@@ -5,6 +5,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.Time.Testing;
 
 namespace FieldSales.Api.Tests;
 
@@ -80,12 +81,24 @@ public sealed class EircodeLookupTests
     [Fact]
     public async Task Should_BoundTheLookup_AndPreserveCallerCancellation()
     {
+        FakeTimeProvider clock = new();
+        TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using var handler = new StubHandler(async (_, ct) =>
-        { await Task.Delay(Timeout.InfiniteTimeSpan, ct); return Json("[]"); });
+        {
+            started.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            return Json("[]");
+        });
         using var http = new HttpClient(handler);
-        Assert.Equal(EircodeLookupStatus.Unavailable, (await Lookup(http).LookupAsync("D02X285", default).WaitAsync(TimeSpan.FromSeconds(10))).Status);
-        using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Lookup(http).LookupAsync("D02X285", cancellation.Token));
+
+        Task<EircodeLookupResult> lookup = Lookup(http, clock).LookupAsync("D02X285", CancellationToken.None);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        clock.Advance(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(EircodeLookupStatus.Unavailable, (await lookup.WaitAsync(TimeSpan.FromSeconds(5))).Status);
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Lookup(http, clock).LookupAsync("D02X285", cancellation.Token));
         Assert.Equal(1, handler.Count);
     }
 
@@ -108,7 +121,8 @@ public sealed class EircodeLookupTests
         Assert.DoesNotContain(logs.Messages, message => message.Contains(secret) || message.Contains("D02X285"));
     }
 
-    private static PostcoderEircodeLookup Lookup(HttpClient http) => new(http, Options.Create(new PostcoderOptions { Enabled = true, ApiKey = "test-key" }));
+    private static PostcoderEircodeLookup Lookup(HttpClient http, TimeProvider? timeProvider = null) =>
+        new(http, Options.Create(new PostcoderOptions { Enabled = true, ApiKey = "test-key" }), timeProvider);
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
     private sealed class StubHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
     {

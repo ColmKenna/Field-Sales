@@ -20,7 +20,7 @@ public sealed class PostcoderOptions
     public string? ApiKey { get; set; }
 }
 
-public sealed class PostcoderEircodeLookup(HttpClient client, IOptions<PostcoderOptions> options) : IEircodeLookup
+public sealed class PostcoderEircodeLookup(HttpClient client, IOptions<PostcoderOptions> options, TimeProvider? timeProvider = null) : IEircodeLookup
 {
     public const string ClientName = "postcoder-position";
     private const int MaximumResponseBytes = 64 * 1024;
@@ -33,8 +33,8 @@ public sealed class PostcoderEircodeLookup(HttpClient client, IOptions<Postcoder
         if (code.Length != 7 || code.Any(character => !char.IsAsciiLetterOrDigit(character)))
             return new(EircodeLookupStatus.NotFound);
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        using var delay = new CancellationTokenSource(TimeSpan.FromSeconds(5), timeProvider ?? TimeProvider.System);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct, delay.Token);
         // Postcoder puts the secret in the URL path. This client has no request
         // logging or retries; suppress automatic tracing for the whole operation.
         using var suppression = SuppressInstrumentationScope.Begin();

@@ -208,6 +208,7 @@ public sealed class CatalogueHttpContractTests
             .ConfigurePrimaryHttpMessageHandler(() => new ReplyHandler((_, _) => Task.FromResult(
                 new HttpResponseMessage(++sent == 1 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK))))
             .AddSafeReadResilience();
+        services.ConfigureAll<HttpStandardResilienceOptions>(options => options.Retry.Delay = TimeSpan.Zero);
         using ServiceProvider provider = services.BuildServiceProvider();
         using HttpClient http = provider.GetRequiredService<IHttpClientFactory>().CreateClient("staff");
         using HttpResponseMessage response = await http.GetAsync("/read");

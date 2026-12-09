@@ -17,6 +17,7 @@ namespace FieldSales.Web.Tests;
 
 public sealed class StaffCookieEventsTests : IDisposable
 {
+    private static readonly FixedClock Clock = new(new DateTimeOffset(2026, 10, 1, 12, 0, 0, TimeSpan.Zero));
     private readonly List<IDisposable> owned = [];
 
     public void Dispose() => owned.ForEach(item => item.Dispose());
@@ -43,17 +44,17 @@ public sealed class StaffCookieEventsTests : IDisposable
             {
                 ["Authentication:Authority"] = "https://localhost:7201",
                 ["Authentication:ClientSecret"] = "server-secret"
-            }).Build(), TimeProvider.System, lookup,
-            new StaffAreaService(serviceProvider, TimeProvider.System),
+            }).Build(), Clock, lookup,
+            new StaffAreaService(serviceProvider, Clock),
             new AccessChangedTokenService(
-                serviceProvider.GetRequiredService<IDataProtectionProvider>(), TimeProvider.System),
+                serviceProvider.GetRequiredService<IDataProtectionProvider>(), Clock),
             NullLogger<StaffCookieEvents>.Instance);
         AuthenticationProperties properties = new();
         properties.StoreTokens(
         [
             new AuthenticationToken { Name = "access_token", Value = "old-access" },
             new AuthenticationToken { Name = "refresh_token", Value = "old-refresh" },
-            new AuthenticationToken { Name = "expires_at", Value = DateTimeOffset.UtcNow.AddSeconds(-1).ToString("o") }
+            new AuthenticationToken { Name = "expires_at", Value = Clock.GetUtcNow().AddSeconds(-1).ToString("o") }
         ]);
         AuthenticationTicket ticket = new(
             new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "staff-1")], "Cookies")),
@@ -67,7 +68,7 @@ public sealed class StaffCookieEventsTests : IDisposable
         Assert.True(context.ShouldRenew);
         Assert.Equal("new-access", context.Properties.GetTokenValue("access_token"));
         Assert.Equal("new-refresh", context.Properties.GetTokenValue("refresh_token"));
-        Assert.True(DateTimeOffset.Parse(context.Properties.GetTokenValue("expires_at")!) > DateTimeOffset.UtcNow);
+        Assert.Equal(Clock.GetUtcNow().AddSeconds(3600).ToString("o"), context.Properties.GetTokenValue("expires_at"));
         Assert.Contains("grant_type=refresh_token", posted);
         Assert.Contains("refresh_token=old-refresh", posted);
         Assert.Contains("client_secret=server-secret", posted);
@@ -149,16 +150,16 @@ public sealed class StaffCookieEventsTests : IDisposable
             {
                 ["Authentication:Authority"] = "https://localhost:7201",
                 ["Authentication:ClientSecret"] = "server-secret"
-            }).Build(), TimeProvider.System, new RecordingRoleLookup(),
-            new StaffAreaService(serviceProvider, TimeProvider.System),
-            new AccessChangedTokenService(serviceProvider.GetRequiredService<IDataProtectionProvider>(), TimeProvider.System),
+            }).Build(), Clock, new RecordingRoleLookup(),
+            new StaffAreaService(serviceProvider, Clock),
+            new AccessChangedTokenService(serviceProvider.GetRequiredService<IDataProtectionProvider>(), Clock),
             NullLogger<StaffCookieEvents>.Instance);
         AuthenticationProperties properties = new();
         properties.StoreTokens(
         [
             new AuthenticationToken { Name = "access_token", Value = "old-access" },
             new AuthenticationToken { Name = "refresh_token", Value = "old-refresh" },
-            new AuthenticationToken { Name = "expires_at", Value = DateTimeOffset.UtcNow.AddSeconds(-1).ToString("o") }
+            new AuthenticationToken { Name = "expires_at", Value = Clock.GetUtcNow().AddSeconds(-1).ToString("o") }
         ]);
         AuthenticationTicket ticket = new(
             new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "staff-1")], "Cookies")),
@@ -167,6 +168,11 @@ public sealed class StaffCookieEventsTests : IDisposable
             new AuthenticationScheme(CookieAuthenticationDefaults.AuthenticationScheme, null,
                 typeof(CookieAuthenticationHandler)), new CookieAuthenticationOptions(), ticket);
         return (events, context, authentication);
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
     }
 
     private sealed class RecordingAuthentication : IAuthenticationService
