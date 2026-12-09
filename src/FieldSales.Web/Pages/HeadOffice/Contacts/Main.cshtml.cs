@@ -1,6 +1,6 @@
-using System.Net;
 using FieldSales.Directory.Contracts;
 using FieldSales.Web.Directory;
+using FieldSales.Web.Presentation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -24,6 +24,7 @@ public sealed class MainModel(DirectoryApiClient directory) : PageModel
     public Task<IActionResult> OnPostConfirmAsync(Guid id) => SaveAsync(id, true);
     private async Task<IActionResult> SaveAsync(Guid id, bool confirmed)
     {
+        MainContactConfirmation? asked = null;
         if (ModelState.IsValid)
         {
             var result = await directory.SetMainContactAsync(id, new(ContactId, LocationVersion, ExpectedMainContactId, confirmed), HttpContext.RequestAborted);
@@ -32,10 +33,19 @@ public sealed class MainModel(DirectoryApiClient directory) : PageModel
                 TempData["ContactNotice"] = "Main contact updated.";
                 return RedirectToPage("/HeadOffice/Locations/Detail", new { id });
             }
-            if (result.Status is not (HttpStatusCode.BadRequest or HttpStatusCode.Conflict)) return StatusCode((int)result.Status);
-            ModelState.AddModelError(string.Empty, result.Error ?? "This change could not be saved.");
+            if (this.ShowRefusal(result, string.Empty) is { } failure) return failure;
+            asked = result.Confirmation;
         }
-        var load = await LoadAsync(id); return load ?? Page();
+        var load = await LoadAsync(id); if (load is not null) return load;
+        if (asked is not null)
+        {
+            // Ask the API's question: it names the Main the API found, at the version it found it, so one Confirm replaces that Main.
+            if (asked.Proposed.Id != ContactId) return StatusCode(StatusCodes.Status503ServiceUnavailable);
+            Question = asked.Question;
+            ModelState.Remove(nameof(ExpectedMainContactId)); ExpectedMainContactId = asked.Outgoing.Id;
+            ModelState.Remove(nameof(LocationVersion)); LocationVersion = asked.LocationVersion;
+        }
+        return Page();
     }
     private async Task<IActionResult?> LoadAsync(Guid id)
     {

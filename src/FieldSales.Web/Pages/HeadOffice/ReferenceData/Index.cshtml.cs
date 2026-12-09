@@ -1,8 +1,8 @@
 using FieldSales.ReferenceData;
 using FieldSales.Directory.Contracts;
 using FieldSales.Web.Directory;
-using System.Net;
 using FieldSales.Web.Catalogue;
+using FieldSales.Web.Presentation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -92,8 +92,6 @@ public sealed class IndexModel(CatalogueApiClient catalogue, DirectoryApiClient 
     private async Task<IActionResult> TypeResultAsync<T>(DirectoryResult<T> result, string field)
     {
         if (result.Success) return RedirectToPage(new { ListKey, ShowArchived });
-        if (result.Status is not (HttpStatusCode.BadRequest or HttpStatusCode.Conflict)) return StatusCode((int)result.Status);
-        ModelState.AddModelError(result.Field ?? field, result.Error ?? "This change could not be saved.");
-        return await ShowAsync();
+        return this.ShowRefusal(result, result.Field ?? field) ?? await ShowAsync();
     }
 }

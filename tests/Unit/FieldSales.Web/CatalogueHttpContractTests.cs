@@ -149,6 +149,18 @@ public sealed class CatalogueHttpContractTests
     }
 
     [Fact]
+    public async Task MissingAccessToken_IsUnauthorizedWithoutCallingTheApi()
+    {
+        using var services = new ServiceCollection().AddLogging().AddAuthentication("Test")
+            .AddScheme<AuthenticationSchemeOptions, NoTokenHandler>("Test", _ => { }).Services.BuildServiceProvider();
+        int calls = 0;
+        using var http = new HttpClient(new ReplyHandler((_, _) => { calls++; return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)); }))
+            { BaseAddress = new Uri("https://api.test") };
+        Assert.Equal(CatalogueReadStatus.Unauthorized, (await Client(http, services).RootsAsync(CancellationToken.None)).Status);
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
     public async Task CancellationDuringSend_Propagates()
     {
         using var services = TokenServices();
@@ -237,6 +249,12 @@ public sealed class CatalogueHttpContractTests
     private sealed class ReplyHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> reply) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => reply(request, cancellationToken);
+    }
+
+    private sealed class NoTokenHandler(IOptionsMonitor<AuthenticationSchemeOptions> options,
+        ILoggerFactory logger, UrlEncoder encoder) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    {
+        protected override Task<AuthenticateResult> HandleAuthenticateAsync() => Task.FromResult(AuthenticateResult.NoResult());
     }
 
     private sealed class TokenHandler(IOptionsMonitor<AuthenticationSchemeOptions> options,

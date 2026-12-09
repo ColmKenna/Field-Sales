@@ -24,11 +24,8 @@ public sealed class DetailModel(DirectoryApiClient directory) : ContactFormPageM
     public IReadOnlyList<ContactChoice> Replacements { get; private set; } = [];
     public async Task<IActionResult> OnGetAsync(Guid id)
     {
-        var result = await Directory.ContactAsync(id, HttpContext.RequestAborted);
-        if (!result.Success) return StatusCode((int)result.Status);
-        Contact = result.Value!;
-        Name = Contact.Name; ContactTypeId = Contact.Type.Id; Phone = Contact.Phone; Email = Contact.Email;
-        Status = Contact.Status; Version = Contact.Version;
+        if (await ReadAsync(id) is { } failure) return failure;
+        ShowSaved();
         RemoveContactVersion = Contact.Version;
         AffectedLocations = Contact.Locations.Select(location => new ContactLocationVersion(location.LocationId, location.LocationVersion)).ToList();
         return await LoadReplacementAsync();
@@ -41,10 +38,8 @@ public sealed class DetailModel(DirectoryApiClient directory) : ContactFormPageM
             if (result.Success) return RedirectToPage(new { id });
             var failure = AddSaveError(result); if (failure is not null) return failure;
         }
-        var read = await Directory.ContactAsync(id, HttpContext.RequestAborted);
-        if (!read.Success) return StatusCode((int)read.Status);
-        Contact = read.Value!;
-        return await LoadReplacementAsync();
+        // After a refused edit the form keeps what the user typed.
+        return await ReadAsync(id) ?? await LoadReplacementAsync();
     }
     public async Task<IActionResult> OnPostRemoveAsync(Guid id)
     {
@@ -94,12 +89,21 @@ public sealed class DetailModel(DirectoryApiClient directory) : ContactFormPageM
     }
     private async Task<IActionResult> ReloadAsync(Guid id)
     {
+        if (await ReadAsync(id) is { } failure) return failure;
+        ShowSaved();
+        return await LoadReplacementAsync();
+    }
+    private async Task<IActionResult?> ReadAsync(Guid id)
+    {
         var read = await Directory.ContactAsync(id, HttpContext.RequestAborted);
         if (!read.Success) return StatusCode((int)read.Status);
         Contact = read.Value!;
+        return null;
+    }
+    private void ShowSaved()
+    {
         Name = Contact.Name; ContactTypeId = Contact.Type.Id; Phone = Contact.Phone; Email = Contact.Email;
         Status = Contact.Status; Version = Contact.Version;
-        return await LoadReplacementAsync();
     }
     private async Task<IActionResult> LoadReplacementAsync()
     {

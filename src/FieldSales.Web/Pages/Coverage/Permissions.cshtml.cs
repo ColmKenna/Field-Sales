@@ -1,7 +1,7 @@
-using System.Net;
 using FieldSales.Directory.Contracts;
 using FieldSales.StaffAccess;
 using FieldSales.Web.Coverage;
+using FieldSales.Web.Presentation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -72,8 +72,7 @@ public sealed class PermissionsModel(CoverageApiClient coverage, PermissionRemov
                 : $"{entry.RestrictionGroupName} removed from {rep}.") + $" This takes effect at {rep}'s next Sync.";
             return RedirectToPage(new { repSubject = RepSubject });
         }
-        if (saved.Status is not (HttpStatusCode.BadRequest or HttpStatusCode.Conflict)) return StatusCode((int)saved.Status);
-        ModelState.AddModelError(string.Empty, saved.Error ?? "This change could not be saved.");
+        if (this.ShowRefusal(saved, string.Empty) is { } failure) return failure;
         return await LoadAsync() ?? Page();
     }
 

@@ -1,4 +1,3 @@
-using System.Net;
 using FieldSales.Directory.Contracts;
 using FieldSales.Web.Coverage;
 using Microsoft.AspNetCore.Mvc;
@@ -58,7 +57,7 @@ public sealed class TransferModel(CoverageApiClient coverage, IDataProtectionPro
         var selected = Selections(); if (selected is null) return Page();
         var result = await coverage.PreviewTransferAsync(Command(selected), HttpContext.RequestAborted);
         if (result.Success) { ReviewedSelections = selected.Select(row => $"{row.AssignmentId:D}:{row.Target.Level}:{row.Target.UnitId:D}").ToList(); SetPreview(result.Value!); }
-        else if (result.Status is HttpStatusCode.BadRequest or HttpStatusCode.Conflict) ModelState.AddModelError("", result.Error ?? "Review the selection again.");
+        else if (result.IsRefusal) ModelState.AddModelError("", result.Error ?? "Review the selection again.");
         else return StatusCode((int)result.Status);
         return Page();
     }
@@ -75,7 +74,7 @@ public sealed class TransferModel(CoverageApiClient coverage, IDataProtectionPro
                 : RedirectToPage("./Territory", new { repSubject = ReturnRepSubject });
         }
         if (result.Value?.Preview is { } refreshed) { SetPreview(refreshed); Notice = "Nothing was saved. " + result.Error; }
-        else if (result.Status is HttpStatusCode.BadRequest or HttpStatusCode.Conflict) ModelState.AddModelError("", result.Error ?? "Nothing was saved. Review the selection again.");
+        else if (result.IsRefusal) ModelState.AddModelError("", result.Error ?? "Nothing was saved. Review the selection again.");
         else return StatusCode((int)result.Status);
         return Page();
     }

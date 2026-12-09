@@ -119,7 +119,7 @@ public sealed class DirectoryApiClientTests
         };
         using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, page));
 
-        DirectoryResult<GeographyPage> result = await Client(handler).PageAsync(null, null, default);
+        DirectoryResult<GeographyPage> result = await Client(handler).PageAsync(null, null, false, default);
 
         Assert.Equal(accepted ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status);
         Assert.Equal(accepted, result.Success);
@@ -139,17 +139,88 @@ public sealed class DirectoryApiClientTests
         Assert.Equal($"/directory/geography/towns/{id}/retire", handler.Path);
     }
 
-    [Fact]
-    public async Task Should_AcceptAReplyTypeThatHasNoChecks_When_AnImportResultIsRead()
+    [Theory]
+    [InlineData(1, true)] [InlineData(0, true)] [InlineData(-1, false)]
+    public async Task Should_AcceptAnImportResultOnlyWhenNoCountIsNegative_When_AnImportResultIsRead(int townsAdded, bool accepted)
     {
-        var imported = new GeographyImportResult(1, 2, 3, 4);
+        var imported = new GeographyImportResult(1, 2, townsAdded, 4);
         using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, imported));
 
         DirectoryResult<GeographyImportResult> result = await Client(handler).ImportAsync([1, 2, 3], default);
 
-        Assert.Equal(HttpStatusCode.OK, result.Status);
-        Assert.Equal(imported, result.Value);
+        Assert.Equal(accepted ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status);
+        Assert.Equal(accepted ? imported : null, result.Value);
         Assert.Equal("text/csv", handler.ContentType);
+    }
+
+    [Theory]
+    [InlineData("valid", true)] [InlineData("no-flagged-list", false)] [InlineData("empty-flagged-id", false)] [InlineData("empty-contact-id", false)]
+    public async Task Should_AcceptARetirementOnlyWhenItListsTheFlaggedLocations_When_AContactIsRetired(string kind, bool accepted)
+    {
+        Guid contact = Guid.NewGuid();
+        object reply = kind switch
+        {
+            "no-flagged-list" => new { contactId = contact, flaggedLocations = (Guid[]?)null },
+            "empty-flagged-id" => new MainContactRetirementResult(contact, [Guid.NewGuid(), Guid.Empty]),
+            "empty-contact-id" => new MainContactRetirementResult(Guid.Empty, []),
+            _ => new MainContactRetirementResult(contact, [Guid.NewGuid()])
+        };
+        using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, reply));
+
+        DirectoryResult<MainContactRetirementResult> result = await Client(handler).RetireContactAsync(contact, new("AAAAAAAAB9E=", []), default);
+
+        Assert.Equal(accepted ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status);
+        Assert.Equal(accepted, result.Success);
+        Assert.Equal($"/directory/contacts/{contact}/retire", handler.Path);
+    }
+
+    [Theory]
+    [InlineData("contact")] [InlineData("customer")] [InlineData("location")] [InlineData("location-contacts")]
+    [InlineData("town")] [InlineData("type-item")] [InlineData("geography-item")]
+    public async Task Should_RefuseAReplyAboutAnotherRecord_When_ARecordIsReadById(string kind)
+    {
+        Guid asked = Guid.NewGuid(), other = Guid.NewGuid();
+        object Reply(Guid id) => kind switch
+        {
+            "contact" => new ContactDetails(id, "Mary Byrne", Role, ContactStatus.Active, null, null, "AAAAAAAAB9E=", []),
+            "customer" => new CustomerDetails(id, "Byrne's", "AAAAAAAAB9E=", [new LocationSummary(Guid.NewGuid(), "Rathdrum", Town, null, "AAAAAAAAB9E=")]),
+            "location" => new LocationDetails(id, Guid.NewGuid(), "Byrne's", "Rathdrum", Town, null, "AAAAAAAAB9E="),
+            "location-contacts" => new LocationContactsPage(id, "Rathdrum", "AAAAAAAAB9E=", null, [], 0, false),
+            "town" => Town with { Id = id },
+            "type-item" => new FieldSales.ReferenceData.ReferenceListItem(id, "Owner", false, new([]), Version: "AAAAAAAAB9E="),
+            _ => new GeographyItem(id, "Wicklow", null, "AAAAAAAAB9E=")
+        };
+        async Task<HttpStatusCode> ReadAsync(Guid replyId)
+        {
+            using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, Reply(replyId)));
+            DirectoryApiClient client = Client(handler);
+            return kind switch
+            {
+                "contact" => (await client.ContactAsync(asked, default)).Status,
+                "customer" => (await client.CustomerAsync(asked, default)).Status,
+                "location" => (await client.LocationAsync(asked, default)).Status,
+                "location-contacts" => (await client.LocationContactsAsync(asked, false, default)).Status,
+                "town" => (await client.TownReferenceAsync(asked, default)).Status,
+                "type-item" => (await client.TypeItemAsync("contact-types", asked, default)).Status,
+                _ => (await client.FindAsync("counties", asked, default)).Status
+            };
+        }
+
+        Assert.Equal(HttpStatusCode.OK, await ReadAsync(asked));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, await ReadAsync(other));
+    }
+
+    [Fact]
+    public async Task Should_SendOnlyTheFiltersGiven_When_AGeographyPageIsRead()
+    {
+        Guid region = Guid.NewGuid(), county = Guid.NewGuid();
+        var page = new GeographyPage("towns", county, [], []);
+        using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, page));
+
+        _ = await Client(handler).PageAsync(null, null, false, default);
+        Assert.Equal("/directory/geography/", handler.PathAndQuery);
+        _ = await Client(handler).PageAsync(region, county, true, default);
+        Assert.Equal($"/directory/geography/?regionId={region}&countyId={county}&showArchived=true", handler.PathAndQuery);
     }
 
     [Theory]
@@ -158,7 +229,7 @@ public sealed class DirectoryApiClientTests
     {
         using var handler = new ReplyHandler(_ => Json(status, new { error = "Enter a name.", field = "Name", requiresDuplicateConfirmation = true }));
 
-        DirectoryResult<GeographyItem> result = await Client(handler).CreateAsync("towns", null, null, default);
+        DirectoryResult<GeographyItem> result = await Client(handler).CreateAsync("towns", null, null, null, null, default);
 
         Assert.Equal(status, result.Status);
         Assert.False(result.Success);
@@ -173,7 +244,7 @@ public sealed class DirectoryApiClientTests
     {
         using var handler = new ReplyHandler(_ => Json<object?>(HttpStatusCode.Conflict, null));
 
-        DirectoryResult<GeographyItem> result = await Client(handler).CreateAsync("towns", "Rathdrum", null, default);
+        DirectoryResult<GeographyItem> result = await Client(handler).CreateAsync("towns", "Rathdrum", null, null, null, default);
 
         Assert.Equal(HttpStatusCode.Conflict, result.Status);
         Assert.Equal("This change could not be saved.", result.Error);
@@ -262,6 +333,7 @@ public sealed class DirectoryApiClientTests
         public int Calls { get; private set; }
         public HttpMethod? Method { get; private set; }
         public string? Path { get; private set; }
+        public string? PathAndQuery { get; private set; }
         public string? Token { get; private set; }
         public string? ContentType { get; private set; }
 
@@ -270,6 +342,7 @@ public sealed class DirectoryApiClientTests
             Calls++;
             Method = request.Method;
             Path = request.RequestUri!.AbsolutePath;
+            PathAndQuery = request.RequestUri.PathAndQuery;
             Token = request.Headers.Authorization?.Parameter;
             ContentType = request.Content?.Headers.ContentType?.MediaType;
             return Task.FromResult(reply(request));

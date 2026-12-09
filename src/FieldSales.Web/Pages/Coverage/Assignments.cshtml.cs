@@ -1,4 +1,3 @@
-using System.Net;
 using FieldSales.Directory.Contracts;
 using FieldSales.Web.Coverage;
 using Microsoft.AspNetCore.Mvc;
@@ -43,14 +42,14 @@ public sealed class AssignmentsModel(CoverageApiClient coverage) : PageModel
             }
             var result = await coverage.PreviewAddAsync(AddRequest(), HttpContext.RequestAborted);
             if (result.Success) SetPreview(result.Value!);
-            else if (result.Status is HttpStatusCode.BadRequest or HttpStatusCode.Conflict) ModelState.AddModelError("", result.Error ?? "This change cannot be previewed.");
+            else if (result.IsRefusal) ModelState.AddModelError("", result.Error ?? "This change cannot be previewed.");
             else return StatusCode((int)result.Status);
         }
         else
         {
             var result = await coverage.PreviewRemoveAsync(AssignmentId!.Value, RemoveRequest(), HttpContext.RequestAborted);
             if (result.Success) SetPreview(result.Value!);
-            else if (result.Status is HttpStatusCode.BadRequest or HttpStatusCode.Conflict) ModelState.AddModelError("", result.Error ?? "Reload the assignment before reviewing it.");
+            else if (result.IsRefusal) ModelState.AddModelError("", result.Error ?? "Reload the assignment before reviewing it.");
             else return StatusCode((int)result.Status);
         }
         return await LoadAsync() ?? Page();
@@ -72,7 +71,7 @@ public sealed class AssignmentsModel(CoverageApiClient coverage) : PageModel
         {
             SetPreview(refreshed); Notice = result.Error;
         }
-        else if (result.Status is HttpStatusCode.BadRequest or HttpStatusCode.Conflict)
+        else if (result.IsRefusal)
             ModelState.AddModelError("", result.Error ?? "This change was not saved. Review it again.");
         else return StatusCode((int)result.Status);
         return await LoadAsync() ?? Page();

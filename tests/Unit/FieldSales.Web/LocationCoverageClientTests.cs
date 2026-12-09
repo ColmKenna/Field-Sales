@@ -125,6 +125,20 @@ public sealed class LocationCoverageClientTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.LocationAsync(Guid.NewGuid(), cancellation.Token));
     }
 
+    [Fact]
+    public async Task Should_ReturnUnauthorizedWithoutCallingTheApi_When_NoAccessTokenIsHeld()
+    {
+        using var handler = new CountingHandler(); using var http = new HttpClient(handler) { BaseAddress = new("https://staff-api.test") };
+        var client = new CoverageApiClient(http, new HttpContextAccessor());
+
+        var read = await client.LocationAsync(Guid.NewGuid(), default);
+        var save = await client.SaveAddAsync(new("aoife", new(TerritoryLevel.Town, Guid.NewGuid()), null, "proof", true), default);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, read.Status);
+        Assert.Equal(HttpStatusCode.Unauthorized, save.Status);
+        Assert.Equal(0, handler.Calls);
+    }
+
     internal static AssignmentHistoryDetails Entry(Guid location, long sequence)
     {
         var source = new CoverageSourceDetails(Guid.NewGuid(), new(TerritoryLevel.Town, Guid.NewGuid()), "Rathdrum");
@@ -145,6 +159,12 @@ public sealed class LocationCoverageClientTests
             HttpContent content = kind switch { "malformed-json" => new StringContent("{invalid", System.Text.Encoding.UTF8, "application/json"), "null-json" => JsonContent.Create<object?>(null), _ => JsonContent.Create(value) };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
         }
+    }
+    private sealed class CountingHandler : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        { Calls++; return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)); }
     }
     private sealed class CancelHandler : HttpMessageHandler
     { protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => Task.FromCanceled<HttpResponseMessage>(ct); }

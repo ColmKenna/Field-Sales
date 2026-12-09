@@ -1,7 +1,5 @@
 using System.Net;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using Microsoft.AspNetCore.Authentication;
+using FieldSales.Web.Security;
 
 namespace FieldSales.Web.Catalogue;
 
@@ -145,16 +143,11 @@ public sealed partial class CatalogueApiClient(HttpClient client, IHttpContextAc
         cancellationToken.ThrowIfCancellationRequested();
         HttpContext context = contexts.HttpContext
             ?? throw new InvalidOperationException("A staff request is required.");
-        string? token = await context.GetTokenAsync("access_token");
-        if (string.IsNullOrWhiteSpace(token)) return new(HttpStatusCode.Unauthorized);
         using HttpRequestMessage request = new(method, path);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (!await StaffApiTransport.AuthorizeAsync(request, context)) return new(HttpStatusCode.Unauthorized);
         if (body is not null) request.Content = JsonContent.Create(body);
         try { return await client.SendAsync(request, cancellationToken); }
-        catch (Polly.Timeout.TimeoutRejectedException) { return new(HttpStatusCode.ServiceUnavailable); }
-        catch (Polly.CircuitBreaker.BrokenCircuitException) { return new(HttpStatusCode.ServiceUnavailable); }
-        catch (HttpRequestException) { return new(HttpStatusCode.ServiceUnavailable); }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (StaffApiTransport.IsOutage(exception, cancellationToken))
         { return new(HttpStatusCode.ServiceUnavailable); }
     }
 }

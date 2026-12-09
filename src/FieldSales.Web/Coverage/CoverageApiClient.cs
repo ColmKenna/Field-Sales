@@ -1,10 +1,7 @@
 using System.Net;
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Text.Json;
 using FieldSales.Directory.Contracts;
 using FieldSales.Web.Directory;
-using Microsoft.AspNetCore.Authentication;
+using FieldSales.Web.Security;
 
 namespace FieldSales.Web.Coverage;
 
@@ -125,10 +122,8 @@ public sealed class CoverageApiClient(HttpClient client, IHttpContextAccessor co
     // which the page renders with another explicit confirmation action.
     private async Task<DirectoryResult<AssignmentSaveResult>> SaveAsync(string path, object value, CancellationToken ct, bool transfer = false)
     {
-        string? token = contexts.HttpContext is { } context ? await context.GetTokenAsync("access_token") : null;
-        if (string.IsNullOrWhiteSpace(token)) return new(HttpStatusCode.Unauthorized);
         using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(value) };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (!await StaffApiTransport.AuthorizeAsync(request, contexts.HttpContext)) return new(HttpStatusCode.Unauthorized);
         try
         {
             using var response = await client.SendAsync(request, ct);
@@ -141,7 +136,7 @@ public sealed class CoverageApiClient(HttpClient client, IHttpContextAccessor co
                 }
                 return new(response.StatusCode, new(true));
             }
-            if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Conflict)
+            if (StaffApiTransport.IsRefusal(response.StatusCode))
             {
                 var error = await response.Content.ReadFromJsonAsync<CoverageError>(ct);
                 if (error?.Preview is { } preview && (!ValidPreview(preview) || transfer && preview.Action != "Transfer")) return new(HttpStatusCode.ServiceUnavailable);
@@ -149,24 +144,20 @@ public sealed class CoverageApiClient(HttpClient client, IHttpContextAccessor co
             }
             return new(response.StatusCode);
         }
-        catch (Exception exception) when (exception is JsonException or ArgumentException or NotSupportedException or HttpRequestException
-            or Polly.Timeout.TimeoutRejectedException or Polly.CircuitBreaker.BrokenCircuitException)
+        catch (Exception exception) when (StaffApiTransport.IsOutage(exception, ct) || StaffApiTransport.IsUnreadable(exception))
         { return new(HttpStatusCode.ServiceUnavailable); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return new(HttpStatusCode.ServiceUnavailable); }
     }
 
     private async Task<DirectoryResult<T>> SendAsync<T>(HttpMethod method, string path, object? value, CancellationToken ct)
     {
-        string? token = contexts.HttpContext is { } context ? await context.GetTokenAsync("access_token") : null;
-        if (string.IsNullOrWhiteSpace(token)) return new(HttpStatusCode.Unauthorized);
         using var request = new HttpRequestMessage(method, path) { Content = value is null ? null : JsonContent.Create(value) };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (!await StaffApiTransport.AuthorizeAsync(request, contexts.HttpContext)) return new(HttpStatusCode.Unauthorized);
         try
         {
             using var response = await client.SendAsync(request, ct);
             if (!response.IsSuccessStatusCode)
             {
-                if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Conflict)
+                if (StaffApiTransport.IsRefusal(response.StatusCode))
                 {
                     var error = await response.Content.ReadFromJsonAsync<CoverageError>(ct);
                     return new(response.StatusCode, Error: error?.Error ?? "This change could not be saved.", Field: error?.Field);
@@ -176,10 +167,8 @@ public sealed class CoverageApiClient(HttpClient client, IHttpContextAccessor co
             var result = await response.Content.ReadFromJsonAsync<T>(ct);
             return IsUsable(result) ? new(response.StatusCode, result) : new(HttpStatusCode.ServiceUnavailable);
         }
-        catch (Exception exception) when (exception is JsonException or ArgumentException or NotSupportedException
-            or HttpRequestException or Polly.Timeout.TimeoutRejectedException or Polly.CircuitBreaker.BrokenCircuitException)
+        catch (Exception exception) when (StaffApiTransport.IsOutage(exception, ct) || StaffApiTransport.IsUnreadable(exception))
         { return new(HttpStatusCode.ServiceUnavailable); }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return new(HttpStatusCode.ServiceUnavailable); }
     }
 
     /// <summary>Whether a reply is complete and consistent enough to show. A reply type with no checks is refused.</summary>

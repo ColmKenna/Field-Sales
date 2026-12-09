@@ -238,6 +238,29 @@ public sealed class ContactIntegrationTests(ContactApplication app) : IClassFixt
     }
 
     [Fact]
+    public async Task Should_AskTheApisQuestionAndConfirmFromIt_When_MainIsSetWithoutConfirmingTheReplacement()
+    {
+        await app.ResetContactsAsync(); using var api = app.CreateApiClient(); var seed = await SeedAsync(api);
+        var mary = await CreateAsync(api, seed.Type.Id, "Mary Walsh", [seed.Rathdrum]);
+        var sean = await CreateAsync(api, seed.Type.Id, "Sean Byrne", [seed.Rathdrum]);
+        await using var website = app.CreateWebsite(); using var browser = website.CreateBrowser(); await SignInAsync(browser);
+        string url = MainPage(seed.Rathdrum, sean.Id), opened = await HtmlAsync(browser, url);
+
+        using var asked = await PostAsync(browser, url, opened, MainFields(opened));
+
+        Assert.Equal(HttpStatusCode.OK, asked.StatusCode);
+        string question = WebUtility.HtmlDecode(await asked.Content.ReadAsStringAsync());
+        Assert.Contains("<h1>Replace Mary Walsh as main contact?</h1>", question); Assert.Contains("Confirm replacement", question);
+        var shown = MainFields(question);
+        Assert.Equal(mary.Id.ToString(), shown["ExpectedMainContactId"]);
+        Assert.Equal((await RosterAsync(api, seed.Rathdrum)).LocationVersion, shown["LocationVersion"]);
+        Assert.Equal(mary.Id, (await RosterAsync(api, seed.Rathdrum)).MainContact!.Id);
+        using var confirmed = await PostAsync(browser, url + "&handler=Confirm", question, shown);
+        Assert.Equal(HttpStatusCode.Redirect, confirmed.StatusCode);
+        Assert.Equal(sean.Id, (await RosterAsync(api, seed.Rathdrum)).MainContact!.Id);
+    }
+
+    [Fact]
     public async Task Should_RejectStaleReplacement_When_MainChangesAfterConfirmation()
     {
         await app.ResetContactsAsync(); using var api = app.CreateApiClient(); var seed = await SeedAsync(api);

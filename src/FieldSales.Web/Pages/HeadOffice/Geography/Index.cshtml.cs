@@ -1,9 +1,9 @@
-using System.Net;
 using System.Globalization;
 using FieldSales.Directory.Contracts;
 using FieldSales.ReferenceData;
 using FieldSales.Web.Directory;
 using FieldSales.Web.ReferenceData;
+using FieldSales.Web.Presentation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -66,7 +66,7 @@ public sealed class IndexModel(DirectoryApiClient directory) : PageModel
         if (!ModelState.IsValid) return Page();
         decimal? latitude = null, longitude = null;
         if (Geography.Level == "towns" && !ParseCoordinates(out latitude, out longitude)) return Page();
-        var result = await directory.CreateAsync(Geography.Level, Name, Geography.ParentId, HttpContext.RequestAborted, latitude, longitude);
+        var result = await directory.CreateAsync(Geography.Level, Name, Geography.ParentId, latitude, longitude, HttpContext.RequestAborted);
         return await SavedAsync(result, nameof(Name));
     }
     public async Task<IActionResult> OnPostCoordinatesAsync()
@@ -119,17 +119,14 @@ public sealed class IndexModel(DirectoryApiClient directory) : PageModel
     private async Task<IActionResult> SavedAsync<T>(DirectoryResult<T> result, string field)
     {
         if (result.Success) return RedirectToPage(new { RegionId, CountyId, ShowArchived });
-        if (result.Status is not (HttpStatusCode.BadRequest or HttpStatusCode.Conflict))
-            return StatusCode((int)result.Status);
-        ModelState.AddModelError(field, result.Error ?? "This change could not be saved.");
-        return await ShowAsync();
+        return this.ShowRefusal(result, field) ?? await ShowAsync();
     }
     private async Task<IActionResult> ShowAsync()
     {
         if (ModelState.TryGetValue(nameof(RegionId), out var region) && region.Errors.Count > 0
             || ModelState.TryGetValue(nameof(CountyId), out var county) && county.Errors.Count > 0
             || ModelState.TryGetValue(nameof(ShowArchived), out var archived) && archived.Errors.Count > 0) return BadRequest();
-        var result = await directory.PageAsync(RegionId, CountyId, HttpContext.RequestAborted, ShowArchived);
+        var result = await directory.PageAsync(RegionId, CountyId, ShowArchived, HttpContext.RequestAborted);
         if (!result.Success) return StatusCode((int)result.Status);
         Geography = result.Value!;
         return Page();
