@@ -200,11 +200,18 @@ public sealed class LocationDetailComponentTests
             return null;
         };
         Task old = screen.Open(ShopId);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        Task newer = screen.Open(Guid.NewGuid());
-        await screen.Until(() => screen.Renderer.Text(screen.Id).Contains("Shop unavailable"));
-        release.Set();
-        await Task.WhenAll(old, newer);
+        Task? newer = null;
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            newer = screen.Open(Guid.NewGuid());
+            await screen.Until(() => screen.Renderer.Text(screen.Id).Contains("Shop unavailable"));
+        }
+        finally
+        {
+            release.Set();
+        }
+        await Task.WhenAll(old, newer!);
         Assert.DoesNotContain("Doyle", screen.Renderer.Text(screen.Id));
         Assert.Empty(screen.Renderer.Buttons(screen.Id));
     }
@@ -221,9 +228,15 @@ public sealed class LocationDetailComponentTests
             return Shop();
         });
         Task opening = screen.Open(ShopId);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        await screen.Renderer.Dispatcher.InvokeAsync(() => screen.Tablet.SessionVersion++);
-        release.Set();
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await screen.Renderer.Dispatcher.InvokeAsync(() => screen.Tablet.SessionVersion++);
+        }
+        finally
+        {
+            release.Set();
+        }
         await opening;
         Assert.DoesNotContain("Doyle", screen.Renderer.Text(screen.Id));
         Assert.Empty(screen.Renderer.Buttons(screen.Id));

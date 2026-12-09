@@ -140,13 +140,20 @@ public sealed class RestrictionPermissionIntegrationTests(CoverageReadApplicatio
         // Niamh's grant waits just before its catalogue commit while Orla moves Colm to another team.
         _host!.Gate.Armed = true;
         var grant = ChangeAsync(manager, "colm", group, Granted, Training);
-        await _host!.Gate.Reached.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        var move = headOffice.PutAsJsonAsync("/coverage/reporting-lines/colm", new SetRepReportingLineRequest("another-manager", version));
-        await WaitUntilARequestIsBlockedAsync();
-        Assert.False(move.IsCompleted);
-        _host!.Gate.Release.SetResult();
+        Task<HttpResponseMessage>? move = null;
+        try
+        {
+            await _host!.Gate.Reached.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            move = headOffice.PutAsJsonAsync("/coverage/reporting-lines/colm", new SetRepReportingLineRequest("another-manager", version));
+            await WaitUntilARequestIsBlockedAsync();
+            Assert.False(move.IsCompleted);
+        }
+        finally
+        {
+            _host!.Gate.Release.TrySetResult();
+        }
         var granted = await SavedAsync(grant);
-        using (var moved = await move) Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
+        using (var moved = await move!) Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
 
         // The next request uses Colm's new team.
         Assert.False((await PageAsync(manager, "colm")).CanChange);

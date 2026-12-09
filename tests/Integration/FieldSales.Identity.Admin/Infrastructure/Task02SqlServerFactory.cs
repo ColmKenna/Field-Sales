@@ -67,6 +67,11 @@ public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAs
         {
             await _sqlContainer.DisposeAsync();
             _sqlContainer = null;
+            _databasesDeleted = true;
+        }
+        else if (!_databasesDeleted)
+        {
+            DeleteDatabases();
         }
 
         _containerConnectionStringTemplate = null;
@@ -124,12 +129,18 @@ public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAs
         if (!disposing) return;
 
         if (!_databasesDeleted)
-        {
+            DeleteDatabases();
+    }
+
+    private void DeleteDatabases()
+    {
+        if (!string.IsNullOrWhiteSpace(IdentityConnectionString))
             DeleteDatabase<ApplicationDbContext>(IdentityConnectionString);
+        if (!string.IsNullOrWhiteSpace(ConfigurationConnectionString))
             DeleteDatabase<ConfigurationDbContext>(ConfigurationConnectionString, new ConfigurationStoreOptions());
+        if (!string.IsNullOrWhiteSpace(OperationalConnectionString))
             DeleteDatabase<PersistedGrantDbContext>(OperationalConnectionString, new OperationalStoreOptions());
-            _databasesDeleted = true;
-        }
+        _databasesDeleted = true;
     }
 
     private async Task StartContainerWhenNoServerIsConfiguredAsync()
