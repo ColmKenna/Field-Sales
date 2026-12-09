@@ -50,7 +50,7 @@ public sealed class MainModel(DirectoryApiClient directory) : PageModel
     private async Task<IActionResult?> LoadAsync(Guid id)
     {
         var read = await directory.LocationContactsAsync(id, false, HttpContext.RequestAborted);
-        if (!read.Success) return StatusCode((int)read.Status);
+        if (!read.Success) return read.FailureResult();
         Location = read.Value!;
         var candidate = Location.Contacts.SingleOrDefault(item => item.Contact.Id == ContactId)?.Contact;
         if (candidate is null || candidate.Status != ContactStatus.Active) return BadRequest();

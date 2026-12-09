@@ -46,7 +46,7 @@ public sealed class IndexModel(DirectoryApiClient directory) : PageModel
         if (page is not PageResult) return page;
         if (!Geography.Items.Any(item => item.Id == id)) return NotFound();
         var result = await directory.FindAsync(Geography.Level, id, HttpContext.RequestAborted);
-        if (!result.Success) return StatusCode((int)result.Status);
+        if (!result.Success) return result.FailureResult();
         if (result.Value!.Usage is null) return StatusCode(503);
         Confirmation = result.Value;
         return Page();
@@ -127,7 +127,7 @@ public sealed class IndexModel(DirectoryApiClient directory) : PageModel
             || ModelState.TryGetValue(nameof(CountyId), out var county) && county.Errors.Count > 0
             || ModelState.TryGetValue(nameof(ShowArchived), out var archived) && archived.Errors.Count > 0) return BadRequest();
         var result = await directory.PageAsync(RegionId, CountyId, ShowArchived, HttpContext.RequestAborted);
-        if (!result.Success) return StatusCode((int)result.Status);
+        if (!result.Success) return result.FailureResult();
         Geography = result.Value!;
         return Page();
     }

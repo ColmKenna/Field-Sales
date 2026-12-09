@@ -16,10 +16,10 @@ public abstract class LocationFormPageModel(DirectoryApiClient directory) : Dire
     protected async Task<IActionResult> FormAsync(TownChoice? existingTown = null, DirectoryTypeChoice? existingType = null)
     {
         var towns = await Directory.TownChoicesAsync(HttpContext.RequestAborted);
-        if (!towns.Success) return StatusCode((int)towns.Status);
+        if (!towns.Success) return towns.FailureResult();
         Towns = Including(towns.Value!, existingTown, town => town.Id);
         var types = await Directory.LocationTypeChoicesAsync(HttpContext.RequestAborted);
-        if (!types.Success) return StatusCode((int)types.Status);
+        if (!types.Success) return types.FailureResult();
         Types = Including(types.Value!, existingType, type => type.Id);
         return Page();
     }

@@ -191,9 +191,10 @@ public sealed partial class LocationCoverageActionIntegrationTests
             else await db.Towns.Where(row => row.Id == seed.Town.Id).ExecuteUpdateAsync(set => set.SetProperty(row => row.IsArchived, true));
         }
         var before = await CountsAsync(); using var response = await ConfirmAsync(browser, review);
-        var expected = change switch { "api-role" => HttpStatusCode.Forbidden, "cookie-role" => HttpStatusCode.Redirect,
+        var expected = change switch { "api-role" or "cookie-role" => HttpStatusCode.Redirect,
             "staff-unavailable" => HttpStatusCode.ServiceUnavailable, "archive" => HttpStatusCode.Conflict, _ => HttpStatusCode.OK };
         Assert.Equal(expected, response.StatusCode); Assert.Equal(before, await CountsAsync());
+        if (change == "api-role") AccessRefusal.AssertRedirected(response);
         Assert.DoesNotContain("Assignment change saved.", await response.Content.ReadAsStringAsync());
     }
 

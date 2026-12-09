@@ -14,7 +14,7 @@ public sealed class LocationModel(CoverageApiClient coverage, IDataProtectionPro
     public async Task<IActionResult> OnGetAsync(Guid id)
     {
         var result = await coverage.LocationActionsAsync(id, HttpContext.RequestAborted);
-        if (!result.Success) return StatusCode((int)result.Status);
+        if (!result.Success) return result.FailureResult();
         Actions = result.Value!;
         return Page();
     }

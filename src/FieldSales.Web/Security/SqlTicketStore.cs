@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using FieldSales.Web.Data;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -40,11 +41,12 @@ public sealed class SqlTicketStore(
     {
         await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
         StaffWebDbContext db = scope.ServiceProvider.GetRequiredService<StaffWebDbContext>();
-        StoredTicket? stored = await db.Tickets.FindAsync([key], cancellationToken);
-        if (stored is null) return;
-        stored.ProtectedValue = protector.Protect(TicketSerializer.Default.Serialize(ticket));
-        stored.ExpiresUtc = Expiry(ticket, scope.ServiceProvider);
-        await db.SaveChangesAsync(cancellationToken);
+        byte[] protectedValue = protector.Protect(TicketSerializer.Default.Serialize(ticket));
+        DateTimeOffset expires = Expiry(ticket, scope.ServiceProvider);
+        // A key removed meanwhile (signed out elsewhere) stays removed: no row is updated.
+        await db.Tickets.Where(stored => stored.Key == key).ExecuteUpdateAsync(set => set
+            .SetProperty(stored => stored.ProtectedValue, protectedValue)
+            .SetProperty(stored => stored.ExpiresUtc, expires), cancellationToken);
     }
 
     private DateTimeOffset Expiry(AuthenticationTicket ticket, IServiceProvider services) =>
@@ -56,15 +58,23 @@ public sealed class SqlTicketStore(
     {
         await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
         StaffWebDbContext db = scope.ServiceProvider.GetRequiredService<StaffWebDbContext>();
-        StoredTicket? stored = await db.Tickets.FindAsync([key], cancellationToken);
+        // Runs on every signed-in request, so it reads only the two columns it needs, untracked.
+        var stored = await db.Tickets.AsNoTracking()
+            .Where(ticket => ticket.Key == key)
+            .Select(ticket => new { ticket.ProtectedValue, ticket.ExpiresUtc })
+            .SingleOrDefaultAsync(cancellationToken);
         if (stored is null) return null;
-        if (stored.ExpiresUtc <= timeProvider.GetUtcNow())
-        {
-            db.Tickets.Remove(stored);
-            await db.SaveChangesAsync(cancellationToken);
-            return null;
-        }
-        return TicketSerializer.Default.Deserialize(protector.Unprotect(stored.ProtectedValue));
+        AuthenticationTicket? ticket = stored.ExpiresUtc > timeProvider.GetUtcNow() ? Read(stored.ProtectedValue) : null;
+        // An expired or unreadable session is removed, so the browser is signed out once rather than failing every request.
+        if (ticket is null) await db.Tickets.Where(row => row.Key == key).ExecuteDeleteAsync(cancellationToken);
+        return ticket;
+    }
+
+    /// <summary>The stored ticket, or null when it can no longer be decrypted (for example after the key ring was replaced).</summary>
+    private AuthenticationTicket? Read(byte[] protectedValue)
+    {
+        try { return TicketSerializer.Default.Deserialize(protector.Unprotect(protectedValue)); }
+        catch (CryptographicException) { return null; }
     }
 
     public async Task RemoveAsync(string key, CancellationToken cancellationToken)

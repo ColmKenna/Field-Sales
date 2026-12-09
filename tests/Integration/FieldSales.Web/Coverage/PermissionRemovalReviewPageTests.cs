@@ -169,7 +169,7 @@ public sealed class PermissionRemovalReviewPageTests(CoverageReadApplication app
         }
         // The BFF still holds the original bearer/session: the API must enforce current authority.
         using var refused = await browser.PostAsync(form.Action, new FormUrlEncodedContent(form.Fields));
-        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        AccessRefusal.AssertRedirected(refused);
         Assert.Equal((1, 1), await _host!.CountsAsync());
     }
 

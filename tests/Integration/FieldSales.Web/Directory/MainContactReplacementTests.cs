@@ -314,7 +314,7 @@ public sealed class MainContactReplacementTests(ContactApplication app) : IClass
         fields["ReplacementChoice"] = "none"; string token = fields["__RequestVerificationToken"]; fields.Remove("__RequestVerificationToken");
         using var csrf = await browser.PostAsync(Page(mary.Id) + "?handler=Remove", new FormUrlEncodedContent(fields)); Assert.Equal(HttpStatusCode.BadRequest, csrf.StatusCode);
         fields["__RequestVerificationToken"] = token; app.Roles.SetRoles("niamh", StaffRoles.SalesManager);
-        using var revoked = await browser.PostAsync(Page(mary.Id) + "?handler=Remove", new FormUrlEncodedContent(fields)); Assert.Equal(HttpStatusCode.Forbidden, revoked.StatusCode);
+        using var revoked = await browser.PostAsync(Page(mary.Id) + "?handler=Remove", new FormUrlEncodedContent(fields)); AccessRefusal.AssertRedirected(revoked);
         using var role = await api.PostAsJsonAsync($"/directory/contacts/{mary.Id}/retire", new RetireMainContactRequest(request.ContactVersion, request.AffectedLocations));
         Assert.Equal(HttpStatusCode.Forbidden, role.StatusCode);
         app.Roles.SetRoles("niamh", StaffRoles.HeadOfficeUser);

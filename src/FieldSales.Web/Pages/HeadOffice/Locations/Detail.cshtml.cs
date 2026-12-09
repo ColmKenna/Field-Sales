@@ -34,14 +34,14 @@ public sealed class DetailModel(DirectoryApiClient directory) : LocationFormPage
     private async Task<IActionResult?> ReadAsync(Guid id)
     {
         var read = await Directory.LocationAsync(id, HttpContext.RequestAborted);
-        if (!read.Success) return StatusCode((int)read.Status);
+        if (!read.Success) return read.FailureResult();
         Location = read.Value!;
         return null;
     }
     private async Task<IActionResult> LoadContactsAsync(Guid id)
     {
         var contacts = await Directory.LocationContactsAsync(id, ShowInactive, HttpContext.RequestAborted);
-        if (!contacts.Success) return StatusCode((int)contacts.Status);
+        if (!contacts.Success) return contacts.FailureResult();
         Contacts = contacts.Value!;
         return await FormAsync(Location.Town, Location.Type);
     }

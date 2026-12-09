@@ -11,7 +11,7 @@ public sealed class LocationHistoryModel(CoverageApiClient coverage) : PageModel
     public async Task<IActionResult> OnGetAsync(Guid id)
     {
         var result = await coverage.LocationHistoryAsync(id, HttpContext.RequestAborted);
-        if (!result.Success) return StatusCode((int)result.Status);
+        if (!result.Success) return result.FailureResult();
         History = result.Value!;
         return Page();
     }

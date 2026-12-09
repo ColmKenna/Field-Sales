@@ -199,7 +199,7 @@ public sealed class PermissionRemovalCohortPageTests(CoverageReadApplication app
             Assert.Equal(HttpStatusCode.OK, moved.StatusCode);
         }
         using var denied = await browser.PostAsync(form.Action, new FormUrlEncodedContent(form.Fields));
-        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        AccessRefusal.AssertRedirected(denied);
         Assert.Equal((3, 3), await _host!.CountsAsync());
     }
 

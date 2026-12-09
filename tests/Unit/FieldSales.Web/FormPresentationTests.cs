@@ -45,4 +45,16 @@ public sealed class FormPresentationTests
         Assert.Equal("summary", state[""]!.Errors.Single().ErrorMessage);
         Assert.Equal("field", state["Name"]!.Errors.Single().ErrorMessage);
     }
+
+    [Fact]
+    public void KeepOnly_KeepsTheNamedFieldsTheirMembersAndRows_AndDropsTheRest()
+    {
+        ModelStateDictionary state = new();
+        foreach (string key in new[] { "Breaks", "Breaks[0].Price", "Terms.Name", "BasePrice", "BasePriceNote", "Find", "id", "" })
+            state.AddModelError(key, "error");
+
+        state.KeepOnly("Breaks", "Terms", "Find");
+
+        Assert.Equal(["Breaks", "Breaks[0].Price", "Find", "Terms.Name"], state.Keys.Order(StringComparer.Ordinal));
+    }
 }

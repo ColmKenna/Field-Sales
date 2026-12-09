@@ -14,7 +14,7 @@ public sealed class UnassignedModel(CoverageApiClient coverage, IDataProtectionP
     public async Task<IActionResult> OnGetAsync()
     {
         var result = await coverage.UnassignedAsync(HttpContext.RequestAborted);
-        if (!result.Success) return StatusCode((int)result.Status);
+        if (!result.Success) return result.FailureResult();
         Coverage = result.Value!;
         return Page();
     }

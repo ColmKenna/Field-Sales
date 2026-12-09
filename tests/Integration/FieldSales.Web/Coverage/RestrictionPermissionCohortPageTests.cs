@@ -57,7 +57,7 @@ public sealed class RestrictionPermissionCohortPageTests(CoverageReadApplication
         var forged = Form(html);
         Select(forged.Fields, "aoife", "ciara");
         using var denied = await browser.PostAsync(forged.Action, new FormUrlEncodedContent(forged.Fields));
-        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        AccessRefusal.AssertRedirected(denied);
         Assert.Equal((0, 0), await _host!.CountsAsync());
     }
 

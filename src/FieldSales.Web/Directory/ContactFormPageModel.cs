@@ -14,7 +14,7 @@ public abstract class ContactFormPageModel(DirectoryApiClient directory) : Direc
     protected async Task<IActionResult> FormAsync(DirectoryTypeChoice? existingType = null)
     {
         var result = await Directory.ContactTypeChoicesAsync(HttpContext.RequestAborted);
-        if (!result.Success) return StatusCode((int)result.Status);
+        if (!result.Success) return result.FailureResult();
         Types = Including(result.Value!, existingType, type => type.Id);
         return Page();
     }

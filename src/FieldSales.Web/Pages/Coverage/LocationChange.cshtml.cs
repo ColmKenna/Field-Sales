@@ -37,7 +37,7 @@ public sealed class LocationChangeModel(CoverageApiClient coverage, IDataProtect
         if (result.Success) SetPreview(result.Value!);
         else if (result.IsRefusal)
             ModelState.AddModelError("", result.Error ?? "Coverage changed. Return to the Location and review it again.");
-        else return StatusCode((int)result.Status);
+        else return result.FailureResult();
         return Page();
     }
     public async Task<IActionResult> OnPostSaveAsync(Guid id)
@@ -62,7 +62,7 @@ public sealed class LocationChangeModel(CoverageApiClient coverage, IDataProtect
         if (result.Value?.Preview is { } fresh) { SetPreview(fresh); Notice = "Nothing was saved. " + result.Error; }
         else if (result.IsRefusal)
             ModelState.AddModelError("", result.Error ?? "Nothing was saved. Review this change again.");
-        else return StatusCode((int)result.Status);
+        else return result.FailureResult();
         return Page();
     }
     private AddTerritoryAssignmentRequest Command() => new(RepSubject, Entry.Target, Reason, PreviewProof, Confirmed);
@@ -81,13 +81,13 @@ public sealed class LocationChangeModel(CoverageApiClient coverage, IDataProtect
         var entry = LocationChangeContext.Read(protection, User, EntryProof);
         if (entry is null || entry.LocationId != id) return BadRequest("Return to the Location and choose a coverage action.");
         var result = await coverage.LocationActionsAsync(id, HttpContext.RequestAborted);
-        if (!result.Success) return StatusCode((int)result.Status);
+        if (!result.Success) return result.FailureResult();
         Actions = result.Value!; Entry = entry;
         if (!entry.Matches(Actions, saving)) return StatusCode(409, "Coverage changed. Return to the Location and review it again.");
         if (entry.IsTransfer)
         {
             var review = await coverage.TransferReviewAsync(entry.OwnerSubject!, HttpContext.RequestAborted);
-            if (!review.Success) return StatusCode((int)review.Status);
+            if (!review.Success) return review.FailureResult();
             if (!review.Value!.Assignments.Any(row => row.Selection.AssignmentId == entry.SourceAssignmentId && row.Selection.Target == entry.Target))
                 return StatusCode(409, "The source assignment changed. Return to the Location.");
             Reps = review.Value.ReceivingReps;
@@ -95,7 +95,7 @@ public sealed class LocationChangeModel(CoverageApiClient coverage, IDataProtect
         else
         {
             var options = await coverage.OptionsAsync(null, HttpContext.RequestAborted);
-            if (!options.Success) return StatusCode((int)options.Status);
+            if (!options.Success) return options.FailureResult();
             if (!options.Value!.Targets.Any(row => row.Target == entry.Target)) return StatusCode(409, "This assignment target is no longer available.");
             Reps = options.Value.Reps.Where(rep => rep.Subject != Actions.Location.Owner?.Rep.Subject).ToArray();
             // The stored assignment's RepSubject references RepReportingLines.
@@ -104,7 +104,7 @@ public sealed class LocationChangeModel(CoverageApiClient coverage, IDataProtect
             if (User.IsInRole(BusinessRoles.HeadOfficeUser))
             {
                 var reporting = await coverage.ReportingLinesAsync(HttpContext.RequestAborted);
-                if (!reporting.Success) return StatusCode((int)reporting.Status);
+                if (!reporting.Success) return reporting.FailureResult();
                 var configured = reporting.Value!.Lines.Select(row => row.Line.RepSubject).ToHashSet(StringComparer.Ordinal);
                 Reps = Reps.Where(rep => configured.Contains(rep.Subject)).ToArray();
             }

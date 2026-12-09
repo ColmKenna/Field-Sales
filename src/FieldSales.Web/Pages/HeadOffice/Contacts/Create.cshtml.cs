@@ -31,7 +31,7 @@ public sealed class CreateModel(DirectoryApiClient directory) : ContactFormPageM
     private async Task<IActionResult> LoadAsync()
     {
         var locations = await Directory.ContactLocationChoicesAsync(HttpContext.RequestAborted);
-        if (!locations.Success) return StatusCode((int)locations.Status);
+        if (!locations.Success) return locations.FailureResult();
         Locations = locations.Value!;
         return await FormAsync();
     }

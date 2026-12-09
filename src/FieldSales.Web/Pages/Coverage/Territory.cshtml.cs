@@ -19,18 +19,18 @@ public sealed class TerritoryModel(CoverageApiClient coverage) : PageModel
         if (string.IsNullOrWhiteSpace(RepSubject))
         {
             var options = await coverage.OptionsAsync(null, HttpContext.RequestAborted);
-            if (!options.Success) return StatusCode((int)options.Status);
+            if (!options.Success) return options.FailureResult();
             Reps = options.Value!.Reps; return Page();
         }
         var result = await coverage.TerritoryAsync(RepSubject, HttpContext.RequestAborted);
-        if (!result.Success) return StatusCode((int)result.Status);
+        if (!result.Success) return result.FailureResult();
         Territory = result.Value!;
         string search = Filter?.Trim() ?? "";
         bool Matches(string text) => text.Contains(search, StringComparison.OrdinalIgnoreCase);
         if (search.Length > 0 && Territory.Assignments.Any(row => row.Assignment.Assignment.Target.Level == TerritoryLevel.Region))
         {
             var transfer = await coverage.TransferReviewAsync(RepSubject, HttpContext.RequestAborted);
-            if (!transfer.Success) return StatusCode((int)transfer.Status);
+            if (!transfer.Success) return transfer.FailureResult();
             MatchingCounties = transfer.Value!.Assignments.Where(row => row.Selection.Target.Level == TerritoryLevel.Region)
                 .ToDictionary(row => row.Selection.AssignmentId, row => row.Children.Where(child => Matches(child.Name)).Select(child => child.Name).ToArray());
         }

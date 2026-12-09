@@ -141,10 +141,8 @@ public sealed partial class CatalogueApiClient(HttpClient client, IHttpContextAc
         object? body, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        HttpContext context = contexts.HttpContext
-            ?? throw new InvalidOperationException("A staff request is required.");
         using HttpRequestMessage request = new(method, path);
-        if (!await StaffApiTransport.AuthorizeAsync(request, context)) return new(HttpStatusCode.Unauthorized);
+        if (!await StaffApiTransport.AuthorizeAsync(request, contexts.HttpContext)) return new(HttpStatusCode.Unauthorized);
         if (body is not null) request.Content = JsonContent.Create(body);
         try { return await client.SendAsync(request, cancellationToken); }
         catch (Exception exception) when (StaffApiTransport.IsOutage(exception, cancellationToken))

@@ -58,7 +58,7 @@ public sealed class TransferModel(CoverageApiClient coverage, IDataProtectionPro
         var result = await coverage.PreviewTransferAsync(Command(selected), HttpContext.RequestAborted);
         if (result.Success) { ReviewedSelections = selected.Select(row => $"{row.AssignmentId:D}:{row.Target.Level}:{row.Target.UnitId:D}").ToList(); SetPreview(result.Value!); }
         else if (result.IsRefusal) ModelState.AddModelError("", result.Error ?? "Review the selection again.");
-        else return StatusCode((int)result.Status);
+        else return result.FailureResult();
         return Page();
     }
     public async Task<IActionResult> OnPostSaveAsync()
@@ -75,7 +75,7 @@ public sealed class TransferModel(CoverageApiClient coverage, IDataProtectionPro
         }
         if (result.Value?.Preview is { } refreshed) { SetPreview(refreshed); Notice = "Nothing was saved. " + result.Error; }
         else if (result.IsRefusal) ModelState.AddModelError("", result.Error ?? "Nothing was saved. Review the selection again.");
-        else return StatusCode((int)result.Status);
+        else return result.FailureResult();
         return Page();
     }
     private TransferAssignmentsRequest Command(IReadOnlyList<TransferSelection> selections) => new(RepSubject, ReceivingRepSubject, selections, Reason, PreviewProof, Confirmed);
@@ -131,12 +131,12 @@ public sealed class TransferModel(CoverageApiClient coverage, IDataProtectionPro
             if (entry is null || !entry.IsTransfer || !Pull || PullAssignmentId != entry.SourceAssignmentId || RepSubject != entry.OwnerSubject)
                 return BadRequest("Return to the Location and review this transfer again.");
             var context = await coverage.LocationActionsAsync(entry.LocationId, HttpContext.RequestAborted);
-            if (!context.Success) return StatusCode((int)context.Status);
+            if (!context.Success) return context.FailureResult();
             if (!entry.Matches(context.Value!)) return StatusCode(409, "Coverage changed. Return to the Location and review it again.");
             ReturnLocationId = entry.LocationId; ReturnLocationName = context.Value!.Location.Name;
         }
         var result = await coverage.TransferReviewAsync(RepSubject, HttpContext.RequestAborted);
-        if (!result.Success) return StatusCode((int)result.Status);
+        if (!result.Success) return result.FailureResult();
         Review = result.Value!;
         if (Pull && Receiver is null) return BadRequest("Choose an active receiving rep whose assignments you can manage.");
         if (PullAssignmentId.HasValue && (!Pull || !Review.Assignments.Any(row => row.Selection.AssignmentId == PullAssignmentId)))

@@ -154,7 +154,8 @@ public sealed class AssignmentPullIntegrationTests(CoverageReadApplication app) 
         if (change == "inactive") app.Staff.Entries["receiver"] = app.Staff.Entries["receiver"] with { Available = false };
         if (change == "identity") app.Staff.Unavailable = true;
         using var rejected = await browser.PostAsync("/Coverage/Transfer?handler=Preview", new FormUrlEncodedContent(fields));
-        Assert.Equal(change == "roles" ? HttpStatusCode.Forbidden : change == "identity" ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.BadRequest, rejected.StatusCode);
+        if (change == "roles") AccessRefusal.AssertRedirected(rejected);
+        else Assert.Equal(change == "identity" ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.BadRequest, rejected.StatusCode);
         Assert.Equal(change == "removed" ? (0, 0) : (1, 0), await CountsAsync());
     }
 

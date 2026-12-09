@@ -20,7 +20,7 @@ public sealed class CreateModel(DirectoryApiClient directory) : LocationFormPage
     private async Task<IActionResult> ShowAsync(Guid customerId)
     {
         var result = await Directory.CustomerAsync(customerId, HttpContext.RequestAborted);
-        if (!result.Success) return StatusCode((int)result.Status);
+        if (!result.Success) return result.FailureResult();
         Customer = result.Value!;
         return await FormAsync();
     }

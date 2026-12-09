@@ -75,7 +75,7 @@ public sealed class StaffWebsiteFactory : WebApplicationFactory<Program>
             services.AddScoped(_ => new StaffWebDbContext(
                 new DbContextOptionsBuilder<StaffWebDbContext>().UseSqlite(_connection).Options));
             services.AddDataProtection().UseEphemeralDataProtectionProvider();
-            services.AddHttpClient(string.Empty)
+            services.AddHttpClient(FieldSales.Web.Security.StaffCookieEvents.TokenClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => new TestStaffApiHandler());
             services.AddHttpClient<FieldSales.Web.Catalogue.CatalogueApiClient>()
                 .ConfigurePrimaryHttpMessageHandler(() => _catalogueHandler ?? Catalogue);

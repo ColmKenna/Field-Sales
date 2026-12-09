@@ -74,7 +74,17 @@ public sealed class LocationCoveragePageTests
     {
         using var handler = new FailedRead(status); await using var app = new StaffWebsiteFactory(handler); using var browser = app.CreateBrowser(); await SignInAsync(browser, BusinessRoles.SalesManager);
         foreach (string page in new[] { "Location", "LocationHistory" })
-        { using var response = await browser.GetAsync($"/Coverage/{page}/{Guid.NewGuid()}"); Assert.Equal(status, response.StatusCode); Assert.DoesNotContain("Unassigned", await response.Content.ReadAsStringAsync()); }
+        {
+            using var response = await browser.GetAsync($"/Coverage/{page}/{Guid.NewGuid()}");
+            // The API refusing access sends the user through the access-denied flow, as catalogue pages do.
+            if (status == HttpStatusCode.Forbidden)
+            {
+                Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+                Assert.Equal("/AccessDenied", response.Headers.Location?.AbsolutePath);
+            }
+            else Assert.Equal(status, response.StatusCode);
+            Assert.DoesNotContain("Unassigned", await response.Content.ReadAsStringAsync());
+        }
     }
 
     private static async Task SignInAsync(HttpClient browser, string role)

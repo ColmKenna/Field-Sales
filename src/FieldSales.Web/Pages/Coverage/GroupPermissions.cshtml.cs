@@ -106,12 +106,12 @@ public sealed class GroupPermissionsModel(CoverageApiClient coverage, Permission
         if (GroupId is null)
         {
             var groups = await coverage.PermissionGroupsAsync(HttpContext.RequestAborted, includeArchived: true);
-            if (!groups.Success) return StatusCode((int)groups.Status);
+            if (!groups.Success) return groups.FailureResult();
             Groups = groups.Value!;
             return null;
         }
         var page = await coverage.GroupPermissionsAsync(GroupId.Value, HttpContext.RequestAborted);
-        if (!page.Success) return StatusCode((int)page.Status);
+        if (!page.Success) return page.FailureResult();
         Permissions = page.Value!;
         if (Permissions.Group.Archived) Remove = true;
         return null;
