@@ -39,8 +39,12 @@ public static class StaffAreas
 public enum StaffLandingStatus { Direct, Choose, Denied }
 public sealed record StaffLanding(StaffLandingStatus Status, IReadOnlyList<StaffArea> Areas, string? Route = null);
 
-public sealed class StaffAreaService(StaffWebDbContext db, TimeProvider clock)
+public sealed class StaffAreaService(IServiceProvider services, TimeProvider clock)
 {
+    // Resolved only when there is a staff subject: pages and cookie validation use this service for anonymous and
+    // subject-less principals, which must not open a database context.
+    private StaffWebDbContext Db => services.GetRequiredService<StaffWebDbContext>();
+
     public async Task<StaffLanding> ResolveLandingAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
     {
         IReadOnlyList<StaffArea> permitted = StaffAreas.PermittedTo(user);
@@ -59,13 +63,13 @@ public sealed class StaffAreaService(StaffWebDbContext db, TimeProvider clock)
         string? subject = user.GetStaffSubject();
         if (string.IsNullOrWhiteSpace(subject)) return;
 
-        StaffAreaPreference? preference = await db.StaffAreaPreferences.FindAsync([subject], cancellationToken);
+        StaffAreaPreference? preference = await Db.StaffAreaPreferences.FindAsync([subject], cancellationToken);
         if (preference is null) return;
         StaffArea? area = StaffAreas.Find(preference.Area);
         if (area is not null && user.IsInRole(area.Role)) return;
 
-        db.StaffAreaPreferences.Remove(preference);
-        await db.SaveChangesAsync(cancellationToken);
+        Db.StaffAreaPreferences.Remove(preference);
+        await Db.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<string?> GetLastPermittedAreaAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
@@ -95,28 +99,28 @@ public sealed class StaffAreaService(StaffWebDbContext db, TimeProvider clock)
             return true;
         }
 
-        db.StaffAreaPreferences.Add(new StaffAreaPreference { SubjectId = subject, Area = area.Key, UpdatedUtc = now });
+        Db.StaffAreaPreferences.Add(new StaffAreaPreference { SubjectId = subject, Area = area.Key, UpdatedUtc = now });
         try
         {
-            await db.SaveChangesAsync(cancellationToken);
+            await Db.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException)
         {
             // Two first visits at once: the other request saved this person's preference first, so replace it.
-            db.ChangeTracker.Clear();
+            Db.ChangeTracker.Clear();
             if (await SetAreaAsync(subject, area.Key, now, cancellationToken) == 0) throw;
         }
         return true;
     }
 
     private Task<string?> RememberedKeyAsync(string subject, CancellationToken cancellationToken) =>
-        db.StaffAreaPreferences.AsNoTracking()
+        Db.StaffAreaPreferences.AsNoTracking()
             .Where(preference => preference.SubjectId == subject)
             .Select(preference => preference.Area)
             .SingleOrDefaultAsync(cancellationToken);
 
     private Task<int> SetAreaAsync(string subject, string area, DateTimeOffset now, CancellationToken cancellationToken) =>
-        db.StaffAreaPreferences.Where(preference => preference.SubjectId == subject)
+        Db.StaffAreaPreferences.Where(preference => preference.SubjectId == subject)
             .ExecuteUpdateAsync(set => set
                 .SetProperty(preference => preference.Area, area)
                 .SetProperty(preference => preference.UpdatedUtc, now), cancellationToken);

@@ -2,13 +2,11 @@ using System.Net;
 using System.Security.Claims;
 using System.Text;
 using FieldSales.StaffAccess;
-using FieldSales.Web.Data;
 using FieldSales.Web.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -46,7 +44,7 @@ public sealed class StaffCookieEventsTests : IDisposable
                 ["Authentication:Authority"] = "https://localhost:7201",
                 ["Authentication:ClientSecret"] = "server-secret"
             }).Build(), TimeProvider.System, lookup,
-            new StaffAreaService(UnusedDatabase(), TimeProvider.System),
+            new StaffAreaService(serviceProvider, TimeProvider.System),
             new AccessChangedTokenService(
                 serviceProvider.GetRequiredService<IDataProtectionProvider>(), TimeProvider.System),
             NullLogger<StaffCookieEvents>.Instance);
@@ -152,7 +150,7 @@ public sealed class StaffCookieEventsTests : IDisposable
                 ["Authentication:Authority"] = "https://localhost:7201",
                 ["Authentication:ClientSecret"] = "server-secret"
             }).Build(), TimeProvider.System, new RecordingRoleLookup(),
-            new StaffAreaService(UnusedDatabase(), TimeProvider.System),
+            new StaffAreaService(serviceProvider, TimeProvider.System),
             new AccessChangedTokenService(serviceProvider.GetRequiredService<IDataProtectionProvider>(), TimeProvider.System),
             NullLogger<StaffCookieEvents>.Instance);
         AuthenticationProperties properties = new();
@@ -187,9 +185,6 @@ public sealed class StaffCookieEventsTests : IDisposable
         public Task SignInAsync(HttpContext context, string? scheme, ClaimsPrincipal principal, AuthenticationProperties? properties) =>
             throw new NotSupportedException();
     }
-
-    // Role lookups in these tests change no roles, so the area service never touches its database.
-    private static StaffWebDbContext UnusedDatabase() => new(new DbContextOptionsBuilder<StaffWebDbContext>().Options);
 
     private sealed class OneClientFactory(HttpClient client) : IHttpClientFactory
     {

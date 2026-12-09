@@ -21,7 +21,7 @@ public sealed class StaffAreaServicePersistenceTests
     {
         await using SqliteConnection connection = await OpenDatabaseAsync();
         await using ServiceProvider services = CreateServices(connection);
-        StaffAreaService service = new(services.GetRequiredService<StaffWebDbContext>(), TimeProvider.System);
+        StaffAreaService service = new(services, TimeProvider.System);
         string[] roles = new[] { StaffRoles.FieldSalesperson, StaffRoles.SalesManager }.Take(count).ToArray();
         ClaimsPrincipal user = User(roles);
         if (remember) Assert.True(await service.RememberAreaAsync(user, StaffAreas.Manager, CancellationToken.None));
@@ -42,7 +42,7 @@ public sealed class StaffAreaServicePersistenceTests
         await using SqliteConnection connection = await OpenDatabaseAsync();
         await using ServiceProvider services = CreateServices(connection);
         await using StaffWebDbContext db = services.GetRequiredService<StaffWebDbContext>();
-        StaffAreaService service = new(services.GetRequiredService<StaffWebDbContext>(), TimeProvider.System);
+        StaffAreaService service = new(services, TimeProvider.System);
         ClaimsPrincipal user = User(StaffRoles.FieldSalesperson, StaffRoles.SalesManager);
 
         Assert.True(await service.RememberAreaAsync(user, StaffAreas.Manager, CancellationToken.None));
@@ -57,7 +57,7 @@ public sealed class StaffAreaServicePersistenceTests
         await using SqliteConnection connection = await OpenDatabaseAsync();
         await using ServiceProvider services = CreateServices(connection);
         await using StaffWebDbContext db = services.GetRequiredService<StaffWebDbContext>();
-        StaffAreaService service = new(services.GetRequiredService<StaffWebDbContext>(), TimeProvider.System);
+        StaffAreaService service = new(services, TimeProvider.System);
 
         Assert.False(await service.RememberAreaAsync(User(StaffRoles.FieldSalesperson), StaffAreas.Manager, CancellationToken.None));
         Assert.False(await service.RememberAreaAsync(User(StaffRoles.FieldSalesperson), "unknown", CancellationToken.None));
@@ -71,7 +71,7 @@ public sealed class StaffAreaServicePersistenceTests
         await using ServiceProvider services = CreateServices(connection);
         StaffWebDbContext db = services.GetRequiredService<StaffWebDbContext>();
         MovableClock clock = new();
-        StaffAreaService service = new(db, clock);
+        StaffAreaService service = new(services, clock);
         ClaimsPrincipal user = User(StaffRoles.FieldSalesperson, StaffRoles.SalesManager);
         DateTimeOffset first = clock.Now;
 
@@ -90,11 +90,10 @@ public sealed class StaffAreaServicePersistenceTests
     public async Task Should_KeepThisVisit_When_AnotherFirstVisitSavesThePreferenceFirst()
     {
         await using SqliteConnection connection = await OpenDatabaseAsync();
-        await using ServiceProvider services = CreateServices(connection);
         // The competing request's row lands between this request's read and its insert.
-        await using StaffWebDbContext db = new(new DbContextOptionsBuilder<StaffWebDbContext>()
-            .UseSqlite(connection).AddInterceptors(new CompetingInsert()).Options);
-        StaffAreaService service = new(db, TimeProvider.System);
+        await using ServiceProvider services = CreateServices(connection, new CompetingInsert());
+        StaffWebDbContext db = services.GetRequiredService<StaffWebDbContext>();
+        StaffAreaService service = new(services, TimeProvider.System);
 
         Assert.True(await service.RememberAreaAsync(User(StaffRoles.FieldSalesperson, StaffRoles.SalesManager),
             StaffAreas.Manager, CancellationToken.None));
@@ -128,10 +127,10 @@ public sealed class StaffAreaServicePersistenceTests
         return connection;
     }
 
-    private static ServiceProvider CreateServices(SqliteConnection connection)
+    private static ServiceProvider CreateServices(SqliteConnection connection, params IInterceptor[] interceptors)
     {
         ServiceCollection services = new();
-        services.AddDbContext<StaffWebDbContext>(options => options.UseSqlite(connection));
+        services.AddDbContext<StaffWebDbContext>(options => options.UseSqlite(connection).AddInterceptors(interceptors));
         ServiceProvider provider = services.BuildServiceProvider();
         provider.GetRequiredService<StaffWebDbContext>().Database.EnsureCreated();
         return provider;
