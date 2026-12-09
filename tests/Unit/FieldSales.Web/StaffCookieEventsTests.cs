@@ -80,7 +80,7 @@ public sealed class StaffCookieEventsTests : IDisposable
     [InlineData(HttpStatusCode.Unauthorized)]
     public async Task Should_SignOut_When_IdentityHostRefusesTheRefreshToken(HttpStatusCode status)
     {
-        var (events, context, signOuts) = Arrange((_, _) => Task.FromResult(new HttpResponseMessage(status)
+        var (events, context, signOuts, _) = Arrange((_, _) => Task.FromResult(new HttpResponseMessage(status)
         {
             Content = new StringContent("{\"error\":\"invalid_grant\"}")
         }));
@@ -98,7 +98,7 @@ public sealed class StaffCookieEventsTests : IDisposable
     [MemberData(nameof(Outages))]
     public async Task Should_KeepSessionAndAnswerUnavailable_When_IdentityHostCannotRefresh(string outage)
     {
-        var (events, context, signOuts) = Arrange((_, _) => outage switch
+        var (events, context, signOuts, _) = Arrange((_, _) => outage switch
         {
             "network" => throw new HttpRequestException("refused"),
             "timeout" => throw new TaskCanceledException("timed out", new TimeoutException()),
@@ -120,7 +120,7 @@ public sealed class StaffCookieEventsTests : IDisposable
     public async Task Should_PropagateCancellation_When_CallerCancelsDuringRefresh()
     {
         using CancellationTokenSource aborted = new();
-        var (events, context, signOuts) = Arrange((_, token) =>
+        var (events, context, signOuts, _) = Arrange((_, token) =>
         {
             aborted.Cancel();
             token.ThrowIfCancellationRequested();
@@ -134,8 +134,191 @@ public sealed class StaffCookieEventsTests : IDisposable
         Assert.False(context.HttpContext.Items.ContainsKey(StaffCookieEvents.LookupUnavailableKey));
     }
 
-    private (StaffCookieEvents Events, CookieValidatePrincipalContext Context, RecordingAuthentication SignOuts) Arrange(
-        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> reply)
+    [Fact]
+    public async Task Should_SkipValidation_When_RequestPathIsSignOut()
+    {
+        int refreshCalls = 0;
+        RecordingRoleLookup lookup = new();
+        var (events, context, signOuts, _) = Arrange((_, _) =>
+        {
+            refreshCalls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        }, roleLookup: lookup, requestPath: "/SignOut");
+
+        await events.ValidatePrincipal(context);
+
+        Assert.Equal(0, refreshCalls);
+        Assert.Null(lookup.AccessToken);
+        Assert.Equal(0, signOuts.Count);
+    }
+
+    [Fact]
+    public async Task Should_SkipTokenRefresh_When_TokenIsNotExpiringWithinOneMinute()
+    {
+        int refreshCalls = 0;
+        RecordingRoleLookup lookup = new();
+        var (events, context, _, _) = Arrange((_, _) =>
+        {
+            refreshCalls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        }, roleLookup: lookup, expiresAt: Clock.GetUtcNow().AddMinutes(5));
+
+        await events.ValidatePrincipal(context);
+
+        Assert.Equal(0, refreshCalls);
+        Assert.Equal("old-access", lookup.AccessToken);
+        Assert.NotNull(context.Principal);
+    }
+
+    [Fact]
+    public async Task Should_SignOut_When_RefreshTokenIsMissingAndTokenIsExpired()
+    {
+        int refreshCalls = 0;
+        var (events, context, signOuts, _) = Arrange((_, _) =>
+        {
+            refreshCalls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        }, refreshToken: null);
+
+        await events.ValidatePrincipal(context);
+
+        Assert.Equal(0, refreshCalls);
+        Assert.Null(context.Principal);
+        Assert.Equal(1, signOuts.Count);
+    }
+
+    [Fact]
+    public async Task Should_MarkUnavailableWithoutSignOut_When_RoleLookupThrows()
+    {
+        var (events, context, signOuts, _) = Arrange((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)),
+            roleLookup: new ThrowingRoleLookup(new HttpRequestException("lookup down")),
+            expiresAt: Clock.GetUtcNow().AddMinutes(5));
+
+        await events.ValidatePrincipal(context);
+
+        Assert.Null(context.Principal);
+        Assert.Equal(0, signOuts.Count);
+        Assert.True(context.HttpContext.Items.ContainsKey(StaffCookieEvents.LookupUnavailableKey));
+    }
+
+    [Fact]
+    public async Task Should_SignOut_When_RoleLookupRejectsToken()
+    {
+        var (events, context, signOuts, _) = Arrange((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)),
+            roleLookup: new FixedRoleLookup(StaffRoleLookupResult.Rejected),
+            expiresAt: Clock.GetUtcNow().AddMinutes(5));
+
+        await events.ValidatePrincipal(context);
+
+        Assert.Null(context.Principal);
+        Assert.Equal(1, signOuts.Count);
+        Assert.False(context.HttpContext.Items.ContainsKey(StaffCookieEvents.LookupUnavailableKey));
+    }
+
+    [Fact]
+    public async Task Should_ReplaceRolesRecordRemovedRoleClaimAndClearUnpermittedArea_When_RolesChange()
+    {
+        var (events, context, signOuts, areas) = Arrange((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)),
+            roleLookup: new FixedRoleLookup(StaffRoleLookupResult.Found([BusinessRoles.FieldSalesperson])),
+            expiresAt: Clock.GetUtcNow().AddMinutes(5),
+            initialRoles: [BusinessRoles.HeadOfficeUser]);
+
+        await events.ValidatePrincipal(context);
+
+        Assert.Equal(0, signOuts.Count);
+        Assert.True(context.ShouldRenew);
+        Assert.NotNull(context.Principal);
+        Assert.True(context.Principal.IsInRole(BusinessRoles.FieldSalesperson));
+        Assert.False(context.Principal.IsInRole(BusinessRoles.HeadOfficeUser));
+        Assert.True(context.Principal.HasClaim(StaffCookieEvents.RemovedRoleClaimType, BusinessRoles.HeadOfficeUser));
+        Assert.Equal(1, areas.ClearCalls);
+    }
+
+    [Theory]
+    [InlineData("GET", false)]
+    [InlineData("POST", true)]
+    public async Task Should_RedirectToAccessChangedWithState_When_AreaRoleWasRemoved(string method, bool expectedWasWrite)
+    {
+        ServiceCollection services = new();
+        services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        using ServiceProvider serviceProvider = services.BuildServiceProvider();
+        AccessChangedTokenService tokens = new(serviceProvider.GetRequiredService<IDataProtectionProvider>(), Clock);
+        StaffCookieEvents events = new(
+            new OneClientFactory(new HttpClient(new ReplyHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK))))),
+            new ConfigurationBuilder().Build(),
+            Clock,
+            new RecordingRoleLookup(),
+            new RecordingStaffAreaService(serviceProvider, Clock),
+            tokens,
+            NullLogger<StaffCookieEvents>.Instance);
+        DefaultHttpContext httpContext = new()
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity([
+                new Claim("sub", "staff-1"),
+                new Claim(StaffCookieEvents.RemovedRoleClaimType, StaffRoles.HeadOfficeUser)
+            ], "Cookies"))
+        };
+        httpContext.Request.Method = method;
+        httpContext.Request.Path = "/HeadOffice/Categories";
+        RedirectContext<CookieAuthenticationOptions> redirectContext = new(
+            httpContext,
+            new AuthenticationScheme(CookieAuthenticationDefaults.AuthenticationScheme, null, typeof(CookieAuthenticationHandler)),
+            new CookieAuthenticationOptions(),
+            new AuthenticationProperties(),
+            "/Account/AccessDenied");
+
+        await events.RedirectToAccessDenied(redirectContext);
+
+        string location = httpContext.Response.Headers.Location.ToString();
+        Assert.StartsWith("/AccessChanged?state=", location, StringComparison.Ordinal);
+        string encodedToken = location["/AccessChanged?state=".Length..];
+        AccessChangedState? decoded = tokens.Read(Uri.UnescapeDataString(encodedToken));
+        Assert.NotNull(decoded);
+        Assert.Equal("staff-1", decoded.Subject);
+        Assert.Equal(StaffAreas.HeadOffice, decoded.AreaKey);
+        Assert.Equal(expectedWasWrite, decoded.WasWrite);
+    }
+
+    [Fact]
+    public async Task Should_FallbackToDefaultAccessDenied_When_RoleWasNotRecentlyRemoved()
+    {
+        ServiceCollection services = new();
+        services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        using ServiceProvider serviceProvider = services.BuildServiceProvider();
+        AccessChangedTokenService tokens = new(serviceProvider.GetRequiredService<IDataProtectionProvider>(), Clock);
+        StaffCookieEvents events = new(
+            new OneClientFactory(new HttpClient(new ReplyHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK))))),
+            new ConfigurationBuilder().Build(),
+            Clock,
+            new RecordingRoleLookup(),
+            new RecordingStaffAreaService(serviceProvider, Clock),
+            tokens,
+            NullLogger<StaffCookieEvents>.Instance);
+        DefaultHttpContext httpContext = new()
+        {
+            User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "staff-1")], "Cookies"))
+        };
+        httpContext.Request.Method = "GET";
+        httpContext.Request.Path = "/HeadOffice/Categories";
+        RedirectContext<CookieAuthenticationOptions> redirectContext = new(
+            httpContext,
+            new AuthenticationScheme(CookieAuthenticationDefaults.AuthenticationScheme, null, typeof(CookieAuthenticationHandler)),
+            new CookieAuthenticationOptions(),
+            new AuthenticationProperties(),
+            "/Account/AccessDenied");
+
+        await events.RedirectToAccessDenied(redirectContext);
+
+        Assert.Equal("/Account/AccessDenied", httpContext.Response.Headers.Location.ToString());
+    }
+
+    private (StaffCookieEvents Events, CookieValidatePrincipalContext Context, RecordingAuthentication SignOuts, RecordingStaffAreaService Areas) Arrange(
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> reply,
+        IStaffRoleLookup? roleLookup = null,
+        DateTimeOffset? expiresAt = null,
+        string? refreshToken = "old-refresh",
+        string? requestPath = null,
+        string[]? initialRoles = null)
     {
         HttpClient client = new(new ReplyHandler(reply));
         RecordingAuthentication authentication = new();
@@ -145,29 +328,38 @@ public sealed class StaffCookieEventsTests : IDisposable
         ServiceProvider serviceProvider = services.BuildServiceProvider();
         owned.Add(client);
         owned.Add(serviceProvider);
+        RecordingStaffAreaService areas = new(serviceProvider, Clock);
         StaffCookieEvents events = new(new OneClientFactory(client), new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Authentication:Authority"] = "https://localhost:7201",
                 ["Authentication:ClientSecret"] = "server-secret"
-            }).Build(), Clock, new RecordingRoleLookup(),
-            new StaffAreaService(serviceProvider, Clock),
+            }).Build(), Clock, roleLookup ?? new RecordingRoleLookup(),
+            areas,
             new AccessChangedTokenService(serviceProvider.GetRequiredService<IDataProtectionProvider>(), Clock),
             NullLogger<StaffCookieEvents>.Instance);
-        AuthenticationProperties properties = new();
-        properties.StoreTokens(
+        List<AuthenticationToken> tokens =
         [
             new AuthenticationToken { Name = "access_token", Value = "old-access" },
-            new AuthenticationToken { Name = "refresh_token", Value = "old-refresh" },
-            new AuthenticationToken { Name = "expires_at", Value = Clock.GetUtcNow().AddSeconds(-1).ToString("o") }
-        ]);
+            new AuthenticationToken { Name = "expires_at", Value = (expiresAt ?? Clock.GetUtcNow().AddSeconds(-1)).ToString("o") }
+        ];
+        if (refreshToken is not null)
+            tokens.Add(new AuthenticationToken { Name = "refresh_token", Value = refreshToken });
+        AuthenticationProperties properties = new();
+        properties.StoreTokens(tokens);
+        List<Claim> claims = [new Claim("sub", "staff-1")];
+        if (initialRoles is not null)
+            claims.AddRange(initialRoles.Select(role => new Claim("role", role)));
         AuthenticationTicket ticket = new(
-            new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "staff-1")], "Cookies")),
+            new ClaimsPrincipal(new ClaimsIdentity(claims, "Cookies", "name", "role")),
             properties, CookieAuthenticationDefaults.AuthenticationScheme);
-        CookieValidatePrincipalContext context = new(new DefaultHttpContext { RequestServices = serviceProvider },
+        DefaultHttpContext httpContext = new() { RequestServices = serviceProvider };
+        if (requestPath is not null)
+            httpContext.Request.Path = requestPath;
+        CookieValidatePrincipalContext context = new(httpContext,
             new AuthenticationScheme(CookieAuthenticationDefaults.AuthenticationScheme, null,
                 typeof(CookieAuthenticationHandler)), new CookieAuthenticationOptions(), ticket);
-        return (events, context, authentication);
+        return (events, context, authentication, areas);
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
@@ -195,6 +387,32 @@ public sealed class StaffCookieEventsTests : IDisposable
     private sealed class OneClientFactory(HttpClient client) : IHttpClientFactory
     {
         public HttpClient CreateClient(string name) => client;
+    }
+
+    private sealed class RecordingStaffAreaService(IServiceProvider services, TimeProvider clock)
+        : StaffAreaService(services, clock)
+    {
+        public int ClearCalls { get; private set; }
+
+        public override Task ClearUnpermittedAreaAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
+        {
+            ClearCalls++;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FixedRoleLookup(StaffRoleLookupResult result) : IStaffRoleLookup
+    {
+        public Task<StaffRoleLookupResult> GetRolesAsync(
+            string accessToken, string subject, CancellationToken cancellationToken) =>
+            Task.FromResult(result);
+    }
+
+    private sealed class ThrowingRoleLookup(Exception exception) : IStaffRoleLookup
+    {
+        public Task<StaffRoleLookupResult> GetRolesAsync(
+            string accessToken, string subject, CancellationToken cancellationToken) =>
+            Task.FromException<StaffRoleLookupResult>(exception);
     }
 
     private sealed class RecordingRoleLookup : IStaffRoleLookup

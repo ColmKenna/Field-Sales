@@ -39,7 +39,7 @@ public static class StaffAreas
 public enum StaffLandingStatus { Direct, Choose, Denied }
 public sealed record StaffLanding(StaffLandingStatus Status, IReadOnlyList<StaffArea> Areas, string? Route = null);
 
-public sealed class StaffAreaService(IServiceProvider services, TimeProvider clock)
+public class StaffAreaService(IServiceProvider services, TimeProvider clock)
 {
     // Resolved only when there is a staff subject: pages and cookie validation use this service for anonymous and
     // subject-less principals, which must not open a database context.
@@ -58,7 +58,7 @@ public sealed class StaffAreaService(IServiceProvider services, TimeProvider clo
         };
     }
 
-    public async Task ClearUnpermittedAreaAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
+    public virtual async Task ClearUnpermittedAreaAsync(ClaimsPrincipal user, CancellationToken cancellationToken)
     {
         string? subject = user.GetStaffSubject();
         if (string.IsNullOrWhiteSpace(subject)) return;
