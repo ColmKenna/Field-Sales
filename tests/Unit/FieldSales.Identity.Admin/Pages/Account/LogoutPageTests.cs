@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Duende.IdentityServer.Events;
 using Duende.IdentityServer.Models;
 using Duende.IdentityServer.Services;
@@ -140,4 +141,107 @@ public class LogoutPageTests
         Assert.Null(pageModel.SignOutIFrameUrl);
         Assert.False(pageModel.ShowLogoutPrompt);
     }
+
+    [Fact]
+    public async Task Should_AutoSignOutAndSkipPrompt_When_OnGetReceivesShowSignoutPromptFalse()
+    {
+        var mockSignInManager = CreateSignInManager();
+        var mockInteraction = new Mock<IIdentityServerInteractionService>();
+        var mockEvents = new Mock<IEventService>();
+        mockInteraction
+            .Setup(i => i.GetLogoutContextAsync("logout-auto", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LogoutRequest("https://client.local/iframe", new LogoutMessage
+            {
+                ClientId = "fieldsales-staff-web"
+            }));
+        LogoutModel pageModel = new(mockSignInManager.Object, mockInteraction.Object, mockEvents.Object)
+        {
+            PageContext = new PageContext { HttpContext = AuthenticatedContext() }
+        };
+
+        IActionResult result = await pageModel.OnGetAsync("logout-auto");
+
+        Assert.IsType<PageResult>(result);
+        Assert.False(pageModel.ShowLogoutPrompt);
+        mockEvents.Verify(e => e.RaiseAsync(It.IsAny<UserLogoutSuccessEvent>(), It.IsAny<CancellationToken>()), Times.Once);
+        mockSignInManager.Verify(s => s.SignOutAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task Should_ShowLogoutPrompt_When_OnGetIsCalledByAuthenticatedUser()
+    {
+        var mockSignInManager = CreateSignInManager();
+        var mockInteraction = new Mock<IIdentityServerInteractionService>();
+        mockInteraction
+            .Setup(i => i.GetLogoutContextAsync("logout-prompt", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LogoutRequest("https://client.local/iframe", new LogoutMessage()));
+        LogoutModel pageModel = new(mockSignInManager.Object, mockInteraction.Object, new Mock<IEventService>().Object)
+        {
+            PageContext = new PageContext { HttpContext = AuthenticatedContext() }
+        };
+
+        IActionResult result = await pageModel.OnGetAsync("logout-prompt");
+
+        Assert.IsType<PageResult>(result);
+        Assert.True(pageModel.ShowLogoutPrompt);
+        mockSignInManager.Verify(s => s.SignOutAsync(), Times.Never);
+    }
+
+    [Fact]
+    public async Task Should_HideLogoutPrompt_When_OnGetIsCalledByUnauthenticatedUser()
+    {
+        var mockSignInManager = CreateSignInManager();
+        LogoutModel pageModel = new(
+            mockSignInManager.Object,
+            new Mock<IIdentityServerInteractionService>().Object,
+            new Mock<IEventService>().Object)
+        {
+            PageContext = new PageContext { HttpContext = new DefaultHttpContext() }
+        };
+
+        IActionResult result = await pageModel.OnGetAsync(null);
+
+        Assert.IsType<PageResult>(result);
+        Assert.False(pageModel.ShowLogoutPrompt);
+    }
+
+    [Fact]
+    public async Task Should_RaiseLogoutEventAndSignOut_When_OnPostIsCalledByAuthenticatedUser()
+    {
+        var mockSignInManager = CreateSignInManager();
+        var mockInteraction = new Mock<IIdentityServerInteractionService>();
+        var mockEvents = new Mock<IEventService>();
+        mockInteraction
+            .Setup(i => i.GetLogoutContextAsync("logout-other", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LogoutRequest("https://client.local/iframe", new LogoutMessage { ClientId = "other-client" }));
+        LogoutModel pageModel = new(mockSignInManager.Object, mockInteraction.Object, mockEvents.Object)
+        {
+            LogoutId = "logout-other",
+            PageContext = new PageContext { HttpContext = AuthenticatedContext() }
+        };
+
+        IActionResult result = await pageModel.OnPostAsync();
+
+        Assert.IsType<PageResult>(result);
+        Assert.False(pageModel.ReturnToStaff);
+        mockEvents.Verify(e => e.RaiseAsync(
+            It.Is<UserLogoutSuccessEvent>(evt => evt.SubjectId == "user-1"),
+            It.IsAny<CancellationToken>()), Times.Once);
+        mockSignInManager.Verify(s => s.SignOutAsync(), Times.Once);
+    }
+
+    private static Mock<SignInManager<ApplicationUser>> CreateSignInManager() => new(
+        new Mock<UserManager<ApplicationUser>>(
+            new Mock<IUserStore<ApplicationUser>>().Object, null!, null!, null!, null!, null!, null!, null!, null!).Object,
+        new Mock<IHttpContextAccessor>().Object,
+        new Mock<IUserClaimsPrincipalFactory<ApplicationUser>>().Object,
+        null!, null!, null!, null!);
+
+    private static DefaultHttpContext AuthenticatedContext() => new()
+    {
+        User = new ClaimsPrincipal(new ClaimsIdentity([
+            new Claim("sub", "user-1"),
+            new Claim("name", "Alice")
+        ], "Cookies"))
+    };
 }
