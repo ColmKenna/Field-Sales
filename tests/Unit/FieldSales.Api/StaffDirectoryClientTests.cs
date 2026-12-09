@@ -65,6 +65,47 @@ public sealed class StaffDirectoryClientTests
         await Assert.ThrowsAsync<HttpRequestException>(() => Lookup(client).LookupAsync("test-token", ["rep"], default));
     }
 
+    [Fact]
+    public async Task Should_SendGetRequestToDirectory_When_ListingAllStaff()
+    {
+        HttpRequestMessage? captured = null;
+        using var client = Client(request =>
+        {
+            captured = request;
+            return Task.FromResult(Response([new("rep", "Colm", [BusinessRoles.FieldSalesperson], true)]));
+        });
+
+        IReadOnlyList<StaffDirectoryEntry> rows = await Lookup(client).ListAsync("test-token", CancellationToken.None);
+
+        Assert.NotNull(captured);
+        Assert.Equal(HttpMethod.Get, captured.Method);
+        Assert.Equal("https://identity.test/staff/directory", captured.RequestUri!.AbsoluteUri);
+        Assert.Equal("test-token", captured.Headers.Authorization?.Parameter);
+        Assert.Single(rows);
+    }
+
+    [Fact]
+    public async Task Should_ThrowArgumentException_When_LookupSubjectsAreEmptyOverLimitOrInvalid()
+    {
+        using var client = Client(_ => throw new InvalidOperationException("Must not send HTTP request."));
+        HttpStaffDirectory lookup = Lookup(client);
+        string[] tooMany = [.. Enumerable.Range(0, StaffDirectoryContract.MaximumSubjects + 1).Select(i => $"rep-{i}")];
+
+        await Assert.ThrowsAsync<ArgumentException>(() => lookup.LookupAsync("test-token", [], CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => lookup.LookupAsync("test-token", tooMany, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => lookup.LookupAsync("test-token", [" "], CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentException>(() => lookup.LookupAsync("test-token", ["rep\n1"], CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Should_ThrowInvalidOperationException_When_AuthorityIsMissing()
+    {
+        using var client = Client(_ => throw new InvalidOperationException("Must not send HTTP request."));
+        HttpStaffDirectory lookup = new(client, new ConfigurationBuilder().Build());
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => lookup.ListAsync("test-token", CancellationToken.None));
+    }
+
     private static HttpResponseMessage Response(StaffDirectoryEntry[] rows) => new(HttpStatusCode.OK) { Content = JsonContent.Create(rows) };
     private static HttpClient Client(Func<HttpRequestMessage, Task<HttpResponseMessage>> send) => new(new Handler(send));
     private static HttpStaffDirectory Lookup(HttpClient client) => new(client, new ConfigurationBuilder().AddInMemoryCollection(

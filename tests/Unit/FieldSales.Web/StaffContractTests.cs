@@ -40,4 +40,39 @@ public sealed class StaffContractTests
         Assert.False(principal.HasClaim("role", BusinessRoles.HeadOfficeUser));
         Assert.False(StaffRoleClaims.ReplaceBusinessRoles(principal, [BusinessRoles.SalesManager]).Changed);
     }
+
+    [Fact]
+    public void Should_ThrowInvalidDataException_When_ReplacingWithUnknownRole()
+    {
+        ClaimsPrincipal principal = new(new ClaimsIdentity([new Claim("sub", "staff")]));
+
+        Assert.Throws<InvalidDataException>(() => StaffRoleClaims.ReplaceBusinessRoles(principal, ["NotARole"]));
+    }
+
+    [Fact]
+    public void Should_RemoveBusinessRolesAcrossMultipleIdentities_When_ReplacingRoles()
+    {
+        ClaimsIdentity first = new([new Claim("role", BusinessRoles.HeadOfficeUser), new Claim("role", "SysAdmin")]);
+        ClaimsIdentity second = new([new Claim("role", BusinessRoles.SalesManager)]);
+        ClaimsPrincipal principal = new([first, second]);
+
+        StaffRoleReplacement change = StaffRoleClaims.ReplaceBusinessRoles(principal, [BusinessRoles.FieldSalesperson]);
+
+        Assert.True(change.Changed);
+        Assert.Equal([BusinessRoles.HeadOfficeUser, BusinessRoles.SalesManager], change.RemovedRoles);
+        Assert.True(principal.HasClaim("role", BusinessRoles.FieldSalesperson));
+        Assert.True(principal.HasClaim("role", "SysAdmin"));
+        Assert.False(principal.HasClaim("role", BusinessRoles.HeadOfficeUser));
+        Assert.False(principal.HasClaim("role", BusinessRoles.SalesManager));
+    }
+
+    [Fact]
+    public void Should_ReturnNullSubject_When_PrincipalOrSubClaimIsMissing()
+    {
+        ClaimsPrincipal? missingPrincipal = null;
+        ClaimsPrincipal withoutSub = new(new ClaimsIdentity([new Claim("name", "colm")]));
+
+        Assert.Null(missingPrincipal.GetStaffSubject());
+        Assert.Null(withoutSub.GetStaffSubject());
+    }
 }
