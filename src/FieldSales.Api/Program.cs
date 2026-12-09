@@ -88,7 +88,8 @@ builder.Services.AddKeyedScoped<FieldSales.ReferenceData.IReferenceUsageSource, 
 builder.Services.AddKeyedScoped<ReferenceCatalogueRegistry>(DirectoryTypeEndpoints.ServicesKey, (services, key) => new(
     services.GetKeyedServices<IReferenceListStore>(key), services.GetKeyedServices<FieldSales.ReferenceData.IReferenceUsageSource>(key)));
 builder.Services.AddKeyedScoped<FieldSales.ReferenceData.IReferenceUsageReader>(DirectoryTypeEndpoints.ServicesKey, (services, key) =>
-    new ReferenceUsageReader(services.GetRequiredKeyedService<ReferenceCatalogueRegistry>(key)));
+    new ReferenceUsageReader(services.GetRequiredKeyedService<ReferenceCatalogueRegistry>(key),
+        services.GetRequiredService<ILogger<ReferenceUsageReader>>()));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IReferenceListStore, BrandListStore>();
 builder.Services.AddScoped<IReferenceListStore, ProductProfileListStore>();

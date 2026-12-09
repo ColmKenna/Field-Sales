@@ -11,7 +11,8 @@ public sealed record ReferenceStoredItem(Guid Id, string Name, bool IsArchived,
 public interface IReferenceListStore
 {
     ReferenceListDefinition Definition { get; }
-    Task<IReadOnlyList<ReferenceStoredItem>> ListAsync(CancellationToken cancellationToken);
+    /// <param name="includeArchived">False to read only the active items, filtered in the database.</param>
+    Task<IReadOnlyList<ReferenceStoredItem>> ListAsync(CancellationToken cancellationToken, bool includeArchived = true);
     Task<ReferenceStoredItem?> FindAsync(Guid id, CancellationToken cancellationToken);
     Task<ReferenceStoredItem?> SaveAsync(Guid? id, string name, CancellationToken cancellationToken);
     Task<ReferenceMutationStatus> RetireAsync(Guid id, ReferenceAction action,
@@ -23,9 +24,13 @@ public class ReferenceListStore<T>(CatalogueDbContext db, ReferenceListDefinitio
     Func<string, T> create) : IReferenceListStore where T : NamedReferenceItem
 {
     public ReferenceListDefinition Definition { get; } = definition;
-    public async Task<IReadOnlyList<ReferenceStoredItem>> ListAsync(CancellationToken cancellationToken) =>
-        await db.Set<T>().AsNoTracking().OrderBy(item => item.Name)
+    public async Task<IReadOnlyList<ReferenceStoredItem>> ListAsync(CancellationToken cancellationToken, bool includeArchived = true)
+    {
+        IQueryable<T> items = db.Set<T>().AsNoTracking();
+        if (!includeArchived) items = items.Where(item => !item.IsArchived);
+        return await items.OrderBy(item => item.Name)
             .Select(item => new ReferenceStoredItem(item.Id, item.Name, item.IsArchived)).ToArrayAsync(cancellationToken);
+    }
     public async Task<ReferenceStoredItem?> FindAsync(Guid id, CancellationToken cancellationToken) =>
         await db.Set<T>().AsNoTracking().Where(item => item.Id == id)
             .Select(item => new ReferenceStoredItem(item.Id, item.Name, item.IsArchived)).SingleOrDefaultAsync(cancellationToken);

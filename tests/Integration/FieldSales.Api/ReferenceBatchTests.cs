@@ -3,6 +3,7 @@ using FieldSales.Api.Catalogue;
 using FieldSales.ReferenceData;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Logging.Abstractions;
 using Testcontainers.MsSql;
 
 namespace FieldSales.Api.Tests;
@@ -11,7 +12,7 @@ namespace FieldSales.Api.Tests;
 [Trait("Category", "Integration")]
 [Trait("Requires", "SqlServer")]
 [Trait("Area", "Catalogue")]
-public sealed class ReferenceBatchTests(SqlServerFixture fixture)
+public sealed class ReferenceBatchTests(SqlServerFixture fixture, SqlErrorSamples errors) : IClassFixture<SqlErrorSamples>
 {
     [Fact]
     public void Registry_RejectsMissingAndDuplicateSourcesAndResolvesUnknownKeys()
@@ -34,10 +35,54 @@ public sealed class ReferenceBatchTests(SqlServerFixture fixture)
         using var db = new CatalogueDbContext(new DbContextOptionsBuilder<CatalogueDbContext>()
             .UseSqlServer("Server=localhost;Database=unused;Integrated Security=True;TrustServerCertificate=True").Options);
         InvalidOperationException cause = new("source unavailable");
-        var reader = new ReferenceUsageReader(new([new BrandListStore(db)], [new FailedSource(cause)]));
+        var reader = new ReferenceUsageReader(new([new BrandListStore(db)], [new FailedSource(cause)]), NullLogger<ReferenceUsageReader>.Instance);
         var error = await Assert.ThrowsAsync<ReferenceUsageUnavailableException>(() =>
             reader.ReadManyAsync(ReferenceListKeys.Brands, [Guid.NewGuid()], CancellationToken.None));
         Assert.Same(cause, error.InnerException);
+    }
+
+    // Fix: a deadlock or a vanished reference is a conflict the caller retries or reports, not an unavailable usage check.
+    [Fact]
+    public async Task SourceDeadlockOrReferenceConflict_EscapesUnwrapped()
+    {
+        using var db = new CatalogueDbContext(new DbContextOptionsBuilder<CatalogueDbContext>()
+            .UseSqlServer("Server=localhost;Database=unused;Integrated Security=True;TrustServerCertificate=True").Options);
+        foreach (Exception cause in new Exception[] { errors.Deadlock, new DbUpdateException("save failed", errors.ForeignKey) })
+        {
+            var reader = new ReferenceUsageReader(new([new BrandListStore(db)], [new FailedSource(cause)]), NullLogger<ReferenceUsageReader>.Instance);
+            Assert.Same(cause, await Assert.ThrowsAnyAsync<Exception>(() =>
+                reader.ReadAsync(new(ReferenceListKeys.Brands, Guid.NewGuid()), CancellationToken.None)));
+            Assert.Same(cause, await Assert.ThrowsAnyAsync<Exception>(() =>
+                reader.ReadManyAsync(ReferenceListKeys.Brands, [Guid.NewGuid()], CancellationToken.None)));
+        }
+    }
+
+    [Fact]
+    public async Task BrandUsage_CountsEachProductOnceWhicheverRoleTheBrandHas()
+    {
+        await using var db = new CatalogueDbContext(new DbContextOptionsBuilder<CatalogueDbContext>()
+            .UseSqlServer(fixture.CreateConnectionString("BrandUsage")).Options);
+        await db.Database.MigrateAsync();
+        Category category = new CategoryTree([]).Add("category");
+        Brand brand = Brand.Create("brand"), other = Brand.Create("other"), unused = Brand.Create("unused");
+        Product Add(string code, Brand? primary, params Brand[] alternatives)
+        {
+            Product product = Product.Create(code, code, category.Id, 1, new(2026, 1, 1));
+            product.SetBrands(primary, alternatives);
+            return product;
+        }
+        db.AddRange(category, brand, other, unused,
+            Add("primary-only", brand), Add("alternative-only", other, brand), Add("both", brand, brand, other), Add("neither", other));
+        await db.SaveChangesAsync();
+        var source = new ProductBrandUsageSource(db);
+
+        long[] single = [(await source.CountAsync(new(ReferenceListKeys.Brands, brand.Id), default)).Count,
+            (await source.CountAsync(new(ReferenceListKeys.Brands, other.Id), default)).Count,
+            (await source.CountAsync(new(ReferenceListKeys.Brands, unused.Id), default)).Count];
+        var many = await source.CountManyAsync(ReferenceListKeys.Brands, [brand.Id, other.Id, unused.Id], default);
+
+        Assert.Equal([3L, 3L, 0L], single);
+        Assert.Equal(single, new[] { many[brand.Id].Count, many[other.Id].Count, many[unused.Id].Count });
     }
 
     [Fact]
@@ -66,7 +111,7 @@ public sealed class ReferenceBatchTests(SqlServerFixture fixture)
             [new BrandListStore(db), new ProductProfileListStore(db), new AttributeNameListStore(db), new SupplierListStore(db)],
             [new ProductBrandUsageSource(db), new ProductReferenceUsageSource(db)]);
         registry.ValidateRegistrations();
-        ReferenceUsageReader reader = new(registry);
+        ReferenceUsageReader reader = new(registry, NullLogger<ReferenceUsageReader>.Instance);
         counter.Reads = 0;
         var brands = await reader.ReadManyAsync(ReferenceListKeys.Brands,
             [primary.Id, alternative.Id, .. unused.Select(brand => brand.Id)], CancellationToken.None);

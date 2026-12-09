@@ -6,7 +6,8 @@ namespace FieldSales.Api.Catalogue;
 public sealed class ReferenceUsageUnavailableException(string message, Exception? inner = null)
     : Exception(message, inner);
 
-public sealed class ReferenceUsageReader(ReferenceCatalogueRegistry registry) : IReferenceUsageReader
+public sealed class ReferenceUsageReader(ReferenceCatalogueRegistry registry, ILogger<ReferenceUsageReader> logger)
+    : IReferenceUsageReader
 {
     public async Task<ReferenceUsage> ReadAsync(ReferenceItemKey item, CancellationToken cancellationToken)
     {
@@ -22,8 +23,8 @@ public sealed class ReferenceUsageReader(ReferenceCatalogueRegistry registry) : 
             }
             return new(counts);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        { throw new ReferenceUsageUnavailableException("Reference usage could not be checked.", exception); }
+        catch (Exception exception) when (IsUnavailable(exception))
+        { throw Unavailable(item.ListKey, exception); }
     }
 
     public async Task<IReadOnlyDictionary<Guid, ReferenceUsage>> ReadManyAsync(string listKey,
@@ -46,8 +47,19 @@ public sealed class ReferenceUsageReader(ReferenceCatalogueRegistry registry) : 
             }
             return counts.ToDictionary(entry => entry.Key, entry => new ReferenceUsage(entry.Value));
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        { throw new ReferenceUsageUnavailableException("Reference usage could not be checked.", exception); }
+        catch (Exception exception) when (IsUnavailable(exception))
+        { throw Unavailable(listKey, exception); }
+    }
+
+    // Cancellation stays cancellation. A deadlock or a vanished reference is a conflict: inside retirement the caller's execution
+    // strategy retries it or the endpoint reports it, so it must not be disguised as an unavailable usage check.
+    private static bool IsUnavailable(Exception exception) =>
+        exception is not OperationCanceledException && !SqlServerErrors.IsReferenceOrDeadlockConflict(exception);
+
+    private ReferenceUsageUnavailableException Unavailable(string listKey, Exception exception)
+    {
+        logger.LogWarning(exception, "Reference usage for {ListKey} could not be checked.", listKey);
+        return new("Reference usage could not be checked.", exception);
     }
 }
 
@@ -62,17 +74,21 @@ public sealed class ProductBrandUsageSource(CatalogueDbContext db) : IReferenceU
             .Select(product => new { ItemId = product.PrimaryBrandId!.Value, ProductId = product.Id });
         var alternatives = db.ProductAlternativeBrands.Where(link => ids.Contains(link.BrandId))
             .Select(link => new { ItemId = link.BrandId, ProductId = link.ProductId });
-        var counts = await primary.Concat(alternatives).Distinct().GroupBy(link => link.ItemId)
+        var counts = await primary.Union(alternatives).GroupBy(link => link.ItemId)
             .Select(group => new { Id = group.Key, Count = group.LongCount() })
             .ToDictionaryAsync(group => group.Id, group => group.Count, cancellationToken);
         return ids.Distinct().ToDictionary(id => id,
             id => new ReferenceCount(SourceKey, "product", "products", counts.GetValueOrDefault(id)));
     }
 
-    public async Task<ReferenceCount> CountAsync(ReferenceItemKey item, CancellationToken cancellationToken) =>
-        new(SourceKey, "product", "products", await db.Products.LongCountAsync(product =>
-            product.PrimaryBrandId == item.ItemId || product.AlternativeBrands.Any(link => link.BrandId == item.ItemId),
-            cancellationToken));
+    // A product with the brand in both roles is counted once: UNION removes the repeat.
+    public async Task<ReferenceCount> CountAsync(ReferenceItemKey item, CancellationToken cancellationToken)
+    {
+        IQueryable<Guid> primary = db.Products.Where(product => product.PrimaryBrandId == item.ItemId).Select(product => product.Id);
+        IQueryable<Guid> alternatives = db.ProductAlternativeBrands.Where(link => link.BrandId == item.ItemId).Select(link => link.ProductId);
+        long count = await primary.Union(alternatives).LongCountAsync(cancellationToken);
+        return new(SourceKey, "product", "products", count);
+    }
 }
 
 public sealed class ProductReferenceUsageSource(CatalogueDbContext db) : IReferenceUsageSource

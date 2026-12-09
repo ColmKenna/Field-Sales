@@ -62,11 +62,13 @@ public static class QuantityBreakRules
     {
         ArgumentNullException.ThrowIfNull(breaks);
         Dictionary<string, string[]> errors = [];
+        HashSet<decimal> seen = [];
         for (int index = 0; index < breaks.Count; index++)
         {
             QuantityBreakInput entry = breaks[index];
             string? quantity = entry.FromQuantity is decimal from ? ThresholdError(rules, from) : QuantityMessage;
-            if (quantity is null && breaks.Take(index).Any(earlier => earlier.FromQuantity == entry.FromQuantity))
+            // Equal thresholds are valid or invalid together, so remembering only valid ones still catches every repeat.
+            if (quantity is null && !seen.Add(entry.FromQuantity!.Value))
                 quantity = SameQuantityMessage;
             if (quantity is not null) errors[$"Breaks[{index}].FromQuantity"] = [quantity];
             if (entry.Price is not decimal price || !IsValidPrice(price)) errors[$"Breaks[{index}].Price"] = [PriceMessage];
