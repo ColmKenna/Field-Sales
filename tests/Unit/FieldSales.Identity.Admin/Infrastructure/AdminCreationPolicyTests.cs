@@ -12,9 +12,6 @@ namespace FieldSales.Identity.Admin.Tests.Infrastructure;
 public class AdminCreationPolicyTests
 {
     private const string Email = "configured@example.test";
-    private static Mock<UserManager<ApplicationUser>> Users() => new(Mock.Of<IUserStore<ApplicationUser>>(),
-        null!, null!, null!, null!, null!, null!, null!, null!);
-    private static Mock<RoleManager<IdentityRole>> Roles() => new(Mock.Of<IRoleStore<IdentityRole>>(), null!, null!, null!, null!);
     private static IConfiguration Configuration() => new ConfigurationBuilder().AddInMemoryCollection(
         new Dictionary<string, string?> { ["AdminBootstrap:Email"] = Email, ["AdminBootstrap:Password"] = "Password123!" }).Build();
 
@@ -23,8 +20,8 @@ public class AdminCreationPolicyTests
     [InlineData(false)]
     public async Task BootstrapUsesEmailAndSeedingUsesUsernameWithoutChangingExistingUsers(bool foundByEmail)
     {
-        var users = Users();
-        var roles = Roles();
+        var users = IdentityMockFactory.CreateUserManager();
+        var roles = IdentityMockFactory.CreateRoleManager();
         var existing = new ApplicationUser { UserName = "different-name", Email = Email };
         roles.Setup(r => r.RoleExistsAsync(Config.SysAdminRole)).ReturnsAsync(true);
         users.Setup(u => u.FindByEmailAsync(Email)).ReturnsAsync(foundByEmail ? existing : null);
@@ -52,8 +49,8 @@ public class AdminCreationPolicyTests
     [Fact]
     public async Task RoleCreationFailureLogsDuringBootstrapAndThrowsDuringSeeding()
     {
-        var users = Users();
-        var roles = Roles();
+        var users = IdentityMockFactory.CreateUserManager();
+        var roles = IdentityMockFactory.CreateRoleManager();
         roles.Setup(r => r.RoleExistsAsync(Config.SysAdminRole)).ReturnsAsync(false);
         roles.Setup(r => r.CreateAsync(It.IsAny<IdentityRole>()))
             .ReturnsAsync(IdentityResult.Failed(new IdentityError { Description = "Role failure" }));
@@ -73,7 +70,7 @@ public class AdminCreationPolicyTests
     [Fact]
     public async Task SharedCreationPreservesUserFieldsAndFailureResult()
     {
-        var users = Users();
+        var users = IdentityMockFactory.CreateUserManager();
         var failed = IdentityResult.Failed(new IdentityError { Description = "Creation failed" });
         users.Setup(u => u.CreateAsync(It.IsAny<ApplicationUser>(), "password")).ReturnsAsync(failed);
         var (user, result) = await AdminAccountCreation.CreateAsync(users.Object, Email, "Administrator", "password");

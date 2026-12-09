@@ -1,12 +1,9 @@
-using System.Security.Claims;
+using FieldSales.Identity.Admin.Tests.Infrastructure;
 using FieldSales.Identity.Pages.Admin.Users;
 using FieldSales.Identity.Services.Users;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
-using Microsoft.AspNetCore.Routing;
 using Moq;
 
 namespace FieldSales.Identity.Admin.Tests.Users;
@@ -17,24 +14,11 @@ public class UsersDetailsPageModelTests
 {
     private static DetailsModel CreateModel(Mock<IUserDetailsService> service, string? currentUserId = "admin")
     {
-        var httpContext = new DefaultHttpContext();
-        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(
-            currentUserId == null
-                ? Array.Empty<Claim>()
-                : new[] { new Claim(ClaimTypes.NameIdentifier, currentUserId) },
-            "test"));
-
-        var modelState = new ModelStateDictionary();
-        var actionContext = new ActionContext(httpContext, new RouteData(), new PageActionDescriptor(), modelState);
-        var pageContext = new PageContext(actionContext)
-        {
-            ViewData = new ViewDataDictionary(new EmptyModelMetadataProvider(), modelState)
-        };
-
+        (PageContext pageContext, TempDataDictionary tempData) = TestPageContextFactory.CreateWithUser(currentUserId);
         return new DetailsModel(service.Object)
         {
             PageContext = pageContext,
-            TempData = new TempDataDictionary(httpContext, Mock.Of<ITempDataProvider>())
+            TempData = tempData
         };
     }
 

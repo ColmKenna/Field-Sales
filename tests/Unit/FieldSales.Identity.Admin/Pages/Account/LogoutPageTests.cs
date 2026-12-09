@@ -2,10 +2,9 @@ using System.Security.Claims;
 using Duende.IdentityServer.Events;
 using Duende.IdentityServer.Models;
 using Duende.IdentityServer.Services;
-using FieldSales.Identity.Data;
+using FieldSales.Identity.Admin.Tests.Infrastructure;
 using FieldSales.Identity.Pages.Account;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Moq;
@@ -19,12 +18,7 @@ public class LogoutPageTests
     [Fact]
     public async Task OnPostAsync_WhenStaffFrontChannelCompletes_ReturnsToStaffEntry()
     {
-        var mockSignInManager = new Mock<SignInManager<ApplicationUser>>(
-            new Mock<UserManager<ApplicationUser>>(
-                new Mock<IUserStore<ApplicationUser>>().Object, null!, null!, null!, null!, null!, null!, null!, null!).Object,
-            new Mock<IHttpContextAccessor>().Object,
-            new Mock<IUserClaimsPrincipalFactory<ApplicationUser>>().Object,
-            null!, null!, null!, null!);
+        var mockSignInManager = IdentityMockFactory.CreateSignInManager();
         var interaction = new Mock<IIdentityServerInteractionService>();
         string logoutId = "staff-logout";
         interaction.Setup(i => i.GetLogoutContextAsync(logoutId, It.IsAny<CancellationToken>()))
@@ -48,12 +42,7 @@ public class LogoutPageTests
     [Fact]
     public async Task OnPostAsync_WhenSignOutIFrameUrlExists_ReturnsPageResultWithIFrameUrl()
     {
-        var mockSignInManager = new Mock<SignInManager<ApplicationUser>>(
-            new Mock<UserManager<ApplicationUser>>(
-                new Mock<IUserStore<ApplicationUser>>().Object, null!, null!, null!, null!, null!, null!, null!, null!).Object,
-            new Mock<IHttpContextAccessor>().Object,
-            new Mock<IUserClaimsPrincipalFactory<ApplicationUser>>().Object,
-            null!, null!, null!, null!);
+        var mockSignInManager = IdentityMockFactory.CreateSignInManager();
 
         var mockInteraction = new Mock<IIdentityServerInteractionService>();
         var mockEvents = new Mock<IEventService>();
@@ -81,12 +70,7 @@ public class LogoutPageTests
     [Fact]
     public async Task OnPostAsync_WhenNoSignOutIFrameUrlAndPostLogoutRedirectUriExists_RedirectsToUri()
     {
-        var mockSignInManager = new Mock<SignInManager<ApplicationUser>>(
-            new Mock<UserManager<ApplicationUser>>(
-                new Mock<IUserStore<ApplicationUser>>().Object, null!, null!, null!, null!, null!, null!, null!, null!).Object,
-            new Mock<IHttpContextAccessor>().Object,
-            new Mock<IUserClaimsPrincipalFactory<ApplicationUser>>().Object,
-            null!, null!, null!, null!);
+        var mockSignInManager = IdentityMockFactory.CreateSignInManager();
 
         var mockInteraction = new Mock<IIdentityServerInteractionService>();
         var mockEvents = new Mock<IEventService>();
@@ -113,12 +97,7 @@ public class LogoutPageTests
     [Fact]
     public async Task OnPostAsync_WhenNoIFrameAndNoRedirectUri_ReturnsPageResult()
     {
-        var mockSignInManager = new Mock<SignInManager<ApplicationUser>>(
-            new Mock<UserManager<ApplicationUser>>(
-                new Mock<IUserStore<ApplicationUser>>().Object, null!, null!, null!, null!, null!, null!, null!, null!).Object,
-            new Mock<IHttpContextAccessor>().Object,
-            new Mock<IUserClaimsPrincipalFactory<ApplicationUser>>().Object,
-            null!, null!, null!, null!);
+        var mockSignInManager = IdentityMockFactory.CreateSignInManager();
 
         var mockInteraction = new Mock<IIdentityServerInteractionService>();
         var mockEvents = new Mock<IEventService>();
@@ -145,7 +124,7 @@ public class LogoutPageTests
     [Fact]
     public async Task Should_AutoSignOutAndSkipPrompt_When_OnGetReceivesShowSignoutPromptFalse()
     {
-        var mockSignInManager = CreateSignInManager();
+        var mockSignInManager = IdentityMockFactory.CreateSignInManager();
         var mockInteraction = new Mock<IIdentityServerInteractionService>();
         var mockEvents = new Mock<IEventService>();
         mockInteraction
@@ -170,7 +149,7 @@ public class LogoutPageTests
     [Fact]
     public async Task Should_ShowLogoutPrompt_When_OnGetIsCalledByAuthenticatedUser()
     {
-        var mockSignInManager = CreateSignInManager();
+        var mockSignInManager = IdentityMockFactory.CreateSignInManager();
         var mockInteraction = new Mock<IIdentityServerInteractionService>();
         mockInteraction
             .Setup(i => i.GetLogoutContextAsync("logout-prompt", It.IsAny<CancellationToken>()))
@@ -190,7 +169,7 @@ public class LogoutPageTests
     [Fact]
     public async Task Should_HideLogoutPrompt_When_OnGetIsCalledByUnauthenticatedUser()
     {
-        var mockSignInManager = CreateSignInManager();
+        var mockSignInManager = IdentityMockFactory.CreateSignInManager();
         LogoutModel pageModel = new(
             mockSignInManager.Object,
             new Mock<IIdentityServerInteractionService>().Object,
@@ -208,7 +187,7 @@ public class LogoutPageTests
     [Fact]
     public async Task Should_RaiseLogoutEventAndSignOut_When_OnPostIsCalledByAuthenticatedUser()
     {
-        var mockSignInManager = CreateSignInManager();
+        var mockSignInManager = IdentityMockFactory.CreateSignInManager();
         var mockInteraction = new Mock<IIdentityServerInteractionService>();
         var mockEvents = new Mock<IEventService>();
         mockInteraction
@@ -229,13 +208,6 @@ public class LogoutPageTests
             It.IsAny<CancellationToken>()), Times.Once);
         mockSignInManager.Verify(s => s.SignOutAsync(), Times.Once);
     }
-
-    private static Mock<SignInManager<ApplicationUser>> CreateSignInManager() => new(
-        new Mock<UserManager<ApplicationUser>>(
-            new Mock<IUserStore<ApplicationUser>>().Object, null!, null!, null!, null!, null!, null!, null!, null!).Object,
-        new Mock<IHttpContextAccessor>().Object,
-        new Mock<IUserClaimsPrincipalFactory<ApplicationUser>>().Object,
-        null!, null!, null!, null!);
 
     private static DefaultHttpContext AuthenticatedContext() => new()
     {

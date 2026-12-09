@@ -1,13 +1,11 @@
+using FieldSales.Identity.Admin.Tests.Infrastructure;
 using FieldSales.Identity.Configuration;
 using FieldSales.Identity.Pages.Admin.Roles;
 using FieldSales.Identity.Services.Roles;
 using FieldSales.Identity.Services.Validation;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
 using Moq;
 
@@ -22,21 +20,8 @@ public class RolesPageModelTests
 
     private readonly Mock<IRoleService> _roleServiceMock = new();
 
-    private static (PageContext PageContext, TempDataDictionary TempData) CreatePageContext()
-    {
-        var httpContext = new DefaultHttpContext();
-        var modelState = new ModelStateDictionary();
-        var actionContext = new ActionContext(httpContext, new RouteData(), new PageActionDescriptor(), modelState);
-        var modelMetadataProvider = new EmptyModelMetadataProvider();
-        var viewData = new ViewDataDictionary(modelMetadataProvider, modelState);
-        var tempData = new TempDataDictionary(httpContext, Mock.Of<ITempDataProvider>());
-        var pageContext = new PageContext(actionContext)
-        {
-            ViewData = viewData
-        };
-
-        return (pageContext, tempData);
-    }
+    private static (PageContext PageContext, TempDataDictionary TempData) CreatePageContext() =>
+        TestPageContextFactory.Create();
 
     [Fact]
     public async Task IndexModel_OnGetAsync_PopulatesRoles()

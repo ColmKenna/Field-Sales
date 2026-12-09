@@ -1,11 +1,9 @@
+using FieldSales.Identity.Admin.Tests.Infrastructure;
 using FieldSales.Identity.Pages.Admin.Users;
 using FieldSales.Identity.Services.Users;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
-using Microsoft.AspNetCore.Routing;
 using Moq;
 
 namespace FieldSales.Identity.Admin.Tests.Users;
@@ -23,18 +21,11 @@ public class ResetPasswordPageModelTests
 
     private static ResetPasswordModel CreateModel(Mock<IUserDetailsService> service)
     {
-        var httpContext = new DefaultHttpContext();
-        var modelState = new ModelStateDictionary();
-        var pageContext =
-            new PageContext(new ActionContext(httpContext, new RouteData(), new PageActionDescriptor(), modelState))
-            {
-                ViewData = new ViewDataDictionary(new EmptyModelMetadataProvider(), modelState)
-            };
-
+        (PageContext pageContext, TempDataDictionary tempData) = TestPageContextFactory.Create();
         return new ResetPasswordModel(service.Object)
         {
             PageContext = pageContext,
-            TempData = new TempDataDictionary(httpContext, Mock.Of<ITempDataProvider>())
+            TempData = tempData
         };
     }
 

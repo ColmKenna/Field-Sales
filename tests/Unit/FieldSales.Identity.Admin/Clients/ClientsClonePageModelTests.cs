@@ -1,12 +1,10 @@
+using FieldSales.Identity.Admin.Tests.Infrastructure;
 using FieldSales.Identity.Pages.Admin.Clients;
 using FieldSales.Identity.Services.Clients;
 using FieldSales.Identity.Services.SecretReveals;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Mvc.ViewFeatures;
-using Microsoft.AspNetCore.Routing;
 using Moq;
 
 namespace FieldSales.Identity.Admin.Tests.Clients;
@@ -29,19 +27,12 @@ public class ClientsClonePageModelTests
         Mock<IClientOverviewService> detailsService,
         Mock<ISecretRevealService>? revealService = null)
     {
-        var httpContext = new DefaultHttpContext();
-        var modelState = new ModelStateDictionary();
-        var pageContext =
-            new PageContext(new ActionContext(httpContext, new RouteData(), new PageActionDescriptor(), modelState))
-            {
-                ViewData = new ViewDataDictionary(new EmptyModelMetadataProvider(), modelState)
-            };
-
+        (PageContext pageContext, TempDataDictionary tempData) = TestPageContextFactory.Create();
         return new CloneModel(createService.Object, detailsService.Object,
             (revealService ?? new Mock<ISecretRevealService>()).Object)
         {
             PageContext = pageContext,
-            TempData = new TempDataDictionary(httpContext, Mock.Of<ITempDataProvider>())
+            TempData = tempData
         };
     }
 
