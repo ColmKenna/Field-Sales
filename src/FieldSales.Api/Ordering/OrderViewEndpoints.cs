@@ -80,7 +80,7 @@ public static partial class OrderViewEndpoints
         // The day's Locations and reps name the filter choices, every row and the Locations a search can match.
         var present = await orders.Select(order => new { order.LocationId, order.CapturingRep }).Distinct().ToArrayAsync(cancellationToken);
         IReadOnlyDictionary<Guid, string> locations = await LocationNamesAsync(directory, [.. present.Select(item => item.LocationId)], cancellationToken);
-        IReadOnlyDictionary<string, string>? reps = await RepNamesAsync(http, staff, [.. present.Select(item => item.CapturingRep)], logger, cancellationToken);
+        IReadOnlyDictionary<string, string>? reps = await StaffNames.ReadAsync(http, staff, [.. present.Select(item => item.CapturingRep)], logger, cancellationToken);
         if (reps is null) return RepNamesUnavailable();
 
         if (location is Guid chosenLocation) orders = orders.Where(order => order.LocationId == chosenLocation);
@@ -163,7 +163,7 @@ public static partial class OrderViewEndpoints
         IReadOnlyDictionary<Guid, string> locations = await LocationNamesAsync(directory, [order.LocationId], cancellationToken);
         // Head office's own names, for who held or rejected the order, come from the same lookup.
         string[] people = [order.CapturingRep, .. new[] { order.HeldBy, order.RejectedBy }.OfType<string>()];
-        IReadOnlyDictionary<string, string>? names = await RepNamesAsync(http, staff, people, logger, cancellationToken);
+        IReadOnlyDictionary<string, string>? names = await StaffNames.ReadAsync(http, staff, people, logger, cancellationToken);
         if (names is null) return RepNamesUnavailable();
         string Name(string subject) => names.GetValueOrDefault(subject, subject);
 
@@ -227,31 +227,6 @@ public static partial class OrderViewEndpoints
     private static string LocationName(IReadOnlyDictionary<Guid, string> locations, Guid id) =>
         locations.GetValueOrDefault(id, "Unknown Location");
 
-    /// <summary>Each rep's display name from the staff directory, read with the caller's token; a rep the directory doesn't
-    /// know reads as their subject. Empty when the directory can't be read.</summary>
-    private static async Task<IReadOnlyDictionary<string, string>?> RepNamesAsync(HttpContext http, IStaffDirectory staff,
-        string[] subjects, ILogger logger, CancellationToken cancellationToken)
-    {
-        string[] valid = [.. subjects.Where(StaffDirectoryContract.ValidSubject).Distinct(StringComparer.Ordinal)];
-        Dictionary<string, string> names = new(StringComparer.Ordinal);
-        if (valid.Length == 0) return names;
-        string authorization = http.Request.Headers.Authorization.ToString();
-        if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return null;
-        try
-        {
-            foreach (string[] batch in valid.Chunk(StaffDirectoryContract.MaximumSubjects))
-                foreach (var entry in StaffDirectoryContract.Validate(
-                             await staff.LookupAsync(authorization["Bearer ".Length..].Trim(), batch, cancellationToken)).Values)
-                    names[entry.Subject] = entry.DisplayName;
-        }
-        catch (Exception exception) when (!cancellationToken.IsCancellationRequested) // A timeout is an outage.
-        {
-            logger.LogWarning(exception, "Rep names could not be read from the staff directory.");
-            return null;
-        }
-        foreach (string subject in valid) names.TryAdd(subject, subject);
-        return names;
-    }
 
     private static IResult RepNamesUnavailable() =>
         Results.Problem("Rep names could not be read. Try again shortly.", statusCode: StatusCodes.Status503ServiceUnavailable);

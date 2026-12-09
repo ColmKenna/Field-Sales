@@ -43,7 +43,8 @@ public sealed class PercentageTierCharacterisationTests(SqlServerFixture sql, Ta
 
     private sealed record Shelf(Guid Spf30, Guid HandCream, Guid Sudocrem);
 
-    // A catalogue at WI-060's schema with three products, and a way to write tier rows exactly as WI-060 stored them.
+    // A catalogue at WI-060's schema with three products, and a way to write tier rows exactly as WI-060 stored them. Products are
+    // written with SQL in that schema's columns, because today's Product mapping carries columns later migrations add.
     private async Task<(DbContextOptions<CatalogueDbContext> Options, Shelf Shelf)> WI060CatalogueAsync(string name)
     {
         DbContextOptions<CatalogueDbContext> options = new DbContextOptionsBuilder<CatalogueDbContext>()
@@ -52,15 +53,21 @@ public sealed class PercentageTierCharacterisationTests(SqlServerFixture sql, Ta
         await db.GetService<IMigrator>().MigrateAsync(WithPercentageTiers);
         Category suncare = new CategoryTree([]).Add("Suncare");
         db.Categories.Add(suncare);
-        Product Add(string code, string product, decimal price)
-        {
-            Product created = Product.Create(code, product, suncare.Id, price, new DateOnly(2026, 9, 1));
-            db.Products.Add(created);
-            return created;
-        }
-        Shelf shelf = new(Add("SUN-030", "SPF30 Sun Lotion 200ml", 12.50m).Id, Add("HAND-75", "Hand Cream 75ml", 4.00m).Id,
-            Add("SUDO-125", "Sudocrem 125g", 4.85m).Id);
         await db.SaveChangesAsync();
+        async Task<Guid> AddAsync(string code, string product, decimal price)
+        {
+            Guid id = Guid.NewGuid();
+            await db.Database.ExecuteSqlRawAsync(
+                "INSERT INTO Products (Id, CategoryId, Code, Name, Unit) VALUES (@id, @category, @code, @name, 'Each')",
+                new SqlParameter("@id", id), new SqlParameter("@category", suncare.Id), new SqlParameter("@code", code),
+                new SqlParameter("@name", product));
+            await db.Database.ExecuteSqlRawAsync(
+                "INSERT INTO ProductBasePrices (ProductId, EffectiveFrom, Amount) VALUES (@id, @from, @amount)",
+                new SqlParameter("@id", id), new SqlParameter("@from", new DateTime(2026, 9, 1)), new SqlParameter("@amount", price));
+            return id;
+        }
+        Shelf shelf = new(await AddAsync("SUN-030", "SPF30 Sun Lotion 200ml", 12.50m), await AddAsync("HAND-75", "Hand Cream 75ml", 4.00m),
+            await AddAsync("SUDO-125", "Sudocrem 125g", 4.85m));
         return (options, shelf);
     }
 

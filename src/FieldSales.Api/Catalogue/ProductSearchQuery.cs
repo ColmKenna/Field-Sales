@@ -1,3 +1,4 @@
+using FieldSales.Catalogue.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Api.Catalogue;
@@ -43,8 +44,7 @@ public static class ProductSearchQuery
             return new ProductSearchItem(product.Id, product.Code, product.Name,
                 tree.Breadcrumb(product.CategoryId).Select(part => new FieldSales.Catalogue.Contracts.CategoryBreadcrumbSegment(part.Id, part.Name)).ToArray(),
                 product.PrimaryBrandId is Guid primary ? byBrand[primary] : null,
-                // Availability is introduced by E8; every product in the current model is Active.
-                "Active", product.Unit, price is null ? null : new ProductPriceItem(price.EffectiveFrom, price.Amount));
+                ProductAvailabilityText.Label(ProductOrderability.Of(product.AvailabilityFacts), today), product.Unit, price is null ? null : new ProductPriceItem(price.EffectiveFrom, price.Amount));
         }).ToArray();
         var choices = categories.Select(category => new ProductCategoryChoice(category.Id, tree.Path(category.Id)))
             .OrderBy(choice => choice.Path, StringComparer.OrdinalIgnoreCase).ThenBy(choice => choice.Id).ToArray();

@@ -1,0 +1,39 @@
+@page "/HeadOffice/Products/{id:guid}/Availability"
+@model FieldSales.Web.Pages.HeadOffice.Products.AvailabilityModel
+@using System.Globalization
+@{
+    ViewData["Title"] = "Availability - " + Model.Details.Product.Name;
+    bool temporarily = Model.State == ProductAvailabilityState.TemporarilyUnavailable;
+}
+<p><a asp-page="Detail" asp-route-id="@Model.Details.Product.Id">Back to @Model.Details.Product.Name</a></p>
+<h1>Availability - @Model.Details.Product.Name</h1>
+<p class="availability-now">Now: <strong>@Model.Current.Label</strong>@(Model.Current.IsOrderable ? "" : " · can't be ordered")</p>
+@if (Model.Current.ChangedUtc is { } changed)
+{
+    <p class="availability-changed">Last changed @changed.ToString("d MMM yyyy", CultureInfo.InvariantCulture) by @Model.Current.ChangedBy</p>
+}
+<form method="post" class="product-form availability-panel">
+    <div asp-validation-summary="ModelOnly" role="alert"></div>
+    <input type="hidden" asp-for="CurrentState" />
+    <input type="hidden" asp-for="CurrentExpectedBack" />
+    <fieldset>
+        <legend>Availability</legend>
+        <span asp-validation-for="State" role="alert"></span>
+        <div class="availability-choice">
+            <input type="radio" id="state-active" name="State" value="@ProductAvailabilityState.Active" checked="@(Model.State == ProductAvailabilityState.Active)" />
+            <label for="state-active">Active</label>
+        </div>
+        <div class="availability-choice">
+            <input type="radio" id="state-temporarily" name="State" value="@ProductAvailabilityState.TemporarilyUnavailable" checked="@temporarily" />
+            <label for="state-temporarily">Temporarily unavailable</label>
+            <div class="choice-extra">
+                <label asp-for="ExpectedBack">Expected back (optional)</label>
+                <input asp-for="ExpectedBack" type="date" aria-describedby="expected-back-note" />
+                <span asp-validation-for="ExpectedBack" role="alert"></span>
+                <p id="expected-back-note">Shown as "Back in stock around" the date. Without one it reads "Temporarily out of stock". It can't be ordered either way.</p>
+            </div>
+        </div>
+    </fieldset>
+    <button type="submit" class="button">Save availability</button>
+    <a asp-page="Detail" asp-route-id="@Model.Details.Product.Id">Cancel</a>
+</form>
