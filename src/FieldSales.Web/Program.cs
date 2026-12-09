@@ -36,7 +36,7 @@ builder.Services.AddScoped<StaffAreaService>();
 builder.Services.AddSingleton<AccessChangedTokenService>();
 builder.Services.AddSingleton<FieldSales.Web.Coverage.PermissionRemovalReviews>();
 builder.Services.AddSingleton<IPostConfigureOptions<CookieAuthenticationOptions>, TicketStoreCookieOptions>();
-builder.Services.AddHttpClient();
+builder.Services.AddHttpClient(StaffCookieEvents.TokenClientName).AddSafeReadResilience();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddHttpClient<CatalogueApiClient>((services, client) =>
     client.BaseAddress = new Uri(services.GetRequiredService<IConfiguration>().Required("StaffApi:BaseUrl", "StaffApi:BaseUrl is required.", allowBlank: true))).AddSafeReadResilience();
