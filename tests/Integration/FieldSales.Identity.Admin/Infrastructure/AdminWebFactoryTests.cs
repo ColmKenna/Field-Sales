@@ -20,17 +20,6 @@ public sealed class AdminWebFactoryTests
     ];
 
     [Fact]
-    public void Should_NotMutateProcessEnvironmentVariables_When_FactoryIsInstantiatedAndUsed()
-    {
-        var before = CaptureEnvironment();
-        using (var factory = new AdminWebFactory())
-        {
-            AssertEnvironmentUnchanged(before);
-        }
-        AssertEnvironmentUnchanged(before);
-    }
-
-    [Fact]
     public async Task Should_ProvideRequiredConfigurationInMemory_When_HostIsStarted()
     {
         var before = CaptureEnvironment();

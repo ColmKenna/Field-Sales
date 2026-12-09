@@ -78,8 +78,17 @@ public sealed class OrderAnnotationRulesTests
     }
 
     [Fact] // D4 against the stored column: the longest note fits in an annotation.
-    public void Should_FitTheLongestNote_When_ItIsRecordedAsAnAnnotation() =>
-        Assert.True($"{RepFlaggedAnnotator.Label} — {new string('x', OrderRepFlag.MaximumNoteLength)}".Length <= OrderAnnotation.MaximumTextLength);
+    public async Task Should_FitTheLongestNote_When_ItIsRecordedAsAnAnnotation()
+    {
+        OrderAnnotations annotations = new([new RepFlaggedAnnotator()], new Recording());
+        OrderAnnotationContext order = Order();
+        order = order with { Captured = order.Captured with { Flag = new OrderRepFlag(new string('x', OrderRepFlag.MaximumNoteLength)) } };
+
+        OrderAnnotation annotation = Assert.Single(await annotations.AnnotateAsync(order, Accepted, CancellationToken.None));
+
+        Assert.Equal(RepFlaggedAnnotator.Kind, annotation.Kind);
+        Assert.True(annotation.Text.Length <= OrderAnnotation.MaximumTextLength);
+    }
 
     [Theory]
     [InlineData(-1, false)]

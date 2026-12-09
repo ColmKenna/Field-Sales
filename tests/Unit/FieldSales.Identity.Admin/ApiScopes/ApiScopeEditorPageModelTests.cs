@@ -102,8 +102,9 @@ public class ApiScopeEditorPageModelTests
     public async Task OnPostSaveAsync_ServiceReportsNotFound_ReturnsNotFound()
     {
         var mock = new Mock<IApiScopeEditorService>();
-        mock.Setup(s =>
-                s.UpdateBasicsAsync("gone.scope", null, null, true, false, false, true, It.IsAny<CancellationToken>()))
+        var expectedCommand = new UpdateApiScopeBasicsCommand(
+            ScopeName.Create("gone.scope"), null, null, true, false, false, true);
+        mock.Setup(s => s.UpdateBasicsAsync(expectedCommand, It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
         var model = new EditModel(mock.Object) { Name = "gone.scope", Input = new EditInputModel() };
@@ -111,6 +112,7 @@ public class ApiScopeEditorPageModelTests
         IActionResult result = await model.OnPostSaveAsync(CancellationToken.None);
 
         Assert.IsType<NotFoundResult>(result);
+        mock.Verify(s => s.UpdateBasicsAsync(expectedCommand, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -133,8 +135,8 @@ public class ApiScopeEditorPageModelTests
         Assert.IsType<PageResult>(result);
         Assert.Same(editor, model.Editor);
         mock.Verify(
-            s => s.UpdateBasicsAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<bool>(),
-                It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+            s => s.UpdateBasicsAsync(It.IsAny<UpdateApiScopeBasicsCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     // ---------- OnPostAddClaimAsync ----------

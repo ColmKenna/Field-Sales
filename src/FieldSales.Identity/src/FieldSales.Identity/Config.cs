@@ -29,6 +29,17 @@ public sealed record TokenLifetimes(
         AccessTokenLifetimeSeconds: 3600,
         IdentityTokenLifetimeSeconds: 300,
         AuthorizationCodeLifetimeSeconds: 300);
+
+    public static TokenLifetimes FromConfiguration(IConfiguration configuration) => new(
+        configuration.GetValue(
+            "IdentityServer:TokenLifetimes:AccessTokenLifetimeSeconds",
+            Default.AccessTokenLifetimeSeconds),
+        configuration.GetValue(
+            "IdentityServer:TokenLifetimes:IdentityTokenLifetimeSeconds",
+            Default.IdentityTokenLifetimeSeconds),
+        configuration.GetValue(
+            "IdentityServer:TokenLifetimes:AuthorizationCodeLifetimeSeconds",
+            Default.AuthorizationCodeLifetimeSeconds));
 }
 
 public static class Config

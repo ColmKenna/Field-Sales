@@ -25,9 +25,14 @@ namespace FieldSales.Identity.Admin.Tests.Infrastructure;
 
 public class AdminWebFactory : WebApplicationFactory<Program>
 {
+    private readonly string _connectionString;
     private SqliteConnection _connection = default!;
     public ConfigurationDbCommandCounter ConfigurationCommands { get; } = new();
     public ConfigurationDbCommandCounter PersistedGrantCommands { get; } = new();
+
+    public AdminWebFactory() : this("DataSource=:memory:") { }
+
+    internal AdminWebFactory(string sqliteConnectionString) => _connectionString = sqliteConnectionString;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -57,7 +62,7 @@ public class AdminWebFactory : WebApplicationFactory<Program>
             });
         });
 
-        _connection = new SqliteConnection("DataSource=:memory:");
+        _connection = new SqliteConnection(_connectionString);
         _connection.Open();
 
         builder.ConfigureLogging(logging => logging.ClearProviders());
@@ -135,21 +140,35 @@ public class AdminWebFactory : WebApplicationFactory<Program>
         // schema must already exist on the shared SQLite connection *before* base.CreateHost is
         // called, or the seed step fails with "no such table: AspNetRoles". Create it directly
         // against the connection here, independent of the DI container that base.CreateHost builds.
-        DbContextOptions<ApplicationDbContext> bootstrapOptions =
-            new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(_connection).Options;
-        using (var bootstrapDb = new ApplicationDbContext(bootstrapOptions)) bootstrapDb.Database.EnsureCreated();
+        if (!HasTable(_connection, "AspNetRoles"))
+        {
+            DbContextOptions<ApplicationDbContext> bootstrapOptions =
+                new DbContextOptionsBuilder<ApplicationDbContext>().UseSqlite(_connection).Options;
+            using (var bootstrapDb = new ApplicationDbContext(bootstrapOptions)) bootstrapDb.Database.EnsureCreated();
+        }
 
         IHost host = base.CreateHost(builder);
 
         using IServiceScope scope = host.Services.CreateScope();
-        scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Database.EnsureCreated();
+        if (!HasTable(_connection, "AspNetRoles"))
+            scope.ServiceProvider.GetRequiredService<ApplicationDbContext>().Database.EnsureCreated();
 
         // EnsureCreated() short-circuits when any table already exists. All contexts share
         // this test-only SQLite connection, so create the other two models explicitly.
-        CreateTablesForSharedConnection(scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>());
-        CreateTablesForSharedConnection(scope.ServiceProvider.GetRequiredService<PersistedGrantDbContext>());
+        if (!HasTable(_connection, "Clients"))
+            CreateTablesForSharedConnection(scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>());
+        if (!HasTable(_connection, "PersistedGrants"))
+            CreateTablesForSharedConnection(scope.ServiceProvider.GetRequiredService<PersistedGrantDbContext>());
 
         return host;
+    }
+
+    private static bool HasTable(SqliteConnection connection, string tableName)
+    {
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = $name;";
+        command.Parameters.AddWithValue("$name", tableName);
+        return command.ExecuteScalar() is not null;
     }
 
     private static void CreateTablesForSharedConnection(DbContext context)

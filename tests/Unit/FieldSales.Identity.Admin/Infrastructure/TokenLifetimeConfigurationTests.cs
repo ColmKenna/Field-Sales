@@ -49,16 +49,7 @@ public class TokenLifetimeConfigurationTests
             })
             .Build();
 
-        var tokenLifetimes = new TokenLifetimes(
-            configuration.GetValue(
-                "IdentityServer:TokenLifetimes:AccessTokenLifetimeSeconds",
-                TokenLifetimes.Default.AccessTokenLifetimeSeconds),
-            configuration.GetValue(
-                "IdentityServer:TokenLifetimes:IdentityTokenLifetimeSeconds",
-                TokenLifetimes.Default.IdentityTokenLifetimeSeconds),
-            configuration.GetValue(
-                "IdentityServer:TokenLifetimes:AuthorizationCodeLifetimeSeconds",
-                TokenLifetimes.Default.AuthorizationCodeLifetimeSeconds));
+        TokenLifetimes tokenLifetimes = TokenLifetimes.FromConfiguration(configuration);
 
         Assert.Equal(new TokenLifetimes(900, 120, 180), tokenLifetimes);
     }
@@ -68,16 +59,7 @@ public class TokenLifetimeConfigurationTests
     {
         IConfiguration configuration = new ConfigurationBuilder().Build();
 
-        var tokenLifetimes = new TokenLifetimes(
-            configuration.GetValue(
-                "IdentityServer:TokenLifetimes:AccessTokenLifetimeSeconds",
-                TokenLifetimes.Default.AccessTokenLifetimeSeconds),
-            configuration.GetValue(
-                "IdentityServer:TokenLifetimes:IdentityTokenLifetimeSeconds",
-                TokenLifetimes.Default.IdentityTokenLifetimeSeconds),
-            configuration.GetValue(
-                "IdentityServer:TokenLifetimes:AuthorizationCodeLifetimeSeconds",
-                TokenLifetimes.Default.AuthorizationCodeLifetimeSeconds));
+        TokenLifetimes tokenLifetimes = TokenLifetimes.FromConfiguration(configuration);
 
         Assert.Equal(TokenLifetimes.Default, tokenLifetimes);
     }

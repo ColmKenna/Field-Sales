@@ -39,9 +39,9 @@ public class IdentityResourceEditorPageModelTests
         Assert.IsType<PageResult>(result);
         Assert.Equal("Profile", model.Editor.DisplayName);
         Assert.Null(model.Input.DisplayName);
-        service.Verify(s => s.UpdateBasicsAsync(
-            It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<bool>(),
-            It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+        service.Verify(
+            s => s.UpdateBasicsAsync(It.IsAny<UpdateIdentityResourceBasicsCommand>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     [Fact]

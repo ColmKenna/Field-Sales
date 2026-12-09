@@ -100,9 +100,9 @@ public sealed class WarehouseReleaseClientTests
     {
         using CancellationTokenSource cancelled = new();
         await cancelled.CancelAsync();
-        StubWarehouse warehouse = new(_ => throw new TaskCanceledException());
+        StubWarehouse warehouse = new((_, ct) => throw new TaskCanceledException("canceled", null, ct));
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Client(warehouse).SendAsync(ReleaseId, Body, cancelled.Token));
+        await Assert.ThrowsAsync<TaskCanceledException>(() => Client(warehouse).SendAsync(ReleaseId, Body, cancelled.Token));
     }
 
     [Fact]
@@ -132,15 +132,19 @@ public sealed class WarehouseReleaseClientTests
     private static HttpResponseMessage Json(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 
-    private sealed class StubWarehouse(Func<HttpRequestMessage, HttpResponseMessage> answer) : HttpMessageHandler
+    private sealed class StubWarehouse(Func<HttpRequestMessage, CancellationToken, HttpResponseMessage> answer) : HttpMessageHandler
     {
+        public StubWarehouse(Func<HttpRequestMessage, HttpResponseMessage> answer)
+            : this((request, _) => answer(request))
+        {
+        }
+
         public List<(HttpRequestMessage Request, string Body)> Received { get; } = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            Received.Add((request, await request.Content!.ReadAsStringAsync(cancellationToken)));
-            return answer(request);
+            Received.Add((request, await request.Content!.ReadAsStringAsync(CancellationToken.None)));
+            return answer(request, cancellationToken);
         }
     }
 }
