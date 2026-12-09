@@ -1,6 +1,6 @@
-using System.Net;
 using FieldSales.Directory.Contracts;
 using FieldSales.Web.Directory;
+using FieldSales.Web.Presentation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -35,8 +35,7 @@ public sealed class LinkModel(DirectoryApiClient directory) : PageModel
                     : result.Value.AutomaticallyMadeMain ? "First active contact made Main automatically." : "Contact linked.";
                 return RedirectToPage("/HeadOffice/Locations/Detail", new { id = location });
             }
-            if (result.Status is not (HttpStatusCode.BadRequest or HttpStatusCode.Conflict)) return StatusCode((int)result.Status);
-            ModelState.AddModelError(result.Field ?? string.Empty, result.Error ?? "This link could not be saved.");
+            if (this.ShowRefusal(result, result.Field ?? string.Empty, "This link could not be saved.") is { } failure) return failure;
         }
         else ModelState.AddModelError(string.Empty, "Choose a contact and location.");
         return await LoadAsync();

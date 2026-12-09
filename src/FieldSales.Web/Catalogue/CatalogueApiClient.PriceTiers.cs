@@ -1,4 +1,5 @@
 using System.Net;
+using FieldSales.Web.Security;
 
 namespace FieldSales.Web.Catalogue;
 
@@ -66,7 +67,7 @@ public sealed partial class CatalogueApiClient
     {
         if (response.IsSuccessStatusCode) return new(PriceTierSaveStatus.Saved);
         if (response.StatusCode == HttpStatusCode.NotFound) return new(PriceTierSaveStatus.Missing);
-        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Conflict)
+        if (StaffApiTransport.IsRefusal(response.StatusCode))
             return await ReadErrorsAsync(response, cancellationToken) is { } errors
                 ? new(PriceTierSaveStatus.Invalid, errors)
                 : new(PriceTierSaveStatus.Unavailable);

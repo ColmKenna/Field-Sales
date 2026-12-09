@@ -1,4 +1,3 @@
-using System.Net;
 using FieldSales.Directory.Contracts;
 using FieldSales.Web.Coverage;
 using FieldSales.StaffAccess;
@@ -36,7 +35,7 @@ public sealed class LocationChangeModel(CoverageApiClient coverage, IDataProtect
                 pull = true, pullAssignmentId = Entry.SourceAssignmentId, reason = Reason, locationEntry = EntryProof });
         var result = await coverage.PreviewAddAsync(Command(), HttpContext.RequestAborted);
         if (result.Success) SetPreview(result.Value!);
-        else if (result.Status is HttpStatusCode.BadRequest or HttpStatusCode.Conflict)
+        else if (result.IsRefusal)
             ModelState.AddModelError("", result.Error ?? "Coverage changed. Return to the Location and review it again.");
         else return StatusCode((int)result.Status);
         return Page();
@@ -61,7 +60,7 @@ public sealed class LocationChangeModel(CoverageApiClient coverage, IDataProtect
             return RedirectToPage("./Location", new { id });
         }
         if (result.Value?.Preview is { } fresh) { SetPreview(fresh); Notice = "Nothing was saved. " + result.Error; }
-        else if (result.Status is HttpStatusCode.BadRequest or HttpStatusCode.Conflict)
+        else if (result.IsRefusal)
             ModelState.AddModelError("", result.Error ?? "Nothing was saved. Review this change again.");
         else return StatusCode((int)result.Status);
         return Page();

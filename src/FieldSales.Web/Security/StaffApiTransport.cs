@@ -1,0 +1,32 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+
+namespace FieldSales.Web.Security;
+
+/// <summary>The steps every Staff API client shares: sending the signed-in user's access token, and telling a refusal,
+/// an outage and an unreadable reply apart.</summary>
+internal static class StaffApiTransport
+{
+    /// <summary>Adds the signed-in user's access token as a bearer header. False when there is no request or token,
+    /// in which case the caller answers 401 without calling the API.</summary>
+    public static async Task<bool> AuthorizeAsync(HttpRequestMessage request, HttpContext? context)
+    {
+        string? token = context is null ? null : await context.GetTokenAsync("access_token");
+        if (string.IsNullOrWhiteSpace(token)) return false;
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return true;
+    }
+
+    /// <summary>The API refused the change and said why (400 or 409). Any other failure carries only its status.</summary>
+    public static bool IsRefusal(HttpStatusCode status) => status is HttpStatusCode.BadRequest or HttpStatusCode.Conflict;
+
+    /// <summary>The API could not be reached in time. A timeout is an outage; the caller's own cancellation is not.</summary>
+    public static bool IsOutage(Exception exception, CancellationToken ct) =>
+        exception is HttpRequestException or Polly.Timeout.TimeoutRejectedException or Polly.CircuitBreaker.BrokenCircuitException
+        || exception is OperationCanceledException && !ct.IsCancellationRequested;
+
+    /// <summary>The API answered, but not with the JSON the client expects.</summary>
+    public static bool IsUnreadable(Exception exception) => exception is JsonException or ArgumentException or NotSupportedException;
+}

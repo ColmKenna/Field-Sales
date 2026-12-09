@@ -1,7 +1,7 @@
-using System.Net;
 using FieldSales.Directory.Contracts;
 using FieldSales.StaffAccess;
 using FieldSales.Web.Coverage;
+using FieldSales.Web.Presentation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -32,8 +32,7 @@ public sealed class GroupPermissionsModel(CoverageApiClient coverage, Permission
             TempData["CohortPermissionNotice"] = $"Permission granted to {result.Value!.Changes.Count} reps. Changes take effect at each rep's next Sync.";
             return RedirectToPage(new { groupId = GroupId });
         }
-        if (result.Status is not (HttpStatusCode.BadRequest or HttpStatusCode.Conflict)) return StatusCode((int)result.Status);
-        ModelState.AddModelError(string.Empty, result.Error ?? "These permissions could not be saved.");
+        if (this.ShowRefusal(result, string.Empty, "These permissions could not be saved.") is { } failure) return failure;
         // A retry must use the refreshed state, rather than carrying stale selected rows forward.
         Reps.Clear();
         return await LoadAsync() ?? Page();
@@ -96,8 +95,7 @@ public sealed class GroupPermissionsModel(CoverageApiClient coverage, Permission
             TempData["CohortPermissionNotice"] = $"Permission removed from {count} {(count == 1 ? "rep" : "reps")}. Changes take effect at each rep's next Sync.";
             return RedirectToPage(new { groupId = state.GroupId, remove = true });
         }
-        if (result.Status is not (HttpStatusCode.BadRequest or HttpStatusCode.Conflict)) return StatusCode((int)result.Status);
-        ModelState.AddModelError(string.Empty, result.Error ?? "These permissions could not be saved.");
+        if (this.ShowRefusal(result, string.Empty, "These permissions could not be saved.") is { } failure) return failure;
         Reps.Clear();
         return await LoadAsync() ?? Page();
     }
