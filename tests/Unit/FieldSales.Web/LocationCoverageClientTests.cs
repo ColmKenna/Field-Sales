@@ -1,14 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Security.Claims;
-using System.Text.Encodings.Web;
 using FieldSales.Directory.Contracts;
 using FieldSales.Web.Coverage;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace FieldSales.Web.Tests;
 
@@ -43,9 +37,8 @@ public sealed class LocationCoverageClientTests
             "wrong-town-id" => page with { Owner = owner with { Source = new(TerritoryLevel.Town, Guid.NewGuid()) } },
             _ => page
         };
-        using var services = Services(); var context = new DefaultHttpContext { RequestServices = services };
-        using var handler = new ReplyHandler(page, kind); using var http = new HttpClient(handler) { BaseAddress = new("https://staff-api.test") };
-        var client = new CoverageApiClient(http, new HttpContextAccessor { HttpContext = context });
+        using var handler = new ReplyHandler(page, kind); using var host = new StaffApiTestHost(handler);
+        var client = host.CreateCoverageClient();
         var result = await client.LocationAsync(id, default); bool valid = kind is "valid" or "unassigned";
         Assert.Equal(valid ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status); Assert.Equal(valid, result.Success);
         if (!valid) Assert.Null(result.Value);
@@ -85,9 +78,8 @@ public sealed class LocationCoverageClientTests
             "empty-operation" => page with { Entries = [row with { OperationId = Guid.Empty }] },
             _ => page
         };
-        using var services = Services(); var context = new DefaultHttpContext { RequestServices = services };
-        using var handler = new ReplyHandler(page, kind); using var http = new HttpClient(handler) { BaseAddress = new("https://staff-api.test") };
-        var client = new CoverageApiClient(http, new HttpContextAccessor { HttpContext = context });
+        using var handler = new ReplyHandler(page, kind); using var host = new StaffApiTestHost(handler);
+        var client = host.CreateCoverageClient();
         var result = await client.LocationHistoryAsync(id, default); bool valid = kind is "valid" or "empty";
         Assert.Equal(valid ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status); Assert.Equal(valid, result.Success);
         if (!valid) Assert.Null(result.Value);
@@ -118,9 +110,8 @@ public sealed class LocationCoverageClientTests
     [Fact]
     public async Task Should_PropagateCallerCancellation_When_RequestIsCancelled()
     {
-        using var services = Services(); var context = new DefaultHttpContext { RequestServices = services };
-        using var handler = new CancelHandler(); using var http = new HttpClient(handler) { BaseAddress = new("https://staff-api.test") };
-        var client = new CoverageApiClient(http, new HttpContextAccessor { HttpContext = context });
+        using var handler = new CancelHandler(); using var host = new StaffApiTestHost(handler);
+        var client = host.CreateCoverageClient();
         using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.LocationAsync(Guid.NewGuid(), cancellation.Token));
     }
@@ -146,8 +137,6 @@ public sealed class LocationCoverageClientTests
             new(2026, 9, 17, 14, 2, 0, TimeSpan.Zero), new("niamh", "M. Byrne"),
             new(new("colm", "Colm"), source), new(new("aoife", "Aoife"), source), OwnershipChangeCause.TerritoryAssignment, null, "Captured original display");
     }
-    private static ServiceProvider Services() => new ServiceCollection().AddLogging().AddAuthentication("Test")
-        .AddScheme<AuthenticationSchemeOptions, TokenHandler>("Test", _ => { }).Services.BuildServiceProvider();
     private sealed class ReplyHandler(object value, string kind) : HttpMessageHandler
     {
         public string? Path { get; private set; }
@@ -168,13 +157,4 @@ public sealed class LocationCoverageClientTests
     }
     private sealed class CancelHandler : HttpMessageHandler
     { protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => Task.FromCanceled<HttpResponseMessage>(ct); }
-    private sealed class TokenHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
-        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
-    {
-        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
-        {
-            AuthenticationProperties properties = new(); properties.StoreTokens([new() { Name = "access_token", Value = "server-held-access-token" }]);
-            return Task.FromResult(AuthenticateResult.Success(new(new ClaimsPrincipal(new ClaimsIdentity("Test")), properties, "Test")));
-        }
-    }
 }

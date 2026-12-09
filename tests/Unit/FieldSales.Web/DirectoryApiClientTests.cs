@@ -1,22 +1,17 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Security.Claims;
 using System.Text;
-using System.Text.Encodings.Web;
 using FieldSales.Directory.Contracts;
 using FieldSales.Web.Directory;
-using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace FieldSales.Web.Tests;
 
 /// <summary>Characterization tests: they pin what <see cref="DirectoryApiClient"/> does today with each kind of API reply.</summary>
 [Trait("Category", "Unit")]
-public sealed class DirectoryApiClientTests
+public sealed class DirectoryApiClientTests : IDisposable
 {
+    private readonly List<StaffApiTestHost> _hosts = [];
     private static readonly TownChoice Town = new(Guid.NewGuid(), "Rathdrum", Guid.NewGuid(), "Wicklow", Guid.NewGuid(), "Leinster", "Rathdrum, Wicklow");
     private static readonly DirectoryTypeChoice Role = new(Guid.NewGuid(), "Owner", null);
     private static readonly ContactChoice Contact = new(Guid.NewGuid(), "Mary Byrne", Role, default, null, null);
@@ -317,15 +312,21 @@ public sealed class DirectoryApiClientTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Client(handler).TownReferenceAsync(Town.Id, cancelled.Token));
     }
 
+    public void Dispose()
+    {
+        foreach (StaffApiTestHost host in _hosts)
+        {
+            host.Dispose();
+        }
+    }
+
     private static HttpResponseMessage Json<T>(HttpStatusCode status, T value) => new(status) { Content = JsonContent.Create(value) };
 
-    private static DirectoryApiClient Client(ReplyHandler handler)
+    private DirectoryApiClient Client(ReplyHandler handler)
     {
-        ServiceProvider services = new ServiceCollection().AddLogging().AddAuthentication("Test")
-            .AddScheme<AuthenticationSchemeOptions, TokenHandler>("Test", _ => { }).Services.BuildServiceProvider();
-        var context = new DefaultHttpContext { RequestServices = services };
-        var http = new HttpClient(handler, disposeHandler: false) { BaseAddress = new("https://staff-api.test") };
-        return new(http, new HttpContextAccessor { HttpContext = context });
+        var host = new StaffApiTestHost(handler);
+        _hosts.Add(host);
+        return host.CreateDirectoryClient();
     }
 
     private sealed class ReplyHandler(Func<HttpRequestMessage, HttpResponseMessage> reply) : HttpMessageHandler
@@ -346,17 +347,6 @@ public sealed class DirectoryApiClientTests
             Token = request.Headers.Authorization?.Parameter;
             ContentType = request.Content?.Headers.ContentType?.MediaType;
             return Task.FromResult(reply(request));
-        }
-    }
-
-    private sealed class TokenHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
-        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
-    {
-        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
-        {
-            AuthenticationProperties properties = new();
-            properties.StoreTokens([new() { Name = "access_token", Value = "server-held-access-token" }]);
-            return Task.FromResult(AuthenticateResult.Success(new(new ClaimsPrincipal(new ClaimsIdentity("Test")), properties, "Test")));
         }
     }
 }
