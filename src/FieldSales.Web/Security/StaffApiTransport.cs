@@ -13,7 +13,7 @@ internal static class StaffApiTransport
     /// in which case the caller answers 401 without calling the API.</summary>
     public static async Task<bool> AuthorizeAsync(HttpRequestMessage request, HttpContext? context)
     {
-        string? token = context is null ? null : await context.GetTokenAsync("access_token");
+        string? token = context is null ? null : await context.GetTokenAsync(StaffTokenNames.AccessToken);
         if (string.IsNullOrWhiteSpace(token)) return false;
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return true;

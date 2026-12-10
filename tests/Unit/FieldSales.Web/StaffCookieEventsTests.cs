@@ -202,6 +202,36 @@ public sealed class StaffCookieEventsTests : IDisposable
     }
 
     [Fact]
+    public async Task Should_MarkUnavailableWithoutSignOut_When_RoleLookupTimesOutWithoutTheCallerCancelling()
+    {
+        var (events, context, signOuts, _) = Arrange((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)),
+            roleLookup: new ThrowingRoleLookup(new TaskCanceledException("timed out", new TimeoutException())),
+            expiresAt: Clock.GetUtcNow().AddMinutes(5));
+
+        await events.ValidatePrincipal(context);
+
+        Assert.Null(context.Principal);
+        Assert.Equal(0, signOuts.Count);
+        Assert.True(context.HttpContext.Items.ContainsKey(StaffCookieEvents.LookupUnavailableKey));
+    }
+
+    [Fact]
+    public async Task Should_PropagateCancellation_When_CallerCancelsDuringRoleLookup()
+    {
+        using CancellationTokenSource aborted = new();
+        var (events, context, signOuts, _) = Arrange((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)),
+            roleLookup: new ThrowingRoleLookup(new OperationCanceledException(aborted.Token)),
+            expiresAt: Clock.GetUtcNow().AddMinutes(5));
+        context.HttpContext.RequestAborted = aborted.Token;
+        await aborted.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => events.ValidatePrincipal(context));
+
+        Assert.Equal(0, signOuts.Count);
+        Assert.False(context.HttpContext.Items.ContainsKey(StaffCookieEvents.LookupUnavailableKey));
+    }
+
+    [Fact]
     public async Task Should_SignOut_When_RoleLookupRejectsToken()
     {
         var (events, context, signOuts, _) = Arrange((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)),
