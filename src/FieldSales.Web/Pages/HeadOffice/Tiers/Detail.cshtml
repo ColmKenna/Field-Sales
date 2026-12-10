@@ -7,10 +7,9 @@
     // A price list's entries are fixed prices for named products (WI-061 D7); a percentage tier's are overrides.
     bool priceList = Model.IsPriceList;
     string entries = priceList ? "Listed prices" : "Overrides";
-}
-@functions {
+
     // An override (or listed price) form; the refused one keeps what was entered and shows why. A price list takes a fixed price only.
-    private async Task OverrideForm(Guid productId, string label, string kind, decimal? value)
+    async Task OverrideForm(Guid productId, string label, string kind, decimal? value)
     {
         bool refused = Model.RefusedProduct == productId;
         string chosen = refused ? Model.Override!.Kind : kind;
@@ -39,7 +38,6 @@
                 <span role="alert">@string.Join(" ", ViewData.ModelState[$"{nameof(DetailModel.Override)}.{nameof(OverrideInput.Value)}"]?.Errors.Select(error => error.ErrorMessage) ?? [])</span>
             }
         </form>
-        await Task.CompletedTask;
     }
 }
 <p><a asp-page="Index">Back to price tiers</a></p>
