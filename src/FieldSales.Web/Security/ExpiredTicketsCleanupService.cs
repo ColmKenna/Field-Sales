@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Web.Security;
 
+/// <summary>Removes expired sessions nobody came back to (a returning one is removed when it is read). It sweeps on start,
+/// then hourly: a process recycled within the hour, such as on an idle timeout, would otherwise never sweep.</summary>
 public sealed class ExpiredTicketsCleanupService(
     IServiceScopeFactory scopes,
     TimeProvider timeProvider,
@@ -11,19 +13,25 @@ public sealed class ExpiredTicketsCleanupService(
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using PeriodicTimer timer = new(TimeSpan.FromHours(1), timeProvider);
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        do
         {
-            try
-            {
-                await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-                await scope.ServiceProvider.GetRequiredService<StaffWebDbContext>().Tickets
-                    .Where(ticket => ticket.ExpiresUtc <= timeProvider.GetUtcNow())
-                    .ExecuteDeleteAsync(stoppingToken);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                logger.LogError(exception, "Expired staff tickets could not be removed.");
-            }
+            await SweepAsync(stoppingToken);
+        }
+        while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    private async Task SweepAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<StaffWebDbContext>().Tickets
+                .Where(ticket => ticket.ExpiresUtc <= timeProvider.GetUtcNow())
+                .ExecuteDeleteAsync(stoppingToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            logger.LogError(exception, "Expired staff tickets could not be removed.");
         }
     }
 }

@@ -31,7 +31,7 @@ public sealed class StaffCookieEvents(
         // Sign-out remains available when the identity host cannot answer role lookups.
         if (context.Request.Path == "/SignOut") return;
 
-        string? expiryText = context.Properties.GetTokenValue("expires_at");
+        string? expiryText = context.Properties.GetTokenValue(StaffTokenNames.ExpiresAt);
         if (!DateTimeOffset.TryParse(expiryText, CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal, out DateTimeOffset expiry)
             || expiry <= timeProvider.GetUtcNow().AddMinutes(1))
@@ -47,7 +47,7 @@ public sealed class StaffCookieEvents(
             }
         }
 
-        string? token = context.Properties.GetTokenValue("access_token");
+        string? token = context.Properties.GetTokenValue(StaffTokenNames.AccessToken);
         string? subject = context.Principal.GetStaffSubject();
         if (string.IsNullOrWhiteSpace(token) || string.IsNullOrWhiteSpace(subject))
         {
@@ -60,7 +60,9 @@ public sealed class StaffCookieEvents(
         {
             result = await roleLookup.GetRolesAsync(token, subject, context.HttpContext.RequestAborted);
         }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        // Only the caller's own cancellation propagates: a lookup that times out is an outage, as it is for the refresh.
+        catch (Exception exception) when (exception is not OperationCanceledException
+                                          || !context.HttpContext.RequestAborted.IsCancellationRequested)
         {
             logger.LogWarning(exception, "Current staff roles could not be checked.");
             MarkUnavailable(context);
@@ -75,17 +77,24 @@ public sealed class StaffCookieEvents(
         StaffRoleReplacement replacement = StaffRoleClaims.ReplaceBusinessRoles(context.Principal!, result.Roles);
         if (replacement.Changed)
         {
-            ClaimsIdentity identity = context.Principal!.Identities.First();
-            foreach (Claim claim in identity.FindAll(RemovedRoleClaimType)
-                         .Where(claim => result.Roles.Contains(claim.Value, StringComparer.Ordinal)).ToArray())
-                identity.RemoveClaim(claim);
-            foreach (string role in replacement.RemovedRoles)
-                if (!context.Principal.HasClaim(RemovedRoleClaimType, role))
-                    identity.AddClaim(new Claim(RemovedRoleClaimType, role));
+            RecordRemovedRoles(context.Principal!, result.Roles, replacement.RemovedRoles);
             context.ReplacePrincipal(context.Principal!);
             context.ShouldRenew = true;
             await areas.ClearUnpermittedAreaAsync(context.Principal!, context.HttpContext.RequestAborted);
         }
+    }
+
+    /// <summary>Keeps the roles taken away from this person as claims, so a page they can no longer open explains why
+    /// (<see cref="RedirectToAccessDenied"/>). A role given back stops counting as removed.</summary>
+    private static void RecordRemovedRoles(ClaimsPrincipal principal, IReadOnlyList<string> current, IEnumerable<string> removed)
+    {
+        ClaimsIdentity identity = principal.Identities.First();
+        foreach (Claim claim in identity.FindAll(RemovedRoleClaimType)
+                     .Where(claim => current.Contains(claim.Value, StringComparer.Ordinal)).ToArray())
+            identity.RemoveClaim(claim);
+        foreach (string role in removed)
+            if (!principal.HasClaim(RemovedRoleClaimType, role))
+                identity.AddClaim(new Claim(RemovedRoleClaimType, role));
     }
 
     public override Task RedirectToAccessDenied(RedirectContext<CookieAuthenticationOptions> context)
@@ -107,7 +116,7 @@ public sealed class StaffCookieEvents(
     /// failing or not answering in time keeps the session and answers 503, as an unavailable role lookup does.</summary>
     private async Task<RefreshOutcome> RefreshTokenAsync(CookieValidatePrincipalContext context)
     {
-        string? refreshToken = context.Properties.GetTokenValue("refresh_token");
+        string? refreshToken = context.Properties.GetTokenValue(StaffTokenNames.RefreshToken);
         if (string.IsNullOrWhiteSpace(refreshToken)) return RefreshOutcome.Rejected;
 
         string authority = configuration["Authentication:Authority"]
@@ -118,15 +127,15 @@ public sealed class StaffCookieEvents(
         HttpClient client = clients.CreateClient(TokenClientName);
         try
         {
-            using HttpResponseMessage response = await client.PostAsync(
-                $"{authority.TrimEnd('/')}/connect/token",
-                new FormUrlEncodedContent(new Dictionary<string, string>
-                {
-                    ["grant_type"] = "refresh_token",
-                    ["client_id"] = StaffApiContract.WebClientId,
-                    ["client_secret"] = secret,
-                    ["refresh_token"] = refreshToken
-                }), cancellationToken);
+            using FormUrlEncodedContent form = new(new Dictionary<string, string>
+            {
+                ["grant_type"] = "refresh_token",
+                ["client_id"] = StaffApiContract.WebClientId,
+                ["client_secret"] = secret,
+                [StaffTokenNames.RefreshToken] = refreshToken
+            });
+            using HttpResponseMessage response = await client.PostAsync($"{authority.TrimEnd('/')}/connect/token", form,
+                cancellationToken);
 
             // 400 is invalid_grant (expired, revoked or already used); 401 is invalid_client.
             if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized) return RefreshOutcome.Rejected;
@@ -139,7 +148,7 @@ public sealed class StaffCookieEvents(
 
             using JsonDocument json = await JsonDocument.ParseAsync(
                 await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
-            if (!json.RootElement.TryGetProperty("access_token", out JsonElement accessToken)
+            if (!json.RootElement.TryGetProperty(StaffTokenNames.AccessToken, out JsonElement accessToken)
                 || accessToken.ValueKind != JsonValueKind.String
                 || !json.RootElement.TryGetProperty("expires_in", out JsonElement expiresIn)
                 || !expiresIn.TryGetInt32(out int seconds)
@@ -149,11 +158,11 @@ public sealed class StaffCookieEvents(
                 return RefreshOutcome.Unavailable;
             }
 
-            context.Properties.UpdateTokenValue("access_token", accessToken.GetString()!);
-            context.Properties.UpdateTokenValue("expires_at", timeProvider.GetUtcNow().AddSeconds(seconds).ToString("o"));
-            if (json.RootElement.TryGetProperty("refresh_token", out JsonElement newRefreshToken)
+            context.Properties.UpdateTokenValue(StaffTokenNames.AccessToken, accessToken.GetString()!);
+            context.Properties.UpdateTokenValue(StaffTokenNames.ExpiresAt, timeProvider.GetUtcNow().AddSeconds(seconds).ToString("o"));
+            if (json.RootElement.TryGetProperty(StaffTokenNames.RefreshToken, out JsonElement newRefreshToken)
                 && newRefreshToken.ValueKind == JsonValueKind.String)
-                context.Properties.UpdateTokenValue("refresh_token", newRefreshToken.GetString()!);
+                context.Properties.UpdateTokenValue(StaffTokenNames.RefreshToken, newRefreshToken.GetString()!);
             context.ShouldRenew = true; // Cookie middleware renews this key in the server-side store.
             return RefreshOutcome.Refreshed;
         }
