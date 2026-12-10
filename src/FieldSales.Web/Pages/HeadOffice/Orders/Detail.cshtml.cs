@@ -1,5 +1,6 @@
 using FieldSales.Ordering.Contracts;
 using FieldSales.Web.Catalogue;
+using FieldSales.Web.Presentation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -58,10 +59,8 @@ public sealed class DetailModel(CatalogueApiClient api) : PageModel
             case OrderDecisionStatus.Missing:
                 return NotFound();
             case OrderDecisionStatus.Invalid:
-                foreach ((string field, string[] errors) in result.Errors!)
-                    foreach (string error in errors)
-                        ModelState.AddModelError(field.Equals("note", StringComparison.OrdinalIgnoreCase) ? nameof(Note)
-                            : field.Equals("reason", StringComparison.OrdinalIgnoreCase) ? nameof(Reason) : string.Empty, error);
+                ModelState.AddErrors(result.Errors!, field => field.Equals("note", StringComparison.OrdinalIgnoreCase) ? nameof(Note)
+                    : field.Equals("reason", StringComparison.OrdinalIgnoreCase) ? nameof(Reason) : string.Empty);
                 OpenDecision = decision;
                 return await LoadAsync(id) ?? Page();
             default:

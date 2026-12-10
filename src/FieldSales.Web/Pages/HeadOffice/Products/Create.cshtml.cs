@@ -1,8 +1,8 @@
-using FieldSales.Web.Presentation;
+using FieldSales.Quantities;
 using FieldSales.Web.Catalogue;
+using FieldSales.Web.Presentation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-using FieldSales.Quantities;
 
 namespace FieldSales.Web.Pages.HeadOffice.Products;
 
@@ -12,7 +12,7 @@ public sealed class CreateModel(CatalogueApiClient catalogue) : PageModel
     [BindProperty] public string Name { get; set; } = string.Empty;
     [BindProperty] public Guid? CategoryId { get; set; }
     [BindProperty] public decimal? BasePrice { get; set; }
-    [BindProperty] public string Unit { get; set; } = "Each";
+    [BindProperty] public string Unit { get; set; } = UnitOfMeasure.Each.ToCode();
     [BindProperty] public decimal? QuantityStep { get; set; }
     [BindProperty] public decimal? MinimumQuantity { get; set; }
     public IReadOnlyList<ProductCategoryChoice> Categories { get; private set; } = [];
@@ -27,10 +27,8 @@ public sealed class CreateModel(CatalogueApiClient catalogue) : PageModel
 
     public async Task<IActionResult> OnPostAsync()
     {
-        ProductUnitForm normalized = ProductUnitForm.Normalize(ModelState, Unit, QuantityStep, MinimumQuantity, useLegacyEach: !Request.Form.ContainsKey(nameof(Unit)));
-        Unit = normalized.Unit;
-        QuantityStep = normalized.Step;
-        MinimumQuantity = normalized.Minimum;
+        (Unit, QuantityStep, MinimumQuantity) = ProductUnitForm.Normalize(ModelState, Unit, QuantityStep, MinimumQuantity,
+            useLegacyEach: !Request.Form.ContainsKey(nameof(Unit)));
         if (!ModelState.IsValid) return await ShowFormAsync();
         CreateProductResult result = await catalogue.CreateProductAsync(Code, Name, CategoryId,
             BasePrice, HttpContext.RequestAborted, Unit, QuantityStep, MinimumQuantity);

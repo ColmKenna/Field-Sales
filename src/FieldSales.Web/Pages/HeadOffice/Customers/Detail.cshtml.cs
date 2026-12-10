@@ -41,7 +41,7 @@ public sealed class DetailModel(DirectoryApiClient directory, CatalogueApiClient
             case PriceTierSaveStatus.Saved: return RedirectToPage("Detail", new { id });
             case PriceTierSaveStatus.Missing: return NotFound();
             case PriceTierSaveStatus.Invalid when result.Errors is not null:
-                foreach (string message in result.Errors.Values.SelectMany(messages => messages)) ModelState.AddModelError(string.Empty, message);
+                ModelState.AddErrors(result.Errors, _ => string.Empty);
                 return await ShowAsync(id, ticked: true);
             default: return StatusCode(StatusCodes.Status503ServiceUnavailable);
         }

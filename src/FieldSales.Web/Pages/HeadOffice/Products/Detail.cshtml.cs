@@ -1,8 +1,8 @@
-using FieldSales.Web.Presentation;
+using FieldSales.Quantities;
 using FieldSales.Web.Catalogue;
+using FieldSales.Web.Presentation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
-using FieldSales.Quantities;
 
 namespace FieldSales.Web.Pages.HeadOffice.Products;
 
@@ -20,7 +20,7 @@ public sealed partial class DetailModel(CatalogueApiClient catalogue) : PageMode
     public IReadOnlyList<ProductPriceItem> PriceHistory { get; private set; } = [];
     [BindProperty] public decimal? BasePrice { get; set; }
     [BindProperty] public DateOnly? EffectiveFrom { get; set; }
-    [BindProperty] public string Unit { get; set; } = "Each";
+    [BindProperty] public string Unit { get; set; } = UnitOfMeasure.Each.ToCode();
     [BindProperty] public decimal? QuantityStep { get; set; }
     [BindProperty] public decimal? MinimumQuantity { get; set; }
     [BindProperty] public ProductClassificationInput? Classification { get; set; }
@@ -88,14 +88,13 @@ public sealed partial class DetailModel(CatalogueApiClient catalogue) : PageMode
         SaveQuantityBreaksResult result = await catalogue.SetProductQuantityBreaksAsync(id, sent, HttpContext.RequestAborted);
         if (Finished(id, result.Status == SaveQuantityBreaksStatus.Saved, result.Status == SaveQuantityBreaksStatus.Missing,
                 result.Status == SaveQuantityBreaksStatus.Invalid ? result.Errors : null) is { } done) return done;
-        foreach ((string field, string[] messages) in result.Errors!)
+        ModelState.AddErrors(result.Errors!, field =>
         {
             System.Text.RegularExpressions.Match match = BreakField().Match(field);
             // A refusal that isn't about one row (the breaks changed while saving) goes to the section's summary.
-            string key = match.Success && int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) is int index
+            return match.Success && int.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) is int index
                 && index < rows.Length ? $"{nameof(Breaks)}[{rows[index]}].{match.Groups[2].Value}" : string.Empty;
-            foreach (string message in messages) ModelState.AddModelError(key, message);
-        }
+        });
         return await ShowAsync(id, populate: true, keepBreaks: true);
     }
 
@@ -111,10 +110,7 @@ public sealed partial class DetailModel(CatalogueApiClient catalogue) : PageMode
 
     public async Task<IActionResult> OnPostUnitAsync(Guid id)
     {
-        ProductUnitForm normalized = ProductUnitForm.Normalize(ModelState, Unit, QuantityStep, MinimumQuantity);
-        Unit = normalized.Unit;
-        QuantityStep = normalized.Step;
-        MinimumQuantity = normalized.Minimum;
+        (Unit, QuantityStep, MinimumQuantity) = ProductUnitForm.Normalize(ModelState, Unit, QuantityStep, MinimumQuantity);
         if (!ModelState.IsValid) return await ShowAsync(id);
         UpdateProductUnitResult result = await catalogue.UpdateProductUnitAsync(id, Unit, QuantityStep,
             MinimumQuantity, HttpContext.RequestAborted);
