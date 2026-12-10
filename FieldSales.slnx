@@ -1,21 +1,23 @@
 <Solution>
     <Folder Name="/src/">
         <Project Path="src/FieldSales.AppHost/FieldSales.AppHost.csproj" />
-        <Project Path="src/FieldSales.ServiceDefaults/FieldSales.ServiceDefaults.csproj" />
         <Project Path="src/FieldSales.Api/FieldSales.Api.csproj" />
         <Project Path="src/FieldSales.Web/FieldSales.Web.csproj" />
         <Project Path="src/FieldSales.Identity/src/FieldSales.Identity/FieldSales.Identity.csproj" />
-        <Project Path="src/FieldSales.Identity.Admin.Services/FieldSales.Identity.Admin.Services.csproj" />
-        <Project Path="src/FieldSales.Catalogue.Contracts/FieldSales.Catalogue.Contracts.csproj" />
-        <Project Path="src/FieldSales.Directory.Contracts/FieldSales.Directory.Contracts.csproj" />
-        <Project Path="src/FieldSales.Snapshot.Contracts/FieldSales.Snapshot.Contracts.csproj" />
-        <Project Path="src/FieldSales.Calls.Contracts/FieldSales.Calls.Contracts.csproj" />
-        <Project Path="src/FieldSales.Ordering.Contracts/FieldSales.Ordering.Contracts.csproj" />
-        <Project Path="src/FieldSales.Pricing/FieldSales.Pricing.csproj" />
-        <Project Path="src/FieldSales.Quantities/FieldSales.Quantities.csproj" />
-        <Project Path="src/FieldSales.ReferenceData/FieldSales.ReferenceData.csproj" />
-        <Project Path="src/FieldSales.StaffAccess/FieldSales.StaffAccess.csproj" />
-        <Project Path="src/FieldSales.Tablet.Core/FieldSales.Tablet.Core.csproj" />
+    </Folder>
+    <Folder Name="/src/Libraries/">
+        <Project Path="src/Libraries/FieldSales.ServiceDefaults/FieldSales.ServiceDefaults.csproj" />
+        <Project Path="src/Libraries/FieldSales.Identity.Admin.Services/FieldSales.Identity.Admin.Services.csproj" />
+        <Project Path="src/Libraries/FieldSales.Catalogue.Contracts/FieldSales.Catalogue.Contracts.csproj" />
+        <Project Path="src/Libraries/FieldSales.Directory.Contracts/FieldSales.Directory.Contracts.csproj" />
+        <Project Path="src/Libraries/FieldSales.Snapshot.Contracts/FieldSales.Snapshot.Contracts.csproj" />
+        <Project Path="src/Libraries/FieldSales.Calls.Contracts/FieldSales.Calls.Contracts.csproj" />
+        <Project Path="src/Libraries/FieldSales.Ordering.Contracts/FieldSales.Ordering.Contracts.csproj" />
+        <Project Path="src/Libraries/FieldSales.Pricing/FieldSales.Pricing.csproj" />
+        <Project Path="src/Libraries/FieldSales.Quantities/FieldSales.Quantities.csproj" />
+        <Project Path="src/Libraries/FieldSales.ReferenceData/FieldSales.ReferenceData.csproj" />
+        <Project Path="src/Libraries/FieldSales.StaffAccess/FieldSales.StaffAccess.csproj" />
+        <Project Path="src/Libraries/FieldSales.Tablet.Core/FieldSales.Tablet.Core.csproj" />
     </Folder>
     <Folder Name="/tests/Unit/">
         <Project Path="tests/Unit/FieldSales.Api/FieldSales.Api.UnitTests.csproj" />

@@ -22,7 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\FieldSales.Identity\src\FieldSales.Identity\FieldSales.Identity.csproj" />
-    <ProjectReference Include="..\..\..\src\FieldSales.Identity.Admin.Services\FieldSales.Identity.Admin.Services.csproj" />
+    <ProjectReference Include="..\..\..\src\Libraries\FieldSales.Identity.Admin.Services\FieldSales.Identity.Admin.Services.csproj" />
   </ItemGroup>
 
   <ItemGroup>

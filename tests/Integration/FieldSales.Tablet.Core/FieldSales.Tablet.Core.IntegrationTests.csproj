@@ -16,7 +16,7 @@
   <ItemGroup>
     <Compile Include="../../../src/FieldSales.Tablet/TabletApp.cs" Link="TabletApp.cs" />
     <Compile Include="../../../src/FieldSales.Tablet/TabletTiming.cs" Link="TabletTiming.cs" />
-    <ProjectReference Include="..\..\..\src\FieldSales.Tablet.Core\FieldSales.Tablet.Core.csproj" />
+    <ProjectReference Include="..\..\..\src\Libraries\FieldSales.Tablet.Core\FieldSales.Tablet.Core.csproj" />
     <ProjectReference Include="..\FieldSales.Tablet.Core.CrashHost\FieldSales.Tablet.Core.CrashHost.csproj" />
   </ItemGroup>
   <ItemGroup>

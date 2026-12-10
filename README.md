@@ -125,16 +125,15 @@ The `/Admin` section is restricted to users in the `SysAdmin` role and provides 
 
 ```text
 .
-├── FieldSales.Identity/
-│   └── src/FieldSales.Identity/         # Duende IdentityServer host & /Admin Razor Pages UI
-├── FieldSales.Identity.Admin.Services/  # Domain services, validation & audit logic for Admin UI
-├── FieldSales.Identity.Admin.Tests/     # Unit, integration, characterization & audit coverage tests
-├── FieldSales.Web/                      # Staff Razor Pages BFF and server-side sessions
-├── FieldSales.Web.Tests/                # Staff request-boundary and session security tests
-├── FieldSales.Api/                      # Protected business API
-├── FieldSales.Api.Tests/                # Bearer authorization tests
-├── FieldSales.AppHost/                  # .NET Aspire AppHost orchestrator
-├── FieldSales.ServiceDefaults/          # Aspire service defaults (OTel, health checks, resilience)
+├── src/
+│   ├── FieldSales.AppHost/              # .NET Aspire AppHost orchestrator
+│   ├── FieldSales.Api/                  # Protected business API
+│   ├── FieldSales.Identity/
+│   │   └── src/FieldSales.Identity/     # Duende IdentityServer host & /Admin Razor Pages UI
+│   ├── FieldSales.Tablet/               # MAUI tablet app
+│   ├── FieldSales.Web/                  # Staff Razor Pages BFF and server-side sessions
+│   └── Libraries/                      # Referenced projects, including Pricing and ServiceDefaults
+├── tests/                              # Unit and integration test projects
 ├── docs/                                # Template adoption record and reviews
 ├── plan_docs/                           # Field Sales stories, UX docs and delivery console
 ├── scripts/                             # Utility scripts (e.g. migration bundle generation)

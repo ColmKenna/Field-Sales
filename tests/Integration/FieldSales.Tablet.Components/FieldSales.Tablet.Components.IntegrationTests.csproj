@@ -14,7 +14,7 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
-    <ProjectReference Include="../../../src/FieldSales.Tablet.Core/FieldSales.Tablet.Core.csproj" />
+    <ProjectReference Include="../../../src/Libraries/FieldSales.Tablet.Core/FieldSales.Tablet.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../../../src/FieldSales.Tablet/Components/Pages/OfflineCataloguePage.cs" Link="OfflineCataloguePage.cs" />

@@ -17,7 +17,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\src\FieldSales.Web\FieldSales.Web.csproj" />
     <ProjectReference Include="..\..\..\src\FieldSales.Api\FieldSales.Api.csproj" Aliases="CatalogueApi" />
-    <ProjectReference Include="..\..\..\src\FieldSales.Catalogue.Contracts\FieldSales.Catalogue.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\src\Libraries\FieldSales.Catalogue.Contracts\FieldSales.Catalogue.Contracts.csproj" />
   </ItemGroup>
 
   <ItemGroup>

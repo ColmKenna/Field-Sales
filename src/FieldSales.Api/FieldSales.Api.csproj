@@ -21,16 +21,16 @@
     <InternalsVisibleTo Include="FieldSales.Api.UnitTests" />
     <!-- Transaction helpers such as GeographyTransactions are tested against real SQL Server. -->
     <InternalsVisibleTo Include="FieldSales.Api.IntegrationTests" />
-    <ProjectReference Include="..\FieldSales.ServiceDefaults\FieldSales.ServiceDefaults.csproj" />
-    <ProjectReference Include="..\FieldSales.StaffAccess\FieldSales.StaffAccess.csproj" />
-    <ProjectReference Include="..\FieldSales.Quantities\FieldSales.Quantities.csproj" />
-    <ProjectReference Include="..\FieldSales.Pricing\FieldSales.Pricing.csproj" />
-    <ProjectReference Include="..\FieldSales.ReferenceData\FieldSales.ReferenceData.csproj" />
-    <ProjectReference Include="..\FieldSales.Catalogue.Contracts\FieldSales.Catalogue.Contracts.csproj" />
-    <ProjectReference Include="..\FieldSales.Directory.Contracts\FieldSales.Directory.Contracts.csproj" />
-    <ProjectReference Include="..\FieldSales.Snapshot.Contracts\FieldSales.Snapshot.Contracts.csproj" />
-    <ProjectReference Include="..\FieldSales.Calls.Contracts\FieldSales.Calls.Contracts.csproj" />
-    <ProjectReference Include="..\FieldSales.Ordering.Contracts\FieldSales.Ordering.Contracts.csproj" />
+    <ProjectReference Include="..\Libraries\FieldSales.ServiceDefaults\FieldSales.ServiceDefaults.csproj" />
+    <ProjectReference Include="..\Libraries\FieldSales.StaffAccess\FieldSales.StaffAccess.csproj" />
+    <ProjectReference Include="..\Libraries\FieldSales.Quantities\FieldSales.Quantities.csproj" />
+    <ProjectReference Include="..\Libraries\FieldSales.Pricing\FieldSales.Pricing.csproj" />
+    <ProjectReference Include="..\Libraries\FieldSales.ReferenceData\FieldSales.ReferenceData.csproj" />
+    <ProjectReference Include="..\Libraries\FieldSales.Catalogue.Contracts\FieldSales.Catalogue.Contracts.csproj" />
+    <ProjectReference Include="..\Libraries\FieldSales.Directory.Contracts\FieldSales.Directory.Contracts.csproj" />
+    <ProjectReference Include="..\Libraries\FieldSales.Snapshot.Contracts\FieldSales.Snapshot.Contracts.csproj" />
+    <ProjectReference Include="..\Libraries\FieldSales.Calls.Contracts\FieldSales.Calls.Contracts.csproj" />
+    <ProjectReference Include="..\Libraries\FieldSales.Ordering.Contracts\FieldSales.Ordering.Contracts.csproj" />
   </ItemGroup>
 
 </Project>
