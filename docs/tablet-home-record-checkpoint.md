@@ -115,7 +115,7 @@ website counts, cover/left visits, visit sequence, not supplied, customer
 requests, MI-62, and changes to Sync/capture rules or database schemas.
 
 Required values are resolved: repository `D:/repos/Field-Sales`; native source
-`src/FieldSales.Tablet` and `src/FieldSales.Tablet.Core`; integration branch
+`src/FieldSales.Tablet` and `src/Libraries/FieldSales.Tablet.Core`; integration branch
 `main`. The canonical console status map is `workItemStatus` rather than inline
 `status-json`, as established for this console. Only WI-048's entry is changed.
 The user's three unrelated untracked review files remain untouched.

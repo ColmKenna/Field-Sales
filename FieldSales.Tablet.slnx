@@ -7,6 +7,7 @@
     <Project Path="src/Libraries/FieldSales.Snapshot.Contracts/FieldSales.Snapshot.Contracts.csproj" />
     <Project Path="src/Libraries/FieldSales.Calls.Contracts/FieldSales.Calls.Contracts.csproj" />
     <Project Path="src/Libraries/FieldSales.Ordering.Contracts/FieldSales.Ordering.Contracts.csproj" />
+    <Project Path="src/Libraries/FieldSales.Pricing/FieldSales.Pricing.csproj" />
     <Project Path="src/Libraries/FieldSales.Quantities/FieldSales.Quantities.csproj" />
     <Project Path="src/Libraries/FieldSales.Tablet.Core/FieldSales.Tablet.Core.csproj" />
   </Folder>

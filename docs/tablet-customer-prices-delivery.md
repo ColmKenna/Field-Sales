@@ -26,7 +26,7 @@ Apply, the checkpoint (`Continue T-6.4.2`) and the snapshot version change were 
 
 ## What was built
 
-- **Contract** (`src/FieldSales.Snapshot.Contracts/SnapshotContract.cs`): version 1.6; `SnapshotPriceTier`, `SnapshotPriceTierTerm`,
+- **Contract** (`src/Libraries/FieldSales.Snapshot.Contracts/SnapshotContract.cs`): version 1.6; `SnapshotPriceTier`, `SnapshotPriceTierTerm`,
   `SnapshotCustomerTier`, `SnapshotQuantityBreak`, `SnapshotTierShapes`; four counts on `SnapshotCounts`.
 - **Server** (`TabletSnapshotBuilder.ReadPricingAsync`): the four families, read in a catalogue transaction of their own.
 - **Tablet store** (`SnapshotStore.cs`, `SnapshotDocumentReader.cs`): format 6 tables `price_tiers`, `price_tier_terms`,

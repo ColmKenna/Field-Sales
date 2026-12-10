@@ -104,6 +104,6 @@ informational only.
 
 None required for this approved slice. Repository resolves to
 `D:/repos/Field-Sales` (`ColmKenna/Field-Sales`), integration branch to `main`,
-source entry to `src/FieldSales.Tablet` and `src/FieldSales.Tablet.Core`, stack to
+source entry to `src/FieldSales.Tablet` and `src/Libraries/FieldSales.Tablet.Core`, stack to
 the approved .NET 10 MAUI Blazor Hybrid app. The console uses `workItemStatus`
 instead of an inline `status-json`; only WI-035's entry changed.
