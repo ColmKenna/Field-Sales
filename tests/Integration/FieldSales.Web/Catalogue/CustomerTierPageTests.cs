@@ -74,6 +74,31 @@ public sealed class CustomerTierPageTests
         Assert.Equal(new[] { TierB, TierC }.Order(), api.Saved!.Order());
     }
 
+    [Fact]
+    public async Task Should_ShowEveryRefusalInTheSummaryAndKeepTheTicks_When_TheApiRefusesTheTiers()
+    {
+        using PricingReplyHandler api = new()
+        {
+            Refusal = new() { ["TierIds"] = ["Tier C was archived."], ["Customer"] = ["The customer changed."] }
+        };
+        await using StaffWebsiteFactory website = new(api);
+        using HttpClient browser = website.CreateBrowser();
+        await SignInAsync(browser);
+        string html = await PageAsync(browser, PagePath);
+
+        using HttpResponseMessage refused = await PostAsync(browser, PagePath + "?handler=Tiers", html,
+            [("TierIds", TierB.ToString()), ("TierIds", TierC.ToString())]);
+
+        Assert.Equal(HttpStatusCode.OK, refused.StatusCode);
+        string page = WebUtility.HtmlDecode(await refused.Content.ReadAsStringAsync());
+        string summary = page[page.IndexOf("validation-summary-errors", StringComparison.Ordinal)..];
+        summary = summary[..summary.IndexOf("</ul>", StringComparison.Ordinal)];
+        int archived = summary.IndexOf("Tier C was archived.", StringComparison.Ordinal);
+        Assert.True(archived >= 0 && archived < summary.IndexOf("The customer changed.", StringComparison.Ordinal));
+        Assert.Matches($"value=\"{TierC}\" checked=\"checked\"", page);
+        Assert.Null(api.Saved);
+    }
+
     private static string SampleRow(string html, Guid product)
     {
         int start = html.IndexOf($"data-sample-product=\"{product}\"", StringComparison.Ordinal);
@@ -107,6 +132,7 @@ public sealed class CustomerTierPageTests
         public Guid[]? SampledWith { get; private set; }
         public string? SampledFind { get; private set; }
         public Guid[]? Saved { get; private set; }
+        public Dictionary<string, string[]>? Refusal { get; init; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -137,6 +163,8 @@ public sealed class CustomerTierPageTests
             }
             if (request.Method == HttpMethod.Put && path == $"/pricing/customers/{Hickeys}/tiers")
             {
+                if (Refusal is not null)
+                    return new(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new ProductValidationErrors(Refusal)) };
                 Saved = [.. (await request.Content!.ReadFromJsonAsync<SetCustomerTiersRequest>(cancellationToken))!.TierIds!];
                 return new(HttpStatusCode.NoContent);
             }

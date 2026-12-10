@@ -1,6 +1,6 @@
-using FieldSales.Web.Presentation;
 using System.ComponentModel.DataAnnotations;
 using FieldSales.Web.Catalogue;
+using FieldSales.Web.Presentation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -46,11 +46,8 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
         if (result.Status == RenameCategoryStatus.Renamed)
             return RedirectToPage("Detail", new { id });
         if (result.Status == RenameCategoryStatus.Missing) return NotFound();
-        if (result.Status == RenameCategoryStatus.Duplicate)
-            ModelState.AddModelError(nameof(RenameName), "A category with this name already exists here.");
-        else if (result.Status == RenameCategoryStatus.Invalid)
-            ModelState.AddModelError(nameof(RenameName), "Enter a category name of up to 200 characters.");
-        else return StatusCode(StatusCodes.Status503ServiceUnavailable);
+        if (!ModelState.AddRenameError(result.Status, nameof(RenameName)))
+            return StatusCode(StatusCodes.Status503ServiceUnavailable);
         return await ShowAsync(id);
     }
 

@@ -45,9 +45,8 @@ public sealed class ShapeModel(CatalogueApiClient catalogue) : PageModel
             case PriceTierSaveStatus.Missing: return NotFound();
             case PriceTierSaveStatus.Invalid when result.Errors is not null:
                 // A refused percentage goes back to its box; anything else (the tier changed shape meanwhile) to the summary.
-                foreach ((string field, string[] messages) in result.Errors)
-                foreach (string message in messages)
-                    ModelState.AddModelError(field == nameof(PercentOff) && !ToPriceList ? nameof(PercentOff) : string.Empty, message);
+                ModelState.AddErrors(result.Errors,
+                    field => field == nameof(PercentOff) && !ToPriceList ? nameof(PercentOff) : string.Empty);
                 return Page();
             default: return StatusCode(StatusCodes.Status503ServiceUnavailable);
         }

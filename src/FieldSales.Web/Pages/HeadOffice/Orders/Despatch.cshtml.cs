@@ -1,5 +1,6 @@
 using FieldSales.Ordering.Contracts;
 using FieldSales.Web.Catalogue;
+using FieldSales.Web.Presentation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -58,9 +59,7 @@ public sealed class DespatchModel(CatalogueApiClient api) : PageModel
                 return NotFound();
             case OrderDecisionStatus.Invalid:
                 if (await LoadAsync(id) is { } failed) return failed;
-                foreach ((string field, string[] errors) in result.Errors!)
-                    foreach (string error in errors)
-                        ModelState.AddModelError(FieldFor(field), error);
+                ModelState.AddErrors(result.Errors!, FieldFor);
                 return Page();
             default:
                 return StatusCode(StatusCodes.Status503ServiceUnavailable);

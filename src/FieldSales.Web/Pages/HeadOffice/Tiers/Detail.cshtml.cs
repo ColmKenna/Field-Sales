@@ -69,8 +69,7 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
         if (Failed(result) is { } failure) return failure;
         if (result.Status == PriceTierSaveStatus.Saved) return RedirectToPage("Detail", new { id });
         // Whichever field the API names, the message belongs to the value just entered.
-        foreach (string message in result.Errors!.Values.SelectMany(messages => messages))
-            ModelState.AddModelError($"{nameof(Override)}.{nameof(OverrideInput.Value)}", message);
+        ModelState.AddErrors(result.Errors!, _ => $"{nameof(Override)}.{nameof(OverrideInput.Value)}");
         return await RefusedAsync(id);
     }
 
