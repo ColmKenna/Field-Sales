@@ -178,9 +178,11 @@ public sealed partial class ClientDetailsService
                     "Secret not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
             }
 
-            bool hasUsableReplacement = client.ClientSecrets.Any(s =>
-                s.Id != secretId && (!s.Expiration.HasValue || s.Expiration.Value > utcNow.UtcDateTime));
-            if (client.RequireClientSecret && !hasUsableReplacement)
+            bool IsUsable(ClientSecret candidate) =>
+                !candidate.Expiration.HasValue || candidate.Expiration.Value > utcNow.UtcDateTime;
+            // An expired secret can always go: removing it never takes away the client's last way to authenticate.
+            bool removesLastUsable = IsUsable(secret) && !client.ClientSecrets.Any(s => s.Id != secretId && IsUsable(s));
+            if (client.RequireClientSecret && removesLastUsable)
             {
                 string message =
                     "This is the last usable secret on a confidential client and cannot be revoked. Generate a usable replacement secret first, or disable the client's secret requirement.";
