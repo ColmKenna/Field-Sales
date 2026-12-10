@@ -43,6 +43,7 @@ public sealed class TabletWorkPayloadTests
     [InlineData("no snapshot", UploadFaults.Incomplete)]
     [InlineData("snapshot version too long", UploadFaults.Incomplete)]
     [InlineData("snapshot without build time", UploadFaults.Incomplete)]
+    [InlineData("duplicate line id", UploadFaults.Incomplete)]
     [InlineData("no lines", UploadFaults.Incomplete)]
     [InlineData("zero quantity", UploadFaults.Incomplete)]
     [InlineData("line without product", UploadFaults.Incomplete)]
@@ -71,6 +72,7 @@ public sealed class TabletWorkPayloadTests
             "no snapshot" => Json(order with { Snapshot = null! }),
             "snapshot version too long" => Json(order with { Snapshot = Morning with { Version = new string('1', 21) } }),
             "snapshot without build time" => Json(order with { Snapshot = Morning with { BuiltUtc = default } }),
+            "duplicate line id" => Json(order with { Lines = [line, line] }),
             "no lines" => Json(order with { Lines = [] }),
             "zero quantity" => Json(order with { Lines = [line with { Quantity = 0m }] }),
             "line without product" => Json(order with { Lines = [line with { ProductId = Guid.Empty }] }),

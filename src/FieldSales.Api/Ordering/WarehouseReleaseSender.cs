@@ -32,7 +32,7 @@ public sealed class WarehouseReleaseSender(OrderingDbContext db, WarehouseReleas
         {
             try
             {
-                switch (await SendAsync(candidate.Id, candidate.NextAttemptUtc, now, ct))
+                switch (await SendAsync(candidate.Id, candidate.NextAttemptUtc, ct))
                 {
                     case WarehouseSendOutcome.Confirmed: confirmed++; break;
                     case WarehouseSendOutcome.Transient: retrying++; break;
@@ -50,9 +50,9 @@ public sealed class WarehouseReleaseSender(OrderingDbContext db, WarehouseReleas
     }
 
     // Null when another sender claimed the release first.
-    private async Task<WarehouseSendOutcome?> SendAsync(Guid id, DateTimeOffset seenNextAttempt, DateTimeOffset now, CancellationToken ct)
+    private async Task<WarehouseSendOutcome?> SendAsync(Guid id, DateTimeOffset seenNextAttempt, CancellationToken ct)
     {
-        DateTimeOffset claimedUntil = now + ClaimLease;
+        DateTimeOffset claimedUntil = clock.GetUtcNow().ToUniversalTime() + ClaimLease;
         int claimed = await db.ReleaseRequests
             .Where(request => request.Id == id && request.Status == OrderReleaseStatus.Pending && request.NextAttemptUtc == seenNextAttempt)
             .ExecuteUpdateAsync(set => set.SetProperty(request => request.NextAttemptUtc, claimedUntil), ct);

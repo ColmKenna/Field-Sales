@@ -105,6 +105,28 @@ public sealed partial class TabletSnapshotApiTests(TabletSnapshotFixture fixture
     }
 
     [Fact]
+    public async Task Should_QueryOnlyCandidatePaths_When_RepHasNoTerritory()
+    {
+        Geography places = await _app.SeedGeographyAsync();
+        await _app.CustomerAsync("Other territory", places.Gorey.Id);
+        await _app.AssignAsync("aoife", TerritoryLevel.Town, places.Gorey.Id);
+
+        await using var scope = _app.Api.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        string? database = services.GetRequiredService<DirectoryDbContext>().Database.GetConnectionString();
+        List<string> commands = [];
+        await using var directory = new DirectoryDbContext(new DbContextOptionsBuilder<DirectoryDbContext>()
+            .UseSqlServer(database).LogTo(commands.Add, [Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuted]).Options);
+        var builder = ActivatorUtilities.CreateInstance<FieldSales.Api.TabletSync.TabletSnapshotBuilder>(
+            services, directory, new CoverageOwnershipReader(directory));
+
+        Assert.Empty((await builder.BuildAsync("colm", CancellationToken.None)).Locations);
+        string sql = Assert.Single(commands);
+        Assert.Contains("EXISTS", sql);
+        Assert.Contains("RepSubject", sql);
+    }
+
+    [Fact]
     public async Task Should_IncludeTownEircodeAndActiveMainContact_When_ALocationIsAssigned()
     {
         Geography places = await _app.SeedGeographyAsync();

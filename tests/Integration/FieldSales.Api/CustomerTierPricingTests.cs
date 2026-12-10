@@ -9,6 +9,8 @@ using FieldSales.Api.Pricing;
 using FieldSales.Directory.Contracts;
 using FieldSales.Ordering.Contracts;
 using FieldSales.StaffAccess;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PriceKinds = FieldSales.Pricing.PriceKinds;
@@ -89,6 +91,47 @@ public sealed class CustomerTierPricingTests(TabletSnapshotFixture fixture) : IC
         if (held) db.CustomerPriceTiers.AddRange(new CustomerPriceTier(customer, tierB.Id), new CustomerPriceTier(customer, deal.Id));
         await db.SaveChangesAsync();
         return (tierB.Id, deal.Id);
+    }
+
+    [Fact]
+    public async Task Should_KeepOneSubmittedSet_When_TwoTierReplacementsOverlap()
+    {
+        (Guid customer, _) = await HickeysAsync(1);
+        var (tier, deal) = await TiersAsync(customer, await ShelfAsync(), held: false);
+        await using var scope = _app.Api.Services.CreateAsyncScope();
+        string? database = scope.ServiceProvider.GetRequiredService<CatalogueDbContext>().Database.GetConnectionString();
+        var barrier = new TierSaveBarrier();
+        await using var api = _app.Api.WithWebHostBuilder(host => host.ConfigureTestServices(services =>
+            services.AddScoped(_ => new CatalogueDbContext(new DbContextOptionsBuilder<CatalogueDbContext>()
+                .UseSqlServer(database).AddInterceptors(barrier).Options))));
+        using HttpClient client = api.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        client.DefaultRequestHeaders.Authorization = new("Bearer", _app.TokenFor("orla", [BusinessRoles.HeadOfficeUser]));
+        string path = $"/pricing/customers/{customer}/tiers";
+        Task<HttpResponseMessage> first = client.PutAsJsonAsync(path, new SetCustomerTiersRequest([tier]));
+        using HttpResponseMessage second = await client.PutAsJsonAsync(path, new SetCustomerTiersRequest([deal]));
+        using HttpResponseMessage firstResponse = await first;
+
+        HttpStatusCode[] statuses = [firstResponse.StatusCode, second.StatusCode];
+        Assert.Contains(HttpStatusCode.NoContent, statuses);
+        Assert.All(statuses, status => Assert.True(status is HttpStatusCode.NoContent or HttpStatusCode.Conflict));
+        Guid saved = Assert.Single((await client.GetFromJsonAsync<CustomerTiersDetails>(path))!.HeldTierIds);
+        Assert.Equal(HttpStatusCode.NoContent, saved == tier ? firstResponse.StatusCode : second.StatusCode);
+        Assert.Contains(saved, new[] { tier, deal });
+    }
+
+    // Both handlers have read the empty set before either inserts its distinct tier.
+    private sealed class TierSaveBarrier : SaveChangesInterceptor
+    {
+        private readonly TaskCompletionSource _ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _arrivals;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref _arrivals) == 2) _ready.TrySetResult();
+            await _ready.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken);
+            return result;
+        }
     }
 
     private async Task<ResolvedPrice> ResolveAsync(Guid location, Guid product, decimal quantity = 1m)
