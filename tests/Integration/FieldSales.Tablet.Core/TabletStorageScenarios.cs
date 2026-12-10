@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using FieldSales.Snapshot.Contracts;
 using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Time.Testing;
 
 namespace FieldSales.Tablet.Core.Tests;
 
@@ -46,8 +47,29 @@ public sealed class TabletStorageScenarios : IDisposable
         Assert.Equal(["complete", "complete"], store.Generations().Select(row => row.State));
     }
 
+    [Fact]
+    public async Task Should_KeepTheNewSnapshotActive_When_TheTabletClockIsSetBackBetweenSyncs()
+    {
+        await _tablet.SyncAsync(Snapshots.Build("colm", locations: 1, products: 5, label: "A"));
+        ActiveSnapshot previous = await _tablet.SyncAsync(Snapshots.Build("colm", locations: 1, products: 5, label: "B"));
+        // The clock is now a day behind, before both earlier Syncs completed.
+        FakeTimeProvider setBack = new(_tablet.Clock.GetUtcNow().AddDays(-1));
+        _tablet.Server.Serve(EncodedSnapshot.From(Snapshots.Build("colm", locations: 2, products: 5, label: "C")));
+
+        SyncOutcome outcome = await new TabletSync(_tablet.Workspace(), _tablet.Server.Client(), _tablet.Tokens, _tablet.Space, setBack)
+            .SyncAsync();
+        Assert.Equal(SyncStatus.Completed, outcome.Status);
+        await _tablet.Sync().CleanupAsync();
+
+        // The day just downloaded stays active and whole; the copy it replaced is the one kept beside it.
+        SnapshotStore store = _tablet.Sync().Store;
+        Assert.Equal(outcome.Active!.Generation, store.ReadActive()?.Generation);
+        Assert.Equal(["C shop 0000", "C shop 0001"], store.ReadLocations().Select(row => row.Name));
+        Assert.Equivalent(new[] { previous.Generation, outcome.Active.Generation }, store.Generations().Select(row => row.Generation));
+    }
+
     public static TheoryData<string> Interruptions => ["connection-drop", "short-body", "gzip-hash", "plain-hash", "counts",
-        "other-rep", "corrupt-gzip", "truncated-json", "unreadable-version", "server-error"];
+        "other-rep", "corrupt-gzip", "truncated-json", "unreadable-version", "server-error", "missing-town"];
 
     [Theory]
     [MemberData(nameof(Interruptions))]
@@ -76,6 +98,10 @@ public sealed class TabletStorageScenarios : IDisposable
                 _tablet.Server.Serve(EncodedSnapshot.FromJson(plain[..(plain.Length * 2 / 3)])); break;
             case "unreadable-version": _tablet.Server.Serve(EncodedSnapshot.From(Snapshots.Build("colm", 2, 400, label: "N", version: "2.0"))); break;
             case "server-error": _tablet.Server.Respond = _ => new(HttpStatusCode.InternalServerError); break;
+            case "missing-town":
+                JsonNode withoutTown = JsonSerializer.SerializeToNode(next, SnapshotContract.JsonOptions)!;
+                withoutTown["locations"]![0]!.AsObject().Remove("town");
+                _tablet.Server.Serve(EncodedSnapshot.FromJson(JsonSerializer.SerializeToUtf8Bytes(withoutTown), next.Manifest.Version)); break;
         }
 
         SyncOutcome outcome = await _tablet.Sync().SyncAsync();

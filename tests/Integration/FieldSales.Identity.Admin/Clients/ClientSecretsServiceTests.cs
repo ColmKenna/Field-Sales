@@ -210,6 +210,37 @@ public class ClientSecretsServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
+    public async Task RevokeClientSecretAsync_ExpiredSecretOnConfidentialClientWithNoUsableSecret_Succeeds()
+    {
+        // Removing an expired secret never takes away a way to authenticate, so the last-usable-secret guard doesn't apply.
+        string clientId = "revoke-expired-confidential-" + Guid.NewGuid().ToString("N");
+        await SeedClientAsync(new Client
+        {
+            ClientId = clientId,
+            ClientName = "Revoke Expired Confidential Client",
+            RequireClientSecret = true,
+            ClientSecrets = new List<Secret>
+            {
+                new("hashed-expired") { Description = "Expired secret", Expiration = DateTime.UtcNow.AddDays(-1) }
+            }
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientSecretsService service = sp.GetRequiredService<IClientSecretsService>();
+            ClientSecretsModel? secrets = await service.GetClientSecretsAsync(ClientId.Create(clientId));
+            int targetId = secrets!.Secrets.Single().Id;
+
+            ClientSecretRevokeResult
+                result = await service.RevokeClientSecretAsync(ClientId.Create(clientId), targetId);
+            Assert.True(result.Success);
+
+            ClientSecretsModel? afterRevoke = await service.GetClientSecretsAsync(ClientId.Create(clientId));
+            Assert.Empty(afterRevoke!.Secrets);
+        });
+    }
+
+    [Fact]
     public async Task RevokeClientSecretAsync_LastSecretOnPublicClient_Succeeds()
     {
         // Client does not require a secret to authenticate, so removing its last stray secret is safe.

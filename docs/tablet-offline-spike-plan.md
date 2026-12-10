@@ -130,7 +130,7 @@ becomes active when 1A starts and stays active until all of its acceptance crite
    Resolve MI-62, I-03 layout, address source, contract ownership and compatibility. Agent records
    the decisions and prepares exact production fields/scenarios. **STOP for production-plan approval.**
 4. **2 — Connected sign-in and local session.** Proposed production paths
-   `src/FieldSales.Tablet/`, a portable `src/FieldSales.Tablet.Core/`, the identity host's actual
+   `src/FieldSales.Tablet/`, a portable `src/Libraries/FieldSales.Tablet.Core/`, the identity host's actual
    client registration/seeding/configuration, and tablet/identity tests. Public OIDC client with
    code + PKCE through the system browser, no embedded client secret; native secure token storage.
    Connected sign-in and the 24-hour local access timestamp remain distinct from bearer expiry.

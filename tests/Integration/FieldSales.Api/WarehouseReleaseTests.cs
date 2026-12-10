@@ -167,6 +167,31 @@ public sealed class WarehouseReleaseTests(SqlServerFixture sql)
         Assert.Equal("WH-1", (await db.ReleaseLog.AsNoTracking().SingleAsync()).Detail);
     }
 
+    [Fact]
+    public async Task Should_KeepLaterClaimsLive_When_AReleaseBatchOutlastsOneLease()
+    {
+        await using OrderingDbContext db = await OrderingTestSupport.MigratedAsync(sql, Owner);
+        FakeTimeProvider clock = new(CutOff);
+        FakeTimeProvider received = new(CutOff.AddHours(-4));
+        for (int i = 0; i < 2; i++)
+            await OrderingTestSupport.ReceiveAsync(db, Guid.NewGuid(), received, acceptance: true);
+        Assert.Equal(2, (await OrderingTestSupport.AcceptDueAsync(db, clock)).Accepted);
+
+        int attempts = 0;
+        WarehouseReleaseRun? overlapping = null;
+        StubWarehouse warehouse = new()
+        {
+            OnBeforeReplyAsync = async _ =>
+            {
+                if (++attempts == 1) clock.Advance(WarehouseReleaseSender.ClaimLease + TimeSpan.FromSeconds(1));
+                else overlapping = await SendAsync(db, new StubWarehouse(), clock);
+            }
+        };
+        WarehouseReleaseRun run = await SendAsync(db, warehouse, clock);
+        Assert.Equal(new WarehouseReleaseRun(0, 0, 0), overlapping);
+        Assert.Equal(2, run.Confirmed);
+    }
+
     // One order received on Thursday and accepted at its 16:00 cut-off, with its release waiting to be sent.
     private static async Task<OrderReleaseRequest> AcceptedReleaseAsync(OrderingDbContext db, FakeTimeProvider clock)
     {

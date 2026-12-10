@@ -38,7 +38,7 @@ Refinements made while implementing, all inside the decisions above:
 ## The order record
 
 The body stored for an Unsent Order, and uploaded unchanged by WI-039, is `TabletOrder` in
-`src/FieldSales.Ordering.Contracts/OrderContract.cs`:
+`src/Libraries/FieldSales.Ordering.Contracts/OrderContract.cs`:
 
 ```
 { "schema": "field-sales-order", "version": 1, "id", "state": "InProgress" | "ReadyToSend",

@@ -52,6 +52,7 @@ public static class TabletSyncEndpoints
     private static async Task<IResult> ReceiveAsync(Guid id, HttpContext http, Func<string, byte[], Task<ReceiveResult>> receive,
         CancellationToken ct)
     {
+        if (id == Guid.Empty) return Fault(StatusCodes.Status400BadRequest, UploadFaults.Incomplete, "The item needs an id.");
         byte[]? body = await ReadBodyAsync(http.Request, ct);
         if (body is null)
             return Fault(StatusCodes.Status413PayloadTooLarge, UploadFaults.TooLarge, "This item is larger than the server accepts.");

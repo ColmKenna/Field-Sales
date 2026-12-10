@@ -32,7 +32,6 @@ public sealed class SnapshotHooks
 /// </remarks>
 public sealed partial class SnapshotStore
 {
-    public const int RetainedGenerations = 2;
     internal const int BatchRows = 128;
     internal const int PurgeBatchRows = 2000;
     internal const long MaximumPlainBytes = 1L << 30;
@@ -343,19 +342,20 @@ public sealed partial class SnapshotStore
         }
     }
 
-    /// <summary>Makes the staged generation the active one and retires all but the newest complete generations.</summary>
+    /// <summary>Makes the staged generation the active one, keeping only the generation it replaces besides it.</summary>
+    /// <remarks>What is kept is decided by the active pointer, never by <c>completed</c>: that is the tablet's clock, which can
+    /// be set back, and ordering by it could retire the generation being activated.</remarks>
     private static void Activate(SqliteConnection connection, string generation, DateTimeOffset completed)
     {
         using (SqliteTransaction activation = connection.BeginTransaction())
         using (SqliteCommand activate = connection.CreateCommand())
         {
             activate.Transaction = activation;
-            activate.CommandText = $"""
+            activate.CommandText = """
+                UPDATE generations SET state='retired' WHERE state='complete' AND id NOT IN (SELECT generation FROM active);
                 UPDATE generations SET state='complete', completed=$when WHERE id=$g;
                 INSERT INTO active(singleton, generation) VALUES(1, $g)
                     ON CONFLICT(singleton) DO UPDATE SET generation=excluded.generation;
-                UPDATE generations SET state='retired' WHERE state='complete' AND id NOT IN
-                    (SELECT id FROM generations WHERE state='complete' ORDER BY completed DESC, id DESC LIMIT {RetainedGenerations});
                 """;
             activate.Parameters.AddWithValue("$g", generation);
             activate.Parameters.AddWithValue("$when", completed.ToString("O", CultureInfo.InvariantCulture));
@@ -431,6 +431,8 @@ public sealed partial class SnapshotStore
         {
             case "locations":
                 SnapshotLocation location = Entity<SnapshotLocation>(entity);
+                // The serializer doesn't enforce non-nullable members, so a row without its town arrives with a null Town.
+                if (location.Town is null) throw new InvalidDataException("A Location row is missing its town.");
                 RegisterContactReplacement(entity, location, contactReplacements);
                 insert.CommandText = """
                     INSERT INTO locations(generation, id, name, customer_id, customer_name, town_id, town_name, county_name, eircode, main_contact)

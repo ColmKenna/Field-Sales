@@ -26,7 +26,7 @@ checkpoint.
 
 ## What was built
 
-- `src/FieldSales.Tablet.Core/LinePriceText.cs`: `Summary` (the line's sentence from its captured price), `Name` (a candidate's
+- `src/Libraries/FieldSales.Tablet.Core/LinePriceText.cs`: `Summary` (the line's sentence from its captured price), `Name` (a candidate's
   name in the sheet), `Money` (with "per kg" for measures).
 - `src/FieldSales.Tablet/Components/Shared/PriceSheet.razor`: the provenance sheet; styles in `wwwroot/app.css`.
 - New Order's lines show `LinePriceText.Summary` and an "(i)" button that opens the sheet.

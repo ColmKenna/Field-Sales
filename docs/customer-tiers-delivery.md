@@ -31,7 +31,7 @@ Apply and the checkpoint (`Continue T-6.2.1`) were taken as approved.
   - `GET /pricing/customers/{id}/tiers`: the tiers held and every tier to choose from.
   - `PUT /pricing/customers/{id}/tiers`: replaces the set; an unknown customer is 404, an unknown tier 400.
   - `GET /pricing/customers/{id}/sample?tierId=…&find=…`: the most-ordered products and any matches, priced with the tiers given.
-- **Contracts** (`src/FieldSales.Catalogue.Contracts/CustomerPricing.cs`): `CustomerTiersDetails`, `SetCustomerTiersRequest`,
+- **Contracts** (`src/Libraries/FieldSales.Catalogue.Contracts/CustomerPricing.cs`): `CustomerTiersDetails`, `SetCustomerTiersRequest`,
   `CustomerPriceSample`, `CustomerPriceSampleRow`.
 - **Website:** `CatalogueApiClient.CustomerTiers.cs`; the Pricing section on `/HeadOffice/Customers/Detail/{id}`. If pricing can't be
   read, the section says so and the rest of the record still shows.

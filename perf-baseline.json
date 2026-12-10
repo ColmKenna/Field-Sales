@@ -7,7 +7,7 @@
     {
       "id": "CS-001",
       "axis": "core-csharp",
-      "location": "FieldSales.Identity.Admin.Services/LikeExtensions.cs:18",
+      "location": "Libraries/FieldSales.Identity.Admin.Services/LikeExtensions.cs:18",
       "instrument": "benchmarkdotnet",
       "metric": "allocated-bytes-85char",
       "value": 744,
@@ -33,7 +33,7 @@
     {
       "id": "EF-001",
       "axis": "ef-core",
-      "location": "FieldSales.Identity.Admin.Services/Clients/ClientCreateService.cs:95",
+      "location": "Libraries/FieldSales.Identity.Admin.Services/Clients/ClientCreateService.cs:95",
       "instrument": "query-count",
       "metric": "clone-operation-read-commands",
       "value": 8,
@@ -46,7 +46,7 @@
     {
       "id": "EF-002",
       "axis": "ef-core",
-      "location": "FieldSales.Identity.Admin.Services/Apis/ApiResourceEditorService.cs:770",
+      "location": "Libraries/FieldSales.Identity.Admin.Services/Apis/ApiResourceEditorService.cs:770",
       "instrument": "query-count",
       "metric": "resource-load-read-commands",
       "value": 4,
@@ -59,7 +59,7 @@
     {
       "id": "EF-003",
       "axis": "ef-core",
-      "location": "FieldSales.Identity.Admin.Services/Clients/ClientDetailsService.cs:579",
+      "location": "Libraries/FieldSales.Identity.Admin.Services/Clients/ClientDetailsService.cs:579",
       "instrument": "query-count",
       "metric": "permissions-operation-read-commands",
       "value": 5,
@@ -72,7 +72,7 @@
     {
       "id": "EF-004",
       "axis": "ef-core",
-      "location": "FieldSales.Identity.Admin.Services/Grants/GrantListService.cs:64",
+      "location": "Libraries/FieldSales.Identity.Admin.Services/Grants/GrantListService.cs:64",
       "instrument": "sql-capture",
       "metric": "selected-data-characters",
       "value": 0,
@@ -85,7 +85,7 @@
     {
       "id": "EF-005",
       "axis": "ef-core",
-      "location": "FieldSales.Identity.Admin.Services/Clients/ClientListService.cs:36",
+      "location": "Libraries/FieldSales.Identity.Admin.Services/Clients/ClientListService.cs:36",
       "instrument": "query-count",
       "metric": "list-operation-read-commands",
       "value": 2,
@@ -98,7 +98,7 @@
     {
       "id": "EF-006",
       "axis": "ef-core",
-      "location": "FieldSales.Identity.Admin.Services/Grants/GrantListService.cs:197",
+      "location": "Libraries/FieldSales.Identity.Admin.Services/Grants/GrantListService.cs:197",
       "instrument": "sql-command-capture",
       "metric": "subject-revoke-delete-commands",
       "value": 1,

@@ -43,7 +43,7 @@ an order list filtered to today's Pending orders, and each order opens with its 
 The list filters, counts and pages in SQL. Only the bodies of the orders on the page are read, to value them from their
 lines as captured (each line's quantity × price, rounded to the cent). The search matches the reference, with or without
 `O-`, or any part of a Location's name and town. The contracts are in
-`src/FieldSales.Ordering.Contracts/OrderViews.cs`.
+`src/Libraries/FieldSales.Ordering.Contracts/OrderViews.cs`.
 
 ## Not in this item
 

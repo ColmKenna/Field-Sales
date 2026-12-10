@@ -228,9 +228,11 @@ public sealed class TabletSnapshotBuilder(DirectoryDbContext directory, Coverage
     private Task<SnapshotLocation[]> ReadLocationsAsync(string repSubject, CancellationToken ct) =>
         GeographyTransactions.RunAsync(directory, async () =>
         {
-            OwnershipSnapshot owners = await ownership.ReadAllAsync(ct);
-            Guid[] assigned = owners.Owners.Where(owner => owner.Value?.RepSubject == repSubject)
-                .Select(owner => owner.Key).ToArray();
+            var paths = await ownership.PathsUnderRep(repSubject).ToArrayAsync(ct);
+            if (paths.Length == 0) return Array.Empty<SnapshotLocation>();
+            var resolver = new EffectiveOwnerResolver(await ownership.AssignmentsOn(paths).ToArrayAsync(ct));
+            Guid[] assigned = paths.Where(path => resolver.Resolve(path)?.RepSubject == repSubject)
+                .Select(path => path.LocationId).ToArray();
             var rows = await (from location in directory.Locations.AsNoTracking()
                               where assigned.Contains(location.Id)
                               join customer in directory.Customers on location.CustomerId equals customer.Id

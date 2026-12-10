@@ -44,22 +44,26 @@ public static class CustomerTierEndpoints
         if (request.TierIds is null)
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["TierIds"] = ["Send the customer's tiers."] });
         Guid[] wanted = [.. request.TierIds.Distinct()];
-        if (await catalogue.PriceTiers.CountAsync(tier => wanted.Contains(tier.Id), cancellationToken) != wanted.Length)
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["TierIds"] = [UnknownTierMessage] });
-        List<CustomerPriceTier> held = await catalogue.CustomerPriceTiers.Where(link => link.CustomerId == customerId)
-            .ToListAsync(cancellationToken);
-        catalogue.CustomerPriceTiers.RemoveRange(held.Where(link => !wanted.Contains(link.PriceTierId)));
-        catalogue.CustomerPriceTiers.AddRange(wanted.Where(id => !held.Any(link => link.PriceTierId == id))
-            .Select(id => new CustomerPriceTier(customerId, id)));
         try
         {
-            await catalogue.SaveChangesAsync(cancellationToken);
+            return await CatalogueTransactions.RunAsync<IResult>(catalogue, System.Data.IsolationLevel.Serializable, async () =>
+            {
+                if (await catalogue.PriceTiers.CountAsync(tier => wanted.Contains(tier.Id), cancellationToken) != wanted.Length)
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["TierIds"] = [UnknownTierMessage] });
+                List<CustomerPriceTier> held = await catalogue.CustomerPriceTiers.Where(link => link.CustomerId == customerId)
+                    .ToListAsync(cancellationToken);
+                catalogue.CustomerPriceTiers.RemoveRange(held.Where(link => !wanted.Contains(link.PriceTierId)));
+                catalogue.CustomerPriceTiers.AddRange(wanted.Where(id => !held.Any(link => link.PriceTierId == id))
+                    .Select(id => new CustomerPriceTier(customerId, id)));
+                await catalogue.SaveChangesAsync(cancellationToken);
+                return Results.NoContent();
+            }, cancellationToken);
         }
-        catch (DbUpdateException exception) when (exception is DbUpdateConcurrencyException || SqlServerErrors.IsUniqueViolation(exception))
+        catch (Exception exception) when (exception is DbUpdateConcurrencyException || SqlServerErrors.IsUniqueViolation(exception)
+            || SqlServerErrors.IsReferenceOrDeadlockConflict(exception))
         {
             return Results.Conflict(new ProductSaveError(string.Empty, "This customer's tiers changed while you were saving. Reload them and try again."));
         }
-        return Results.NoContent();
     }
 
     // D3: the customer's most-ordered products and any searched for, priced with the tiers ticked (saved or not) for today.

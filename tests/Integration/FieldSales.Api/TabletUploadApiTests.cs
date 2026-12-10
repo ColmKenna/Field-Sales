@@ -302,6 +302,33 @@ public sealed class TabletUploadApiTests(TabletSnapshotFixture fixture) : IClass
         Assert.Equal(HttpStatusCode.Created, atLimit.StatusCode);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Should_RefuseAnEmptyItemIdWithoutStoringIt(bool call)
+    {
+        Guid id = Guid.Empty;
+        using HttpResponseMessage response = call
+            ? await UploadAsync("colm", id, CallJson(Call(id, Hickeys)), TabletUploadContract.CallPath(id))
+            : await UploadAsync("colm", id, Json(Order(id, Hickeys, VitaminD)));
+
+        Assert.Equal((HttpStatusCode.BadRequest, UploadFaults.Incomplete), (response.StatusCode, await FaultAsync(response)));
+        Assert.Empty(await WorkAsync());
+    }
+
+    [Fact]
+    public async Task Should_AcceptCorrectedOrderAfterRefusingDuplicateLineIds()
+    {
+        TabletOrder order = Order(Guid.NewGuid(), Hickeys, VitaminD);
+        OrderLine line = order.Lines[0];
+        using HttpResponseMessage refused = await UploadAsync("colm", order.Id, Json(order with { Lines = [line, line] }));
+        Assert.Equal((HttpStatusCode.BadRequest, UploadFaults.Incomplete), (refused.StatusCode, await FaultAsync(refused)));
+        Assert.Empty(await WorkAsync());
+
+        using HttpResponseMessage corrected = await UploadAsync("colm", order.Id, Json(order));
+        Assert.Equal(HttpStatusCode.Created, corrected.StatusCode);
+    }
+
     private static async Task<string?> FaultAsync(HttpResponseMessage response)
     {
         using JsonDocument problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync());

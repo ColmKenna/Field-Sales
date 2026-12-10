@@ -130,6 +130,7 @@ public sealed class TabletWorkReceiver(OrderingDbContext db, TimeProvider clock,
         _ when !IsSnapshot(order.Snapshot) => Incomplete("The order has no snapshot reference."),
         _ when order.Lines is not { Count: > 0 } => Incomplete("The order has no lines."),
         _ when !order.Lines.All(IsLine) => Incomplete("An order line is incomplete."),
+        _ when order.Lines.Select(line => line.Id).Distinct().Count() != order.Lines.Count => Incomplete("Two order lines share an id."),
         _ when order.Flag is { IsWellFormed: false } => Incomplete("The order's note for head office can't be read."),
         _ => null
     };

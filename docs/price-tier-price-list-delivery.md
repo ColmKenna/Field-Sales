@@ -34,7 +34,7 @@ At the checkpoint the developer replied "Proceed", taken as `Continue T-6.1.2`.
   - `PriceTierOverride.IsAboveList(listPrice)`.
 - **Storage:** `PriceTierModelConfiguration.cs` and the migration `20261106154730_AddPriceListTiers`: the `Shape` column (existing rows
   `Percentage`), nullable `PercentOff`, and `CK_PriceTiers_Terms` in place of `CK_PriceTiers_PercentOff`.
-- **Contracts** (`src/FieldSales.Catalogue.Contracts/PriceTiers.cs`): `PriceTierShapes`; `Shape` on `PriceTierListItem`,
+- **Contracts** (`src/Libraries/FieldSales.Catalogue.Contracts/PriceTiers.cs`): `PriceTierShapes`; `Shape` on `PriceTierListItem`,
   `PriceTierDetails` and `SavePriceTierRequest` (create only); `AboveList` on `PriceTierOverrideItem`; `ChangePriceTierShapeRequest`.
 - **API** (`PriceTierEndpoints.cs`): create by shape; change within the current shape; `PUT /pricing/tiers/{id}/shape`; the
   above-list flag on detail rows, judged against today's list price.
