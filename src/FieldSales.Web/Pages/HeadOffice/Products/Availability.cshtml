@@ -12,6 +12,18 @@
 {
     <p class="availability-changed">Last changed @changed.ToString("d MMM yyyy", CultureInfo.InvariantCulture) by @Model.Current.ChangedBy</p>
 }
+@if (Model.Impact is { } impact)
+{
+    <form method="post" asp-page-handler="Retire" class="product-form availability-panel">
+        <h2>Make @Model.Details.Product.Name unavailable?</h2>
+        <p>Stocked in @impact.StockedLocations @(impact.StockedLocations == 1 ? "location" : "locations") · @impact.RecentOrders @(impact.RecentOrders == 1 ? "order" : "orders") in @impact.WindowDays @(impact.WindowDays == 1 ? "day" : "days") · @impact.OpenOrders open @(impact.OpenOrders == 1 ? "order" : "orders") will still be processed</p>
+        <p>The open order count includes Pending and Held orders. Orders still on unsynced tablets are excluded from this count.</p>
+        <input type="hidden" name="previewProof" value="@impact.PreviewProof" />
+        <button type="submit" class="button" name="confirmed" value="true">Make unavailable</button>
+        <a asp-page="Availability" asp-route-id="@Model.Details.Product.Id">Cancel</a>
+    </form>
+    return;
+}
 <form method="post" class="product-form availability-panel">
     <div asp-validation-summary="ModelOnly" role="alert"></div>
     <input type="hidden" asp-for="CurrentState" />
@@ -20,7 +32,7 @@
         <legend>Availability</legend>
         <span asp-validation-for="State" role="alert"></span>
         <div class="availability-choice">
-            <input type="radio" id="state-active" name="State" value="@ProductAvailabilityState.Active" checked="@(Model.State == ProductAvailabilityState.Active)" />
+            <input type="radio" id="state-active" name="State" value="@ProductAvailabilityState.Active" required checked="@(Model.State == ProductAvailabilityState.Active)" />
             <label for="state-active">Active</label>
         </div>
         <div class="availability-choice">
@@ -33,7 +45,15 @@
                 <p id="expected-back-note">Shown as "Back in stock around" the date. Without one it reads "Temporarily out of stock". It can't be ordered either way.</p>
             </div>
         </div>
+        @if (Model.Current.State != ProductAvailabilityState.Unavailable)
+        {
+            <div class="availability-choice">
+                <input type="radio" id="state-unavailable" name="State" value="Unavailable" checked="@(Model.State == ProductAvailabilityState.Unavailable)" />
+                <label for="state-unavailable">Unavailable</label>
+                <p class="choice-extra">Review the impact before retiring this product.</p>
+            </div>
+        }
     </fieldset>
-    <button type="submit" class="button">Save availability</button>
+    <button type="submit" class="button"><span class="save-state">Save availability</span><span class="review-impact">Review impact</span></button>
     <a asp-page="Detail" asp-route-id="@Model.Details.Product.Id">Cancel</a>
 </form>

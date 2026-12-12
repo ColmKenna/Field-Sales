@@ -50,7 +50,7 @@ public sealed class Product
     /// <summary>What the Availability Rule needs from the product itself. Ranges (E9) and Run-out Remaining (E10) join it later.</summary>
     public ProductAvailabilityFacts AvailabilityFacts => new(AvailabilityState, ExpectedBack);
 
-    /// <summary>The states head office can choose today: Unavailable arrives with WI-077, Discontinuing and Run-out with E10.</summary>
+    /// <summary>States saved directly. Retirement requires its own impact preview and confirmation.</summary>
     public static readonly IReadOnlySet<ProductAvailabilityState> OfferedStates =
         new HashSet<ProductAvailabilityState> { ProductAvailabilityState.Active, ProductAvailabilityState.TemporarilyUnavailable };
 
