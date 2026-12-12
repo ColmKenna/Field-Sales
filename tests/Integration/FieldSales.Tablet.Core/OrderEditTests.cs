@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FieldSales.Ordering.Contracts;
+using FieldSales.Catalogue.Contracts;
 using FieldSales.Snapshot.Contracts;
 using Microsoft.Data.Sqlite;
 
@@ -73,6 +74,38 @@ public sealed class OrderEditTests : IDisposable
     }
 
     private Guid LineOf(Guid order, string name) => Orders().Find(order)!.Lines.Single(line => line.ProductName == name).Id;
+
+    [Theory]
+    [InlineData(ProductAvailabilityState.Unavailable, "Unavailable — retired")]
+    [InlineData(ProductAvailabilityState.TemporarilyUnavailable, "Temporarily out of stock")]
+    public async Task Should_KeepCapturedLinesButRefuseNewQuantities_When_AProductChangesAfterSync(
+        ProductAvailabilityState state, string reason)
+    {
+        TabletSnapshot active = Snapshots.Build("colm", locations: 2, products: 2, version: "1.8");
+        await tablet.SyncAsync(active);
+        Guid order = NewOrder(active, 0, (0, 6m));
+        Guid second = NewOrder(active, 1, (0, 4m), (1, 1m));
+        Guid shop = active.Locations[0].Id, product = active.Products[0].Id;
+        TabletOrder before = Orders().Find(order)!;
+        OrderLine captured = Assert.Single(before.Lines);
+        TabletSnapshot changed = active with { Products = [active.Products[0] with { AvailabilityState = state }, active.Products[1]] };
+        await tablet.SyncAsync(changed);
+
+        Assert.Equal(reason, Orders().AddLine(Guid.NewGuid(), shop, product, 1m).Error);
+        Assert.Equal(reason, Orders().AddLine(order, shop, product, 1m).Error);
+        Assert.Equal(reason, Orders().AddFromCall(Guid.NewGuid(), shop, product, 1m).Error);
+        Assert.False(Orders().ChangeQuantity(order, captured.Id, 7m).Succeeded);
+        Assert.Equal(Json(before), Json(Orders().Find(order)!));
+
+        OrderLine other = Orders().Find(second)!.Lines[0];
+        Assert.True(Orders().ChangeQuantity(second, other.Id, 2m).Succeeded);
+        Assert.True(Orders().RemoveLine(second, other.Id, deleteOrderIfLast: false).Succeeded);
+        Assert.True(Orders().MarkReadyToSend(order).Succeeded);
+        await tablet.SyncAsync(active);
+        Assert.Single(receiver.Arrivals);
+        Assert.Equal(Json(before with { State = OrderState.ReadyToSend }), Json(Orders().Read(order)!.Order));
+        Assert.True(Orders().AddLine(Guid.NewGuid(), shop, product, 1m).Succeeded);
+    }
 
     [Fact]
     public async Task Should_KeepTheLastLine_When_TheRequestedLineDoesNotExist()
