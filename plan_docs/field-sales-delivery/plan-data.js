@@ -126,7 +126,7 @@ window.DELIVERY_PLAN = {
     "WI-076": "done",
     "WI-077": "done",
     "WI-078": "done",
-    "WI-079": "active"
+    "WI-079": "done"
   },
   "complexities": [
     "Simple",
