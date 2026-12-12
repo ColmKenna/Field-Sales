@@ -117,6 +117,7 @@ public sealed class LocationContactStatusTests : IDisposable
     [InlineData("bad-hash")]
     [InlineData("wrong-version")]
     [InlineData("conflicting-active-main")]
+    [InlineData("duplicate-replacement")]
     [InlineData("cancel-before-activation")]
     public async Task Should_KeepPreviousContactAndWork_When_ContactStatusDownloadFails(string fault)
     {
@@ -130,6 +131,12 @@ public sealed class LocationContactStatusTests : IDisposable
         if (fault == "wrong-version") next = next with { Manifest = next.Manifest with { Version = "1.1" } };
         if (fault == "conflicting-active-main")
             next = next with { Locations = [next.Locations[0] with { MainContact = original.Locations[0].MainContact }] };
+        if (fault == "duplicate-replacement")
+            next = next with
+            {
+                Locations = [next.Locations[0], next.Locations[0]],
+                Manifest = next.Manifest with { Counts = next.Manifest.Counts with { Locations = 2 } }
+            };
         EncodedSnapshot encoded;
         if (fault is "invalid-status" or "invalid-property-case")
         {

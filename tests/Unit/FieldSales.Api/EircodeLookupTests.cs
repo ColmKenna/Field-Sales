@@ -28,6 +28,8 @@ public sealed class EircodeLookupTests
 
     [Theory]
     [InlineData("[]")]
+    [InlineData("{}")]
+    [InlineData("[{\"latitude\":null,\"longitude\":-6}]")]
     [InlineData("[{}]")]
     [InlineData("[{\"latitude\":53}]")]
     [InlineData("[{\"latitude\":91,\"longitude\":-6}]")]
@@ -76,6 +78,25 @@ public sealed class EircodeLookupTests
             using var http = new HttpClient(handler);
             Assert.Equal(new(EircodeLookupStatus.Unavailable), await Lookup(http).LookupAsync("D02X285", default));
         }
+    }
+
+    [Theory]
+    [InlineData(65536, EircodeLookupStatus.Found)]
+    [InlineData(65537, EircodeLookupStatus.Unavailable)]
+    public async Task Should_EnforceTheByteLimit_When_ContentLengthIsMissing(int bytes, EircodeLookupStatus expected)
+    {
+        using var handler = new StubHandler((_, _) =>
+        {
+            var response = Json("[{\"latitude\":53,\"longitude\":-6}]".PadRight(bytes));
+            response.Content.Headers.ContentLength = null;
+            return Task.FromResult(response);
+        });
+        using var http = new HttpClient(handler);
+
+        var result = await Lookup(http).LookupAsync("D02X285", default);
+
+        Assert.Equal(expected, result.Status);
+        Assert.Equal(1, handler.Count);
     }
 
     [Fact]

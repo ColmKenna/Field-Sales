@@ -29,19 +29,8 @@ public sealed class OrderPad
         Dictionary<Guid, PadCategory> byId = [];
         foreach (PadCategory category in categories) byId[category.Id] = category;
 
-        Dictionary<Guid, List<PadCategory>> children = [];
-        List<PadCategory> roots = [];
-        foreach (PadCategory category in byId.Values)
-        {
-            if (category.ParentId is Guid parent && parent != category.Id && byId.ContainsKey(parent))
-                (children.TryGetValue(parent, out var list) ? list : children[parent] = []).Add(category);
-            else roots.Add(category);
-        }
-
-        Dictionary<Guid, List<ProductSearchResult>> direct = [];
-        foreach (ProductSearchResult product in products)
-            if (product.CategoryId is Guid category && byId.ContainsKey(category))
-                (direct.TryGetValue(category, out var list) ? list : direct[category] = []).Add(product);
+        var (roots, children) = GroupCategories(byId);
+        var direct = GroupProducts(products, byId);
 
         // Parents before children, each visited once, with the breadcrumb built on the way down.
         List<PadCategory> order = [];
@@ -78,5 +67,29 @@ public sealed class OrderPad
 
         return new(roots.Where(root => built.ContainsKey(root.Id)).Select(root => built[root.Id])
             .OrderBy(root => LocationSearchIndex.Normalize(root.Name), StringComparer.Ordinal).ThenBy(root => root.Id).ToArray());
+    }
+
+    private static (List<PadCategory> Roots, Dictionary<Guid, List<PadCategory>> Children) GroupCategories(
+        Dictionary<Guid, PadCategory> byId)
+    {
+        Dictionary<Guid, List<PadCategory>> children = [];
+        List<PadCategory> roots = [];
+        foreach (PadCategory category in byId.Values)
+        {
+            if (category.ParentId is Guid parent && parent != category.Id && byId.ContainsKey(parent))
+                (children.TryGetValue(parent, out var list) ? list : children[parent] = []).Add(category);
+            else roots.Add(category);
+        }
+        return (roots, children);
+    }
+
+    private static Dictionary<Guid, List<ProductSearchResult>> GroupProducts(IEnumerable<ProductSearchResult> products,
+        Dictionary<Guid, PadCategory> byId)
+    {
+        Dictionary<Guid, List<ProductSearchResult>> direct = [];
+        foreach (ProductSearchResult product in products)
+            if (product.CategoryId is Guid category && byId.ContainsKey(category))
+                (direct.TryGetValue(category, out var list) ? list : direct[category] = []).Add(product);
+        return direct;
     }
 }

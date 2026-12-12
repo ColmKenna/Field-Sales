@@ -73,4 +73,32 @@ public class ClientEndpointsTests
         Assert.Equal("https://example.com/back", normalized.BackChannelLogoutUri);
         Assert.False(normalized.BackChannelLogoutSessionRequired);
     }
+
+    [Fact]
+    public void ClientEndpoints_Normalize_HandlesNullListsInvalidCorsAndBlankLogoutUris()
+    {
+        var withNulls = new ClientEndpoints
+        {
+            RedirectUris = null!,
+            PostLogoutRedirectUris = null!,
+            AllowedCorsOrigins = null!,
+            FrontChannelLogoutUri = "   ",
+            BackChannelLogoutUri = null
+        };
+
+        ClientEndpoints normalizedNulls = withNulls.Normalize();
+
+        Assert.Empty(normalizedNulls.RedirectUris);
+        Assert.Empty(normalizedNulls.PostLogoutRedirectUris);
+        Assert.Empty(normalizedNulls.AllowedCorsOrigins);
+        Assert.Null(normalizedNulls.FrontChannelLogoutUri);
+        Assert.Null(normalizedNulls.BackChannelLogoutUri);
+
+        var withInvalidCors = new ClientEndpoints(
+            allowedCorsOrigins: [" ", "not-a-valid-origin", "  NOT-A-VALID-ORIGIN  ", "https://EXAMPLE.com:443/", "https://example.com"]);
+
+        ClientEndpoints normalizedCors = withInvalidCors.Normalize();
+
+        Assert.Equal(new[] { "not-a-valid-origin", "https://example.com" }, normalizedCors.AllowedCorsOrigins);
+    }
 }

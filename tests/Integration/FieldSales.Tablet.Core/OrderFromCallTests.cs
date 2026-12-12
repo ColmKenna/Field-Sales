@@ -25,6 +25,40 @@ public sealed class OrderFromCallTests : IDisposable
         return (snapshot.Locations[0].Id, [.. snapshot.Products.Select(product => product.Id)]);
     }
 
+    [Fact]
+    public async Task Should_KeepTheFirstLink_When_TheSameOrAnotherCallIsSavedAgainstTheOrder()
+    {
+        (Guid shop, Guid[] products) = await MurphysAsync();
+        Guid order = Guid.NewGuid(), call = Guid.NewGuid();
+        OrderStore store = Store();
+        Assert.True(store.AddLine(order, shop, products[0], 2m).Succeeded);
+
+        Assert.True(store.LinkToCall(order, call).Succeeded);
+        UnsentStore unsent = new(tablet.Workspace());
+        string linked = unsent.Fingerprint();
+        tablet.Clock.Advance(TimeSpan.FromMinutes(1));
+        Assert.True(store.LinkToCall(order, call).Succeeded);
+        Assert.False(store.LinkToCall(order, Guid.NewGuid()).Succeeded);
+
+        Assert.Equal(linked, unsent.Fingerprint());
+        Assert.Equal(call, Assert.Single(Orders()).CallId);
+    }
+
+    [Fact]
+    public async Task Should_RejectTheLink_When_TheOrderIsMissingOrAlreadyReadyToSend()
+    {
+        (Guid shop, Guid[] products) = await MurphysAsync();
+        Guid order = Guid.NewGuid(), call = Guid.NewGuid();
+        OrderStore store = Store();
+        Assert.False(store.LinkToCall(order, call).Succeeded);
+        Assert.Empty(Orders());
+        Assert.True(store.AddLine(order, shop, products[0], 2m).Succeeded);
+        Assert.True(store.MarkReadyToSend(order).Succeeded);
+
+        Assert.False(store.LinkToCall(order, call).Succeeded);
+        Assert.Null(Assert.Single(Orders()).CallId);
+    }
+
     // Scenario 2 (S1), storage side.
     [Fact]
     public async Task Should_CreateAnInProgressOrderForMurphysLinkedToTheCall_When_24IsAddedFromACall()

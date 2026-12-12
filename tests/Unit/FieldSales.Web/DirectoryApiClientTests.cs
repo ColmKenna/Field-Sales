@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using FieldSales.Directory.Contracts;
+using FieldSales.ReferenceData;
 using FieldSales.Web.Directory;
 using Microsoft.AspNetCore.Http;
 
@@ -96,7 +97,7 @@ public sealed class DirectoryApiClientTests : IDisposable
     [Theory]
     [InlineData("regions", true)] [InlineData("counties", true)] [InlineData("towns", true)] [InlineData("streets", false)]
     [InlineData("null-path", false)] [InlineData("null-items", false)] [InlineData("item-without-usage", false)]
-    [InlineData("item-without-version", false)] [InlineData("path-without-name", false)]
+    [InlineData("item-without-version", false)] [InlineData("path-without-name", false)] [InlineData("null-path-entry", false)]
     public async Task Should_AcceptAGeographyPageOnlyWhenItsLevelAndRowsAreUsable_When_APageIsRead(string kind, bool accepted)
     {
         var item = new GeographyItem(Guid.NewGuid(), "Wicklow", null, "AAAAAAAAB9E=", Usage: new([]));
@@ -110,6 +111,7 @@ public sealed class DirectoryApiClientTests : IDisposable
             "item-without-usage" => page with { Items = [item with { Usage = null }] },
             "item-without-version" => page with { Items = [item with { Version = null! }] },
             "path-without-name" => page with { Path = [path with { Name = null! }] },
+            "null-path-entry" => page with { Path = [null!] },
             _ => page
         };
         using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, page));
@@ -135,10 +137,17 @@ public sealed class DirectoryApiClientTests : IDisposable
     }
 
     [Theory]
-    [InlineData(1, true)] [InlineData(0, true)] [InlineData(-1, false)]
-    public async Task Should_AcceptAnImportResultOnlyWhenNoCountIsNegative_When_AnImportResultIsRead(int townsAdded, bool accepted)
+    [InlineData(1, 2, 3, 4, 5, true)]
+    [InlineData(0, 0, 0, 0, 0, true)]
+    [InlineData(-1, 0, 0, 0, 0, false)]
+    [InlineData(0, -1, 0, 0, 0, false)]
+    [InlineData(0, 0, -1, 0, 0, false)]
+    [InlineData(0, 0, 0, -1, 0, false)]
+    [InlineData(0, 0, 0, 0, -1, false)]
+    public async Task Should_AcceptAnImportResultOnlyWhenNoCountIsNegative_When_AnImportResultIsRead(
+        int regions, int counties, int towns, int existing, int updated, bool accepted)
     {
-        var imported = new GeographyImportResult(1, 2, townsAdded, 4);
+        var imported = new GeographyImportResult(regions, counties, towns, existing, updated);
         using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, imported));
 
         DirectoryResult<GeographyImportResult> result = await Client(handler).ImportAsync([1, 2, 3], default);
@@ -167,6 +176,263 @@ public sealed class DirectoryApiClientTests : IDisposable
         Assert.Equal(accepted ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status);
         Assert.Equal(accepted, result.Success);
         Assert.Equal($"/directory/contacts/{contact}/retire", handler.Path);
+    }
+
+    [Theory]
+    [InlineData("Wicklow", "v1", HttpStatusCode.OK)]
+    [InlineData(null, "v1", HttpStatusCode.ServiceUnavailable)]
+    [InlineData("Wicklow", null, HttpStatusCode.ServiceUnavailable)]
+    public async Task Should_RequireNameAndVersion_When_ReadingACounty(string? name, string? version, HttpStatusCode expected)
+    {
+        var county = new GeographyItem(Guid.NewGuid(), name!, null, version!);
+        using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, county));
+
+        var result = await Client(handler).FindAsync("counties", county.Id, default);
+
+        Assert.Equal(expected, result.Status);
+    }
+
+    [Theory]
+    [InlineData("valid")] [InlineData("null-entry")] [InlineData("missing-name")] [InlineData("no-locations")]
+    public async Task Should_RejectTheListIfAnyCustomerIsIncomplete_When_ReadingCustomers(string kind)
+    {
+        var customer = new CustomerSummary(Guid.NewGuid(), "Byrne's", 1);
+        CustomerSummary? row = kind switch
+        {
+            "null-entry" => null,
+            "missing-name" => customer with { Name = null! },
+            "no-locations" => customer with { LocationCount = 0 },
+            _ => customer
+        };
+        using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, new[] { row }));
+
+        var result = await Client(handler).CustomersAsync(default);
+
+        Assert.Equal(kind == "valid" ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status);
+        if (kind == "valid") Assert.Equal(customer, Assert.Single(result.Value!));
+        else Assert.Null(result.Value);
+    }
+
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public async Task Should_RequireAValidTypeOnEachContact_When_ListingContactChoices(bool valid)
+    {
+        var choice = valid ? Contact : Contact with { Type = null! };
+        using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, new[] { choice }));
+
+        var result = await Client(handler).ContactChoicesAsync(default);
+
+        Assert.Equal(valid ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status);
+    }
+
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public async Task Should_RequireAContactId_When_LinkingAContact(bool valid)
+    {
+        Guid location = Guid.NewGuid();
+        var reply = new ContactMutationResult(valid ? Contact.Id : Guid.Empty, location);
+        using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, reply));
+
+        var result = await Client(handler).LinkContactAsync(location, new(Contact.Id, "v1"), default);
+
+        Assert.Equal(valid ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status);
+        Assert.Equal(valid ? reply : null, result.Value);
+    }
+
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public async Task Should_RequireAUsableTypeForBothListsAndSaves_When_ManagingContactTypes(bool valid)
+    {
+        var type = valid ? Role : Role with { Id = Guid.Empty };
+        using var handler = new ReplyHandler(request => request.Method == HttpMethod.Get
+            ? Json(HttpStatusCode.OK, new[] { type }) : Json(HttpStatusCode.OK, type));
+        var client = Client(handler);
+
+        var choices = await client.ContactTypeChoicesAsync(default);
+        var saved = await client.SaveTypeAsync("contact-types", null, new(Role.Name), default);
+
+        HttpStatusCode expected = valid ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable;
+        Assert.Equal(expected, choices.Status);
+        Assert.Equal(expected, saved.Status);
+    }
+
+    [Theory]
+    [InlineData(true)] [InlineData(false)]
+    public async Task Should_RequireConfirmationOfTheSave_When_RetiringAContactType(bool saved)
+    {
+        using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, new DirectoryTypeMutationResult(saved)));
+
+        var result = await Client(handler).RetireTypeAsync("contact-types", Role.Id, default, "v1", default);
+
+        Assert.Equal(saved ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status);
+    }
+
+    [Theory]
+    [InlineData("valid")] [InlineData("name")] [InlineData("version")] [InlineData("no-locations")]
+    [InlineData("empty")] [InlineData("null-entry")] [InlineData("location-name")] [InlineData("location-version")]
+    [InlineData("town")] [InlineData("type")]
+    public async Task Should_RequireAtLeastOneUsableLocationAndRejectAnyBadEntry_When_ReadingACustomer(string kind)
+    {
+        var location = new LocationSummary(Guid.NewGuid(), "Rathdrum", Town, null, "v1", Role);
+        var customer = new CustomerDetails(Guid.NewGuid(), "Byrne's", "v2", [location]);
+        customer = kind switch
+        {
+            "name" => customer with { Name = null! },
+            "version" => customer with { Version = null! },
+            "no-locations" => customer with { Locations = null! },
+            "empty" => customer with { Locations = [] },
+            "null-entry" => customer with { Locations = [location, null!] },
+            "location-name" => customer with { Locations = [location with { Name = null! }] },
+            "location-version" => customer with { Locations = [location with { Version = null! }] },
+            "town" => customer with { Locations = [location with { Town = null! }] },
+            "type" => customer with { Locations = [location with { Type = Role with { Id = Guid.Empty } }] },
+            _ => customer
+        };
+        using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, customer));
+
+        var result = await Client(handler).CustomerAsync(customer.Id, default);
+
+        Assert.Equal(kind == "valid" ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status);
+        if (kind == "valid") Assert.Equal(location, Assert.Single(result.Value!.Locations));
+        else Assert.Null(result.Value);
+    }
+
+    [Theory]
+    [InlineData("valid")] [InlineData("selected")] [InlineData("available")] [InlineData("items")]
+    [InlineData("null-entry")] [InlineData("missing-version")]
+    public async Task Should_RequireListMetadataAndVersionedItems_When_ReadingDirectoryTypes(string kind)
+    {
+        var definition = new ReferenceListDefinition("location-types", "Type", "Types", []);
+        var item = new ReferenceListItem(Guid.NewGuid(), "Shop", false, new([]), Version: "v1");
+        var list = new ReferenceListViewModel(definition, [definition], [item], 0, false);
+        list = kind switch
+        {
+            "selected" => list with { SelectedList = null! },
+            "available" => list with { AvailableLists = null! },
+            "items" => list with { Items = null! },
+            "null-entry" => list with { Items = [null!] },
+            "missing-version" => list with { Items = [item with { Version = null }] },
+            _ => list
+        };
+        using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, list));
+
+        var result = await Client(handler).TypeListAsync(definition.Key, false, default);
+
+        Assert.Equal(kind == "valid" ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status);
+        if (kind == "valid") Assert.Equal(item.Id, Assert.Single(result.Value!.Items).Id);
+        else Assert.Null(result.Value);
+    }
+
+    [Theory]
+    [InlineData("valid")] [InlineData("null")] [InlineData("id")] [InlineData("name")] [InlineData("customer")] [InlineData("town")]
+    public async Task Should_RejectIncompleteChoices_When_ReadingLocationsForAContact(string kind)
+    {
+        var location = new ContactLocationChoice(Guid.NewGuid(), "Shop", "Byrne's", Town.Name);
+        ContactLocationChoice? choice = kind switch
+        {
+            "null" => null,
+            "id" => location with { Id = Guid.Empty },
+            "name" => location with { Name = null! },
+            "customer" => location with { CustomerName = null! },
+            "town" => location with { TownName = null! },
+            _ => location
+        };
+        using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, new[] { choice }));
+
+        var result = await Client(handler).ContactLocationChoicesAsync(default);
+
+        Assert.Equal(kind == "valid" ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status);
+        if (kind == "valid") Assert.Equal(location, Assert.Single(result.Value!));
+        else Assert.Null(result.Value);
+    }
+
+    [Theory]
+    [InlineData("valid")] [InlineData("no-type")] [InlineData("invalid-type")]
+    [InlineData("name")] [InlineData("customer-name")] [InlineData("customer-id")] [InlineData("version")] [InlineData("town")]
+    public async Task Should_RequireCustomerAndTownDetails_When_ReadingALocation(string kind)
+    {
+        var location = new LocationDetails(Guid.NewGuid(), Guid.NewGuid(), "Byrne's", "Rathdrum", Town, null, "v1", Role);
+        location = kind switch
+        {
+            "no-type" => location with { Type = null },
+            "invalid-type" => location with { Type = Role with { Id = Guid.Empty } },
+            "name" => location with { Name = null! },
+            "customer-name" => location with { CustomerName = null! },
+            "customer-id" => location with { CustomerId = Guid.Empty },
+            "version" => location with { Version = null! },
+            "town" => location with { Town = null! },
+            _ => location
+        };
+        using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, location));
+
+        var result = await Client(handler).LocationAsync(location.Id, default);
+
+        bool valid = kind is "valid" or "no-type";
+        Assert.Equal(valid ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status);
+        Assert.Equal(valid ? location : null, result.Value);
+    }
+
+    [Theory]
+    [InlineData("valid")] [InlineData("id")] [InlineData("name")] [InlineData("type")] [InlineData("status")]
+    [InlineData("version")] [InlineData("locations")] [InlineData("null-link")] [InlineData("location-id")]
+    [InlineData("location-name")] [InlineData("customer-id")] [InlineData("customer-name")] [InlineData("town")] [InlineData("location-version")]
+    public async Task Should_ValidateTheContactAndEachLinkedLocation_When_ReadingAContact(string kind)
+    {
+        var link = new ContactLocationSummary(Guid.NewGuid(), "Rathdrum", Guid.NewGuid(), "Byrne's", Town, true, "v1");
+        var contact = new ContactDetails(Contact.Id, Contact.Name, Role, ContactStatus.Active, null, null, "v2", [link]);
+        contact = kind switch
+        {
+            "id" => contact with { Id = Guid.Empty },
+            "name" => contact with { Name = null! },
+            "type" => contact with { Type = null! },
+            "status" => contact with { Status = (ContactStatus)999 },
+            "version" => contact with { Version = null! },
+            "locations" => contact with { Locations = null! },
+            "null-link" => contact with { Locations = [null!] },
+            "location-id" => contact with { Locations = [link with { LocationId = Guid.Empty }] },
+            "location-name" => contact with { Locations = [link with { Name = null! }] },
+            "customer-id" => contact with { Locations = [link with { CustomerId = Guid.Empty }] },
+            "customer-name" => contact with { Locations = [link with { CustomerName = null! }] },
+            "town" => contact with { Locations = [link with { Town = null! }] },
+            "location-version" => contact with { Locations = [link with { LocationVersion = null! }] },
+            _ => contact
+        };
+        using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, contact));
+
+        var result = await Client(handler).ContactAsync(contact.Id, default);
+
+        Assert.Equal(kind == "valid" ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status);
+        if (kind == "valid") Assert.Equal(link, Assert.Single(result.Value!.Locations));
+        else Assert.Null(result.Value);
+    }
+
+    [Theory]
+    [InlineData("valid")] [InlineData("no-main")] [InlineData("invalid-main")] [InlineData("id")] [InlineData("name")]
+    [InlineData("version")] [InlineData("negative")] [InlineData("contacts")] [InlineData("null-entry")] [InlineData("invalid-entry")]
+    public async Task Should_ValidateBothMainAndListedContacts_When_ReadingLocationContacts(string kind)
+    {
+        var page = new LocationContactsPage(Guid.NewGuid(), "Rathdrum", "v1", Contact, [new(Contact, true)], 0, false);
+        page = kind switch
+        {
+            "no-main" => page with { MainContact = null, Contacts = [new(Contact, false)] },
+            "invalid-main" => page with { MainContact = Contact with { Id = Guid.Empty } },
+            "id" => page with { LocationId = Guid.Empty },
+            "name" => page with { LocationName = null! },
+            "version" => page with { LocationVersion = null! },
+            "negative" => page with { InactiveCount = -1 },
+            "contacts" => page with { Contacts = null! },
+            "null-entry" => page with { Contacts = [null!] },
+            "invalid-entry" => page with { Contacts = [new(Contact with { Type = null! }, false)] },
+            _ => page
+        };
+        using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, page));
+
+        var result = await Client(handler).LocationContactsAsync(page.LocationId, false, default);
+
+        bool valid = kind is "valid" or "no-main";
+        Assert.Equal(valid ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status);
+        if (valid) Assert.Equal(Contact, Assert.Single(result.Value!.Contacts).Contact);
+        else Assert.Null(result.Value);
     }
 
     [Theory]

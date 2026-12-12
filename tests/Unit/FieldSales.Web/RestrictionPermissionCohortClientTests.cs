@@ -159,6 +159,59 @@ public sealed class RestrictionPermissionCohortClientTests
         Assert.Equal("/coverage/permissions/groups", handler.Path);
     }
 
+    [Theory]
+    [InlineData("valid")] [InlineData("empty")] [InlineData("granted")] [InlineData("removed")]
+    [InlineData("archived-held")] [InlineData("can-remove")] [InlineData("read-only")]
+    [InlineData("blank-rep")] [InlineData("null-groups")] [InlineData("duplicate-group")]
+    [InlineData("null-row")] [InlineData("empty-group-id")] [InlineData("blank-group-name")]
+    [InlineData("granted-without-record")] [InlineData("invalid-record")] [InlineData("foreign-rep-record")]
+    [InlineData("foreign-group-record")] [InlineData("opposite-record")] [InlineData("archived-unheld")]
+    [InlineData("grant-and-remove")] [InlineData("grant-read-only")] [InlineData("grant-inactive")]
+    [InlineData("grant-held")] [InlineData("remove-read-only")] [InlineData("remove-unheld")]
+    public async Task Should_FailClosed_When_TheApiReturnsAnInconsistentRepPermissionsPage(string kind)
+    {
+        Guid group = Guid.NewGuid();
+        var entry = Change(group, "colm", 1);
+        var row = new RepPermissionGroup(group, "Pharmacy-only medicines", false, false, null, true, false);
+        var page = new RepPermissionsPage(new("colm", "Colm"), true, true, [row]);
+        page = kind switch
+        {
+            "empty" => page with { Groups = [] },
+            "granted" => page with { Groups = [row with { Granted = true, LastChange = entry, CanGrant = false }] },
+            "removed" => page with { Groups = [row with { LastChange = entry with { Change = RestrictionPermissionChangeKind.Removed } }] },
+            "archived-held" => page with { Groups = [row with { Archived = true, Granted = true, LastChange = entry, CanGrant = false }] },
+            "can-remove" => page with { Groups = [row with { Granted = true, LastChange = entry, CanGrant = false, CanRemove = true }] },
+            "read-only" => page with { CanChange = false, Groups = [row with { CanGrant = false }] },
+            "blank-rep" => page with { Rep = new("colm", " ") },
+            "null-groups" => page with { Groups = null! },
+            "duplicate-group" => page with { Groups = [row, row] },
+            "null-row" => page with { Groups = [null!] },
+            "empty-group-id" => page with { Groups = [row with { RestrictionGroupId = Guid.Empty }] },
+            "blank-group-name" => page with { Groups = [row with { Name = " " }] },
+            "granted-without-record" => page with { Groups = [row with { Granted = true, CanGrant = false }] },
+            "invalid-record" => page with { Groups = [row with { Granted = true, LastChange = entry with { Id = Guid.Empty }, CanGrant = false }] },
+            "foreign-rep-record" => page with { Groups = [row with { Granted = true, LastChange = entry with { Rep = new("aoife", "Aoife") }, CanGrant = false }] },
+            "foreign-group-record" => page with { Groups = [row with { Granted = true, LastChange = entry with { RestrictionGroupId = Guid.NewGuid() }, CanGrant = false }] },
+            "opposite-record" => page with { Groups = [row with { LastChange = entry }] },
+            "archived-unheld" => page with { Groups = [row with { Archived = true, CanGrant = false }] },
+            "grant-and-remove" => page with { Groups = [row with { CanRemove = true }] },
+            "grant-read-only" => page with { CanChange = false },
+            "grant-inactive" => page with { Active = false },
+            "grant-held" => page with { Groups = [row with { Granted = true, LastChange = entry, CanGrant = true }] },
+            "remove-read-only" => page with { CanChange = false, Groups = [row with { Granted = true, LastChange = entry, CanGrant = false, CanRemove = true }] },
+            "remove-unheld" => page with { Groups = [row with { CanGrant = false, CanRemove = true }] },
+            _ => page
+        };
+        using var services = Services();
+        using var handler = new Reply(page, kind, HttpMethod.Get);
+        using var http = new HttpClient(handler) { BaseAddress = new("https://staff-api.test") };
+        var result = await Client(http, services).RepPermissionsAsync("colm", default);
+        bool valid = kind is "valid" or "empty" or "granted" or "removed" or "archived-held" or "can-remove" or "read-only";
+        Assert.Equal(valid ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status);
+        if (!valid) Assert.Null(result.Value);
+        Assert.Equal("/coverage/reps/colm/permissions", handler.Path);
+    }
+
     private static RestrictionPermissionChangeDetails Change(Guid group, string rep, long sequence) =>
         new(Guid.NewGuid(), sequence, new(rep, rep), group, "Pharmacy-only medicines", RestrictionPermissionChangeKind.Granted,
             new(2026, 9, 15, 14, 2, 30, TimeSpan.Zero), new("niamh", "Niamh Byrne"), "Training complete", "Granted by Niamh Byrne");

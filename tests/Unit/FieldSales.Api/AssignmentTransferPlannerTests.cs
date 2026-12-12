@@ -91,6 +91,18 @@ public sealed class AssignmentTransferPlannerTests
         Assert.Equal("niamh",Owner(Plan([a],"niamh",new TransferSelection(a.Id,county)),county));
     }
 
+    [Fact]
+    public void Should_RejectAnIndividualLocation_When_TransferringPartOfATown()
+    {
+        var town = Unit(TerritoryLevel.Town, "Bray");
+        var location = Unit(TerritoryLevel.Location, "Shop", town);
+        var assignment = TerritoryAssignment.Create("colm", town);
+
+        Assert.Throws<CoverageValidationException>(() =>
+            Plan([assignment], "niamh", new TransferSelection(assignment.Id, location)));
+        Assert.Equal("colm", assignment.RepSubject);
+    }
+
     [Theory]
     [InlineData("same-rep")] [InlineData("unknown")] [InlineData("foreign")] [InlineData("wrong-parent")] [InlineData("carve-out")]
     public void P8_InvalidSelectionCannotMutateInputs(string invalid)

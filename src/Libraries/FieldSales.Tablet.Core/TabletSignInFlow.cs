@@ -70,6 +70,12 @@ public sealed class TabletSignInFlow(HttpClient identity, HttpClient api, TimePr
         string refreshToken = body.RootElement.TryGetProperty("refresh_token", out JsonElement refresh)
             ? refresh.GetString()! : throw new InvalidDataException("The sign-in did not grant offline access.");
 
+        return await ReadStaffSessionAsync(accessToken, expires, refreshToken, ct);
+    }
+
+    private async Task<StaffSignIn> ReadStaffSessionAsync(string accessToken, DateTimeOffset expires, string refreshToken,
+        CancellationToken ct)
+    {
         using HttpRequestMessage who = new(HttpMethod.Get, "staff/session");
         who.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
         using HttpResponseMessage session = await api.SendAsync(who, ct);

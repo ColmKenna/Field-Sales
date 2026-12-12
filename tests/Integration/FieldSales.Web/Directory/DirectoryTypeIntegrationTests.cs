@@ -13,6 +13,10 @@ using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using DirectoryDbContext = CatalogueApi::FieldSales.Api.Directory.DirectoryDbContext;
+using LocationTypeListStore = CatalogueApi::FieldSales.Api.Directory.LocationTypeListStore;
+using DirectoryTypeEndpoints = CatalogueApi::FieldSales.Api.Directory.DirectoryTypeEndpoints;
+using ReferenceMutationStatus = CatalogueApi::FieldSales.Api.Catalogue.ReferenceMutationStatus;
+using CustomerDirectoryValidationException = CatalogueApi::FieldSales.Api.Directory.CustomerDirectoryValidationException;
 using CatalogueDbContext = CatalogueApi::FieldSales.Api.Catalogue.CatalogueDbContext;
 using ContactTypeUsageSource = CatalogueApi::FieldSales.Api.Directory.ContactTypeUsageSource;
 
@@ -32,6 +36,77 @@ public sealed class DirectoryTypeIntegrationTests(DirectoryTypeApplication app) 
     private static string Root(string key) => "/directory/reference-data/" + key;
     private static string ListPage(string key) => Page + "?ListKey=" + key;
     private async Task ResetAsync() { app.Contacts.Reset(); await app.ResetAsync(); }
+
+    [Fact]
+    public async Task SaveAsync_CreatesAndRenamesWithoutLosingTheExistingDescription()
+    {
+        await ResetAsync();
+        await using var scope = app.Api.Services.CreateAsyncScope();
+        var store = new LocationTypeListStore(scope.ServiceProvider.GetRequiredService<DirectoryDbContext>());
+        var created = await store.SaveAsync(null, "  Branch  ", default);
+        Assert.NotNull(created);
+        Assert.Equal("Branch", created.Name);
+        Assert.Null(created.Description);
+        var described = await store.SaveDetailsAsync(created.Id, new("Branch", "Retail shop", created.Version), default);
+        Assert.NotNull(described);
+
+        var renamed = await store.SaveAsync(created.Id, "Shop", default);
+
+        Assert.NotNull(renamed);
+        Assert.NotEqual(described.Version, renamed.Version);
+        Assert.Equal((created.Id, "Shop", "Retail shop"), (renamed.Id, renamed.Name, renamed.Description));
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
+            store.SaveDetailsAsync(created.Id, new("Stale name", null, described.Version), default));
+        await using var verify = app.Api.Services.CreateAsyncScope();
+        var reader = new LocationTypeListStore(verify.ServiceProvider.GetRequiredService<DirectoryDbContext>());
+        Assert.Equal(renamed, await reader.FindAsync(created.Id, default));
+    }
+
+    [Fact]
+    public async Task SaveAsync_RefusesInvalidNamesAndDoesNotCreateAMissingTypeOnRename()
+    {
+        await ResetAsync();
+        await using var scope = app.Api.Services.CreateAsyncScope();
+        var store = new LocationTypeListStore(scope.ServiceProvider.GetRequiredService<DirectoryDbContext>());
+
+        Assert.Null(await store.SaveAsync(Guid.NewGuid(), "Missing", default));
+        var error = await Assert.ThrowsAsync<CustomerDirectoryValidationException>(() =>
+            store.SaveAsync(null, "Shop\tFloor", default));
+
+        Assert.Equal("Name", error.Field);
+        Assert.Empty(await store.ListAsync(default));
+    }
+
+    [Fact]
+    public async Task RetireAsync_ChecksUsageAndReportsMissingAfterDeletion()
+    {
+        await ResetAsync();
+        await using var scope = app.Api.Services.CreateAsyncScope();
+        var store = new LocationTypeListStore(scope.ServiceProvider.GetRequiredService<DirectoryDbContext>());
+        var usage = scope.ServiceProvider.GetRequiredKeyedService<IReferenceUsageReader>(DirectoryTypeEndpoints.ServicesKey);
+        var item = await store.SaveAsync(null, "Branch", default);
+        Assert.NotNull(item);
+
+        Assert.Equal(ReferenceMutationStatus.Conflict, await store.RetireAsync(item.Id, ReferenceAction.Archive, usage, default));
+        Assert.Equal(ReferenceMutationStatus.Saved, await store.RetireAsync(item.Id, ReferenceAction.Delete, usage, default));
+        Assert.Equal(ReferenceMutationStatus.Missing, await store.RetireAsync(item.Id, ReferenceAction.Delete, usage, default));
+    }
+
+    [Fact]
+    public async Task SaveAsync_DuplicateNameLeavesTheOriginalTypeIntact()
+    {
+        await ResetAsync();
+        await using var scope = app.Api.Services.CreateAsyncScope();
+        var store = new LocationTypeListStore(scope.ServiceProvider.GetRequiredService<DirectoryDbContext>());
+        var original = await store.SaveAsync(null, "Branch", default);
+
+        var error = await Assert.ThrowsAsync<DbUpdateException>(() => store.SaveAsync(null, "Branch", default));
+
+        Assert.True(Assert.IsType<SqlException>(error.InnerException).Number is 2601 or 2627);
+        await using var verify = app.Api.Services.CreateAsyncScope();
+        var reader = new LocationTypeListStore(verify.ServiceProvider.GetRequiredService<DirectoryDbContext>());
+        Assert.Equal(original, Assert.Single(await reader.ListAsync(default)));
+    }
 
     [Fact]
     public async Task Should_OfferDescribeAndSaveType_OnFirstAdditionalAndEditedLocations()

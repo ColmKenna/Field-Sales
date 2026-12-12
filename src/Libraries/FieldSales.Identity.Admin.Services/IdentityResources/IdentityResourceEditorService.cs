@@ -62,6 +62,35 @@ public sealed class IdentityResourceEditorService(
         List<string> userClaims,
         AuditOperation audit, CancellationToken cancellationToken = default)
     {
+        if (await ValidateNewResourceNameAsync(name, displayName, cancellationToken) is { } failure)
+            return failure;
+
+        audit.TargetName = displayName ?? name;
+
+        var newResource = new IdentityResource
+        {
+            Name = name,
+            DisplayName = displayName,
+            Description = description,
+            Enabled = enabled,
+            Required = required,
+            Emphasize = emphasize,
+            ShowInDiscoveryDocument = showInDiscoveryDocument,
+            UserClaims = userClaims.Select(c => new IdentityResourceClaim { Type = c }).ToList()
+        };
+
+        configurationDbContext.IdentityResources.Add(newResource);
+        await configurationDbContext.SaveChangesAsync(cancellationToken);
+
+        await this.audit.SucceededAsync(AuditAction.Create, name, displayName ?? name,
+            $"Created Identity Resource '{name}'", cancellationToken);
+
+        return AdminMutationResult.Success();
+    }
+
+    private async Task<AdminMutationResult?> ValidateNewResourceNameAsync(string name, string? displayName,
+        CancellationToken cancellationToken)
+    {
         if (string.IsNullOrWhiteSpace(name))
             return await DenyMissingNameAsync(name, displayName, cancellationToken);
 
@@ -87,27 +116,7 @@ public sealed class IdentityResourceEditorService(
             return await DenyNameCollisionAsync(name, displayName,
                 "An API scope with this name already exists.", cancellationToken);
 
-        audit.TargetName = displayName ?? name;
-
-        var newResource = new IdentityResource
-        {
-            Name = name,
-            DisplayName = displayName,
-            Description = description,
-            Enabled = enabled,
-            Required = required,
-            Emphasize = emphasize,
-            ShowInDiscoveryDocument = showInDiscoveryDocument,
-            UserClaims = userClaims?.Select(c => new IdentityResourceClaim { Type = c }).ToList() ?? []
-        };
-
-        configurationDbContext.IdentityResources.Add(newResource);
-        await configurationDbContext.SaveChangesAsync(cancellationToken);
-
-        await this.audit.SucceededAsync(AuditAction.Create, name, displayName ?? name,
-            $"Created Identity Resource '{name}'", cancellationToken);
-
-        return AdminMutationResult.Success();
+        return null;
     }
 
     private async Task<AdminMutationResult> DenyMissingNameAsync(string name, string? displayName, CancellationToken cancellationToken)

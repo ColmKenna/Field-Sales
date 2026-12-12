@@ -74,6 +74,18 @@ public sealed class OrderEditTests : IDisposable
 
     private Guid LineOf(Guid order, string name) => Orders().Find(order)!.Lines.Single(line => line.ProductName == name).Id;
 
+    [Fact]
+    public async Task Should_KeepTheLastLine_When_TheRequestedLineDoesNotExist()
+    {
+        Guid order = NewOrder(await SyncedDayAsync(), 0, (0, 2m));
+        UnsentItem before = Unsent().Find(order)!;
+
+        OrderResult result = Orders().RemoveLine(order, Guid.NewGuid(), deleteOrderIfLast: true);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(before, Unsent().Find(order));
+    }
+
     // ---- S1: change a quantity ----
 
     [Fact]

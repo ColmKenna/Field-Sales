@@ -126,41 +126,65 @@ public sealed partial class ClientDetailsService
     /// <summary>Tidies the entered lists and records every rule the input breaks.</summary>
     private static AuthenticationLists ReadAuthenticationLists(ClientAuthenticationInputModel input, ValidationErrorDictionary errors)
     {
-        List<string> grantTypes = input.GrantTypes?
-            .Where(grantType => !string.IsNullOrWhiteSpace(grantType))
-            .Select(grantType => grantType.Trim())
+        List<string> grantTypes = ReadGrantTypes(input.GrantTypes, errors);
+        List<string> redirectUris = ReadHttpUris(
+            input.RedirectUris,
+            ValidationConstants.MaxClientRedirectUriLength,
+            "Input.RedirectUris",
+            "Each Redirect URI must be an absolute HTTP or HTTPS URL within the configured length limit.",
+            errors);
+        List<string> postLogoutUris = ReadHttpUris(
+            input.PostLogoutRedirectUris,
+            ValidationConstants.MaxClientPostLogoutRedirectUriLength,
+            "Input.PostLogoutRedirectUris",
+            "Each Post-Logout Redirect URI must be an absolute HTTP or HTTPS URL within the configured length limit.",
+            errors);
+        List<string> corsOrigins = ReadCorsOrigins(input.CorsOrigins, errors);
+
+        ValidateOptionalLogoutUri(
+            input.FrontChannelLogoutUri,
+            "Input.FrontChannelLogoutUri",
+            "Front-channel logout URI must be an absolute HTTP or HTTPS URL within the configured length limit.",
+            errors);
+        ValidateOptionalLogoutUri(
+            input.BackChannelLogoutUri,
+            "Input.BackChannelLogoutUri",
+            "Back-channel logout URI must be an absolute HTTP or HTTPS URL within the configured length limit.",
+            errors);
+
+        return new(grantTypes, redirectUris, postLogoutUris, corsOrigins);
+    }
+
+    private static List<string> NormalizeDistinct(IEnumerable<string>? values) =>
+        values?
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => value.Trim())
             .Distinct(StringComparer.Ordinal)
             .ToList() ?? [];
+
+    private static List<string> ReadGrantTypes(IEnumerable<string>? raw, ValidationErrorDictionary errors)
+    {
+        List<string> grantTypes = NormalizeDistinct(raw);
         if (grantTypes.Count == 0)
             errors.AddError("Input.GrantTypes", "At least one grant type must be selected.");
         else if (grantTypes.Any(grantType => grantType.Length > ValidationConstants.MaxGrantTypeLength))
             errors.AddError("Input.GrantTypes",
                 $"Grant types cannot exceed {ValidationConstants.MaxGrantTypeLength} characters.");
+        return grantTypes;
+    }
 
-        List<string> redirectUris = input.RedirectUris?
-            .Where(u => !string.IsNullOrWhiteSpace(u))
-            .Select(u => u.Trim())
-            .Distinct(StringComparer.Ordinal)
-            .ToList() ?? [];
+    private static List<string> ReadHttpUris(IEnumerable<string>? raw, int maxLength, string field, string message,
+        ValidationErrorDictionary errors)
+    {
+        List<string> uris = NormalizeDistinct(raw);
+        if (uris.Any(uri => !UriValidationHelper.IsValidHttpOrHttpsUri(uri, maxLength)))
+            errors.AddError(field, message);
+        return uris;
+    }
 
-        if (redirectUris.Any(uri =>
-                !UriValidationHelper.IsValidHttpOrHttpsUri(uri, ValidationConstants.MaxClientRedirectUriLength)))
-            errors.AddError("Input.RedirectUris",
-                "Each Redirect URI must be an absolute HTTP or HTTPS URL within the configured length limit.");
-
-        List<string> postLogoutUris = input.PostLogoutRedirectUris?
-            .Where(u => !string.IsNullOrWhiteSpace(u))
-            .Select(u => u.Trim())
-            .Distinct(StringComparer.Ordinal)
-            .ToList() ?? [];
-
-        if (postLogoutUris.Any(uri =>
-                !UriValidationHelper.IsValidHttpOrHttpsUri(uri,
-                    ValidationConstants.MaxClientPostLogoutRedirectUriLength)))
-            errors.AddError("Input.PostLogoutRedirectUris",
-                "Each Post-Logout Redirect URI must be an absolute HTTP or HTTPS URL within the configured length limit.");
-
-        List<string> rawCorsOrigins = input.CorsOrigins?
+    private static List<string> ReadCorsOrigins(IEnumerable<string>? raw, ValidationErrorDictionary errors)
+    {
+        List<string> rawCorsOrigins = raw?
             .Where(o => !string.IsNullOrWhiteSpace(o))
             .Select(o => o.Trim())
             .ToList() ?? [];
@@ -178,20 +202,15 @@ public sealed partial class ClientDetailsService
             if (!corsOrigins.Contains(normalizedOrigin, StringComparer.OrdinalIgnoreCase))
                 corsOrigins.Add(normalizedOrigin);
         }
+        return corsOrigins;
+    }
 
-        if (!string.IsNullOrWhiteSpace(input.FrontChannelLogoutUri) &&
-            !UriValidationHelper.IsValidHttpOrHttpsUri(input.FrontChannelLogoutUri,
-                ValidationConstants.MaxLogoutUriLength))
-            errors.AddError("Input.FrontChannelLogoutUri",
-                "Front-channel logout URI must be an absolute HTTP or HTTPS URL within the configured length limit.");
-
-        if (!string.IsNullOrWhiteSpace(input.BackChannelLogoutUri) &&
-            !UriValidationHelper.IsValidHttpOrHttpsUri(input.BackChannelLogoutUri,
-                ValidationConstants.MaxLogoutUriLength))
-            errors.AddError("Input.BackChannelLogoutUri",
-                "Back-channel logout URI must be an absolute HTTP or HTTPS URL within the configured length limit.");
-
-        return new(grantTypes, redirectUris, postLogoutUris, corsOrigins);
+    private static void ValidateOptionalLogoutUri(string? uri, string field, string message,
+        ValidationErrorDictionary errors)
+    {
+        if (!string.IsNullOrWhiteSpace(uri) &&
+            !UriValidationHelper.IsValidHttpOrHttpsUri(uri, ValidationConstants.MaxLogoutUriLength))
+            errors.AddError(field, message);
     }
 
     private static void Propose(Duende.IdentityServer.Models.Client proposed, ClientAuthenticationInputModel input,

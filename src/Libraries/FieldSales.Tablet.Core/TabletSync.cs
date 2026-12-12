@@ -180,13 +180,8 @@ public sealed partial class TabletSync(RepWorkspace workspace, HttpClient http, 
         request.Headers.Authorization = new("Bearer", token);
         request.Headers.Add(SnapshotContract.AcceptedMajorsHeader, string.Join(",", SnapshotStore.ReadableMajors));
         using HttpResponseMessage response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-        switch (response.StatusCode)
-        {
-            case HttpStatusCode.Unauthorized: return (Outcome(SyncStatus.SignInRequired, SyncMessages.SignInRequired), null);
-            case HttpStatusCode.Forbidden: return (Outcome(SyncStatus.NotPermitted, SyncMessages.NotPermitted), null);
-            case HttpStatusCode.NotAcceptable: return (Outcome(SyncStatus.UpdateRequired, SyncMessages.UpdateRequired), null);
-        }
-        if (!response.IsSuccessStatusCode) return (Outcome(SyncStatus.Failed, SyncMessages.Failed), null);
+        if (!response.IsSuccessStatusCode) return (DownloadFailure(response.StatusCode), null);
+
         string version = Header(response, SnapshotContract.VersionHeader);
         if (!int.TryParse(version.Split('.')[0], out int major) || !SnapshotStore.ReadableMajors.Contains(major))
             return (Outcome(SyncStatus.UpdateRequired, SyncMessages.UpdateRequired), null);
@@ -197,6 +192,20 @@ public sealed partial class TabletSync(RepWorkspace workspace, HttpClient http, 
         if (declared > MaximumGzipBytes) throw new InvalidDataException("The snapshot is larger than this app accepts.");
 
         await using Stream source = await response.Content.ReadAsStreamAsync(ct);
+        await WriteDownloadAsync(source, declared, expected.GzipSha256, hooks, ct);
+        return (null, expected);
+    }
+
+    private SyncOutcome DownloadFailure(HttpStatusCode status) => status switch
+    {
+        HttpStatusCode.Unauthorized => Outcome(SyncStatus.SignInRequired, SyncMessages.SignInRequired),
+        HttpStatusCode.Forbidden => Outcome(SyncStatus.NotPermitted, SyncMessages.NotPermitted),
+        HttpStatusCode.NotAcceptable => Outcome(SyncStatus.UpdateRequired, SyncMessages.UpdateRequired),
+        _ => Outcome(SyncStatus.Failed, SyncMessages.Failed)
+    };
+
+    private async Task WriteDownloadAsync(Stream source, long? declared, string expectedHash, SnapshotHooks hooks, CancellationToken ct)
+    {
         await using FileStream file = new(workspace.TransferPath, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, true);
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         byte[] buffer = new byte[64 * 1024];
@@ -210,9 +219,8 @@ public sealed partial class TabletSync(RepWorkspace workspace, HttpClient http, 
             if (total == count) { await file.FlushAsync(ct); hooks.AtBoundary?.Invoke("download"); }
         }
         await file.FlushAsync(ct);
-        if ((declared is long length && total != length) || Convert.ToHexStringLower(hash.GetHashAndReset()) != expected.GzipSha256)
+        if ((declared is long length && total != length) || Convert.ToHexStringLower(hash.GetHashAndReset()) != expectedHash)
             throw new InvalidDataException("The snapshot download was incomplete.");
-        return (null, expected);
     }
 
     private static string Header(HttpResponseMessage response, string name) =>

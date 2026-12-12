@@ -11,15 +11,7 @@ public sealed class GeographyStore(DirectoryDbContext db, GeographyUsageReader u
     public async Task<GeographyPage?> PageAsync(Guid? regionId, Guid? countyId, CancellationToken ct, bool showArchived = false)
     {
         if (countyId is Guid countyKey)
-        {
-            County? county = await db.Counties.AsNoTracking().SingleOrDefaultAsync(item => item.Id == countyKey, ct);
-            if (county is null || regionId is Guid regionKey && county.RegionId != regionKey) return null;
-            Region region = await db.Regions.AsNoTracking().SingleAsync(item => item.Id == county.RegionId, ct);
-            Town[] towns = await db.Towns.AsNoTracking().Where(item => item.CountyId == countyKey).OrderBy(item => item.Name).ToArrayAsync(ct);
-            return await PageAsync("towns", countyKey,
-                [new(region.Id, region.Name, "regions", region.IsArchived), new(county.Id, county.Name, "counties", county.IsArchived)],
-                towns.Select(item => Item(item, item.CountyId)).ToArray(), showArchived, ct);
-        }
+            return await TownPageAsync(countyKey, regionId, showArchived, ct);
         if (regionId is Guid id)
         {
             Region? region = await db.Regions.AsNoTracking().SingleOrDefaultAsync(item => item.Id == id, ct);
@@ -30,6 +22,17 @@ public sealed class GeographyStore(DirectoryDbContext db, GeographyUsageReader u
         }
         Region[] roots = await db.Regions.AsNoTracking().OrderBy(item => item.Name).ToArrayAsync(ct);
         return await PageAsync("regions", null, [], roots.Select(item => Item(item)).ToArray(), showArchived, ct);
+    }
+
+    private async Task<GeographyPage?> TownPageAsync(Guid countyKey, Guid? regionId, bool showArchived, CancellationToken ct)
+    {
+        County? county = await db.Counties.AsNoTracking().SingleOrDefaultAsync(item => item.Id == countyKey, ct);
+        if (county is null || regionId is Guid regionKey && county.RegionId != regionKey) return null;
+        Region region = await db.Regions.AsNoTracking().SingleAsync(item => item.Id == county.RegionId, ct);
+        Town[] towns = await db.Towns.AsNoTracking().Where(item => item.CountyId == countyKey).OrderBy(item => item.Name).ToArrayAsync(ct);
+        return await PageAsync("towns", countyKey,
+            [new(region.Id, region.Name, "regions", region.IsArchived), new(county.Id, county.Name, "counties", county.IsArchived)],
+            towns.Select(item => Item(item, item.CountyId)).ToArray(), showArchived, ct);
     }
 
     private async Task<GeographyPage> PageAsync(string level, Guid? parentId, GeographyPath[] path,

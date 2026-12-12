@@ -219,24 +219,14 @@ public sealed partial class ClientDetailsService
         string? description, AuditOperation audit, CancellationToken cancellationToken = default)
     {
         clientId = clientId?.Trim() ?? string.Empty;
-
         string trimmedName = clientName?.Trim() ?? string.Empty;
         string? trimmedDescription = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
-        var errors = new ValidationErrorDictionary();
-        if (clientId.Length == 0) errors.AddError("Id", "Client ID is required.");
-        if (trimmedName.Length == 0)
-            errors.AddError("Input.ClientName", "Client Name is required.");
-        else if (trimmedName.Length > ValidationConstants.MaxNameLength)
-            errors.AddError("Input.ClientName",
-                $"Client Name cannot exceed {ValidationConstants.MaxNameLength} characters.");
-        if (trimmedDescription is not null && trimmedDescription.Length > ValidationConstants.MaxDescriptionLength)
-            errors.AddError("Input.Description",
-                $"Description cannot exceed {ValidationConstants.MaxDescriptionLength} characters.");
+
+        ValidationErrorDictionary errors = ValidateBasicsInput(clientId, trimmedName, trimmedDescription);
         if (errors.HasErrors)
             return await DenyBasicsValidationFailureAsync(clientId, trimmedName, errors, cancellationToken);
 
         Client? client = await LoadCompleteClientAsync(clientId, true, cancellationToken);
-
         if (client is null)
             return await DenyBasicsClientNotFoundAsync(clientId, trimmedName, cancellationToken);
 
@@ -249,6 +239,29 @@ public sealed partial class ClientDetailsService
         if (validationError is not null)
             return await DenyBasicsInvalidConfigurationAsync(clientId, trimmedName, validationError, cancellationToken);
 
+        await PersistBasicsChangesAsync(clientId, trimmedName, trimmedDescription, cancellationToken);
+        return AdminMutationResult.Success();
+    }
+
+    private static ValidationErrorDictionary ValidateBasicsInput(string clientId, string trimmedName,
+        string? trimmedDescription)
+    {
+        var errors = new ValidationErrorDictionary();
+        if (clientId.Length == 0) errors.AddError("Id", "Client ID is required.");
+        if (trimmedName.Length == 0)
+            errors.AddError("Input.ClientName", "Client Name is required.");
+        else if (trimmedName.Length > ValidationConstants.MaxNameLength)
+            errors.AddError("Input.ClientName",
+                $"Client Name cannot exceed {ValidationConstants.MaxNameLength} characters.");
+        if (trimmedDescription is not null && trimmedDescription.Length > ValidationConstants.MaxDescriptionLength)
+            errors.AddError("Input.Description",
+                $"Description cannot exceed {ValidationConstants.MaxDescriptionLength} characters.");
+        return errors;
+    }
+
+    private async Task PersistBasicsChangesAsync(string clientId, string trimmedName, string? trimmedDescription,
+        CancellationToken cancellationToken)
+    {
         Client trackedClient = await configurationDbContext.Clients
             .FirstAsync(c => c.ClientId == clientId, cancellationToken);
         trackedClient.ClientName = trimmedName;
@@ -258,8 +271,6 @@ public sealed partial class ClientDetailsService
 
         await this.audit.SucceededAsync(AuditAction.UpdateBasics, clientId, trimmedName,
             $"Updated basic settings for client '{trimmedName}'", cancellationToken);
-
-        return AdminMutationResult.Success();
     }
 
     private async Task<AdminMutationResult> DenyBasicsValidationFailureAsync(

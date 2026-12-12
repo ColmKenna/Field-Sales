@@ -29,7 +29,7 @@ public sealed class PermissionRemovalReviews(IDataProtectionProvider keys, TimeP
         IReadOnlyList<PermissionRemovalRep> reps, string? reason, bool isCohort = false)
     {
         reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
-        if (reason is { Length: > 1000 } || reason?.Any(char.IsControl) == true)
+        if (reason is { Length: > 1000 } || reason is not null && HasControlCharacter(reason))
             throw new ArgumentException("Enter a reason of up to 1000 characters.", nameof(reason));
         var state = new PermissionRemovalState(actor, groupId, groupName, archived, reps.ToArray(), reason, clock.GetUtcNow().AddMinutes(30), isCohort);
         if (!Valid(state)) throw new ArgumentException("Choose a valid permission removal.", nameof(reps));
@@ -54,5 +54,7 @@ public sealed class PermissionRemovalReviews(IDataProtectionProvider keys, TimeP
         && state.Reps.All(rep => rep is not null && !string.IsNullOrWhiteSpace(rep.Subject)
             && !string.IsNullOrWhiteSpace(rep.Name) && rep.ExpectedLastChangeId != Guid.Empty && rep.Subject != state.ActorSubject)
         && state.Reps.Select(rep => rep.Subject).Distinct(StringComparer.Ordinal).Count() == state.Reps.Count
-        && (state.Reason is null || state.Reason.Length <= 1000 && !state.Reason.Any(char.IsControl) && state.Reason == state.Reason.Trim());
+        && (state.Reason is null || state.Reason.Length <= 1000 && !HasControlCharacter(state.Reason) && state.Reason == state.Reason.Trim());
+
+    private static bool HasControlCharacter(string value) => value.Any(char.IsControl);
 }

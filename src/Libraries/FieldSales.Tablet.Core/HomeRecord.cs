@@ -47,32 +47,42 @@ public sealed class HomeRecordReader(RepWorkspace workspace, TimeProvider clock)
 
         foreach (HomeStoredWork row in work)
         {
-            if (row.Item.Kind == UnsentKind.Call)
+            if (row.Item.Kind == UnsentKind.Call) AddCall(row.Item);
+            else if (row.Item.Kind == UnsentKind.Order) AddOrder(row);
+        }
+
+        void AddCall(UnsentItem item)
+        {
+            var call = CallStore.Parse(item);
+            if (call is null || call.Version != CallContract.CurrentVersion || call.Id != item.Id
+                || call.CapturingRep != workspace.RepSubject || call.LocationId == Guid.Empty
+                || call.CalledOn == default || call.SavedAt == default || !Enum.IsDefined(call.Channel))
             {
-                var call = CallStore.Parse(row.Item);
-                if (call is null || call.Version != CallContract.CurrentVersion || call.Id != row.Item.Id
-                    || call.CapturingRep != workspace.RepSubject || call.LocationId == Guid.Empty
-                    || call.CalledOn == default || call.SavedAt == default || !Enum.IsDefined(call.Channel))
-                { unreadable = true; continue; }
-                if (call.CalledOn != today) continue;
-                if (!calls.TryGetValue(call.LocationId, out var entries)) calls[call.LocationId] = entries = [];
-                entries.Add(new(call.Id, TimeZoneInfo.ConvertTime(call.SavedAt, clock.LocalTimeZone), CallContract.Label(call.Channel)));
+                unreadable = true;
+                return;
             }
-            else if (row.Item.Kind == UnsentKind.Order)
+            if (call.CalledOn != today) return;
+            if (!calls.TryGetValue(call.LocationId, out var entries)) calls[call.LocationId] = entries = [];
+            entries.Add(new(call.Id, TimeZoneInfo.ConvertTime(call.SavedAt, clock.LocalTimeZone), CallContract.Label(call.Channel)));
+        }
+
+        void AddOrder(HomeStoredWork row)
+        {
+            var order = OrderStore.Parse(row.Item);
+            if (order is null || order.Version != OrderContract.CurrentVersion || order.Id != row.Item.Id
+                || order.CapturingRep != workspace.RepSubject || order.LocationId == Guid.Empty
+                || order.TakenOn == default || order.Lines is null || !Enum.IsDefined(order.State))
             {
-                var order = OrderStore.Parse(row.Item);
-                if (order is null || order.Version != OrderContract.CurrentVersion || order.Id != row.Item.Id
-                    || order.CapturingRep != workspace.RepSubject || order.LocationId == Guid.Empty
-                    || order.TakenOn == default || order.Lines is null || !Enum.IsDefined(order.State))
-                { unreadable = true; continue; }
-                if (order.TakenOn != today) continue;
-                OrderStanding state = row.SentUtc is not null ? OrderStanding.Sent
-                    : row.Claimed ? OrderStanding.Sending
-                    : row.Item.Rejection is not null ? OrderStanding.NeedsAttention
-                    : order.State == OrderState.ReadyToSend ? OrderStanding.ReadyToSend : OrderStanding.InProgress;
-                if (!orders.TryGetValue(order.LocationId, out var entries)) orders[order.LocationId] = entries = [];
-                entries.Add(new(order.Id, TimeZoneInfo.ConvertTime(row.Item.SavedUtc, clock.LocalTimeZone), state, order.Lines.Count));
+                unreadable = true;
+                return;
             }
+            if (order.TakenOn != today) return;
+            OrderStanding state = row.SentUtc is not null ? OrderStanding.Sent
+                : row.Claimed ? OrderStanding.Sending
+                : row.Item.Rejection is not null ? OrderStanding.NeedsAttention
+                : order.State == OrderState.ReadyToSend ? OrderStanding.ReadyToSend : OrderStanding.InProgress;
+            if (!orders.TryGetValue(order.LocationId, out var entries)) orders[order.LocationId] = entries = [];
+            entries.Add(new(order.Id, TimeZoneInfo.ConvertTime(row.Item.SavedUtc, clock.LocalTimeZone), state, order.Lines.Count));
         }
 
         HomeDayLocation Row(Guid id, bool isPlanned)

@@ -12,6 +12,19 @@ public sealed class OrderDecisionRulesTests
     private static readonly DateTimeOffset TwoPm = new(2026, 12, 10, 14, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset CutOff = new(2026, 12, 10, 16, 0, 0, TimeSpan.Zero);
 
+    [Theory]
+    [InlineData(null, "is required.")]
+    [InlineData("", "is required.")]
+    [InlineData("  ", "is required.")]
+    [InlineData("  Hold  ", null)]
+    [InlineData("Holds", "must be at most 4 characters.")]
+    [InlineData("A\tB", "can't contain control characters.")]
+    [InlineData("A\r\nB", null)]
+    public void Should_ReportTheDecisionTextProblem_AfterTrimming(string? text, string? expected)
+    {
+        Assert.Equal(expected, ReceivedOrder.TextProblem(text, 4));
+    }
+
     [Fact] // H1 at the rule level
     public void Should_HoldWithItsTrimmedNoteWhoAndWhen_When_APendingOrderIsHeld()
     {

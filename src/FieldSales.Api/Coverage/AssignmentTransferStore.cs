@@ -92,14 +92,7 @@ public sealed class AssignmentTransferStore(DirectoryDbContext db, CoverageReadS
             if (!save) return preview;
             if (!proofs.Matches(request.PreviewProof, request.Confirmed, actor.GetStaffSubject()!, command, fingerprint))
                 throw new CoveragePreviewChangedException(preview);
-            // Track only the assignments that change hands; new carve-outs are added.
-            Guid[] moving = transferred.Where(row => current.ContainsKey(row.Id)).Select(row => row.Id).ToArray();
-            var tracked = moving.Length == 0 ? []
-                : await db.TerritoryAssignments.Where(row => moving.Contains(row.Id)).ToDictionaryAsync(row => row.Id, ct);
-            foreach (var row in transferred)
-                if (tracked.TryGetValue(row.Id, out var existing)) existing.TransferTo(row.RepSubject);
-                else db.TerritoryAssignments.Add(row);
-            await db.SaveChangesAsync(ct);
+            await SaveAssignmentsAsync(transferred, current, ct);
             var after = await ownership.ReadAllAsync(ct);
             var before = inputs.Owners(); var identitySnapshot = new HistoryStaffSnapshot(actor.GetStaffSubject()!, identities.Values);
             var changedAt = clock.GetUtcNow();
@@ -111,6 +104,19 @@ public sealed class AssignmentTransferStore(DirectoryDbContext db, CoverageReadS
             await db.SaveChangesAsync(ct);
             return preview;
         }, ct);
+    }
+
+    private async Task SaveAssignmentsAsync(TerritoryAssignment[] transferred,
+        IReadOnlyDictionary<Guid, TerritoryAssignment> current, CancellationToken ct)
+    {
+        // Track only the assignments that change hands; new carve-outs are added.
+        Guid[] moving = transferred.Where(row => current.ContainsKey(row.Id)).Select(row => row.Id).ToArray();
+        var tracked = moving.Length == 0 ? []
+            : await db.TerritoryAssignments.Where(row => moving.Contains(row.Id)).ToDictionaryAsync(row => row.Id, ct);
+        foreach (var row in transferred)
+            if (tracked.TryGetValue(row.Id, out var existing)) existing.TransferTo(row.RepSubject);
+            else db.TerritoryAssignments.Add(row);
+        await db.SaveChangesAsync(ct);
     }
 
     private static Dictionary<TerritoryTarget, int> LocationCounts(IEnumerable<LocationOwnershipPath> locations)

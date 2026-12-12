@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text;
+using System.Text.Json;
 using FieldSales.Snapshot.Contracts;
 
 namespace FieldSales.Tablet.Core.Tests;
@@ -35,6 +37,29 @@ public sealed class TabletSyncFailureTests : IDisposable
     {
         tablet.Clock.Advance(TimeSpan.FromMinutes(1));
         return tablet.Sync().SyncAsync();
+    }
+
+    [Theory]
+    [InlineData("encoded")]
+    [InlineData("oversized")]
+    [InlineData("understated")]
+    public async Task Should_KeepTheActiveDay_When_ValidSnapshotBytesHaveInvalidHeaders(string fault)
+    {
+        await tablet.SyncAsync(morning);
+        ActiveSnapshot active = new SnapshotStore(tablet.Workspace(), tablet.Clock).ReadActive()!;
+        tablet.Server.Serve(EncodedSnapshot.From(Snapshots.Build("colm", 3, 3, label: "N")), bytes =>
+        {
+            ByteArrayContent content = new(bytes);
+            if (fault == "encoded") content.Headers.ContentEncoding.Add("gzip");
+            else content.Headers.ContentLength = fault == "oversized" ? long.MaxValue : bytes.Length - 1;
+            return content;
+        });
+
+        SyncOutcome outcome = await SyncAsync();
+
+        Assert.Equal(SyncStatus.Failed, outcome.Status);
+        Assert.Equal(active.Generation, outcome.Active!.Generation);
+        Assert.False(File.Exists(tablet.Workspace().TransferPath));
     }
 
     // I1: the causes the rep's sentences are built from.
@@ -89,6 +114,21 @@ public sealed class TabletSyncFailureTests : IDisposable
         Assert.Equal(new UploadSummary(3, 0, UploadStop.ServerError), outcome.Upload);
         Assert.Empty(SentIds());
         Assert.Single(receiver.Arrivals);
+    }
+
+    [Fact]
+    public async Task Should_KeepTheActiveDay_When_TheSnapshotRepeatsARequiredFamily()
+    {
+        await tablet.SyncAsync(morning);
+        ActiveSnapshot active = new SnapshotStore(tablet.Workspace(), tablet.Clock).ReadActive()!;
+        string json = JsonSerializer.Serialize(morning, SnapshotContract.JsonOptions);
+        string repeated = json[..^1] + ",\"locations\":[]}";
+        tablet.Server.Serve(EncodedSnapshot.FromJson(Encoding.UTF8.GetBytes(repeated)));
+
+        SyncOutcome outcome = await SyncAsync();
+
+        Assert.Equal(SyncStatus.Failed, outcome.Status);
+        Assert.Equal(active.Generation, outcome.Active!.Generation);
     }
 
     // I2: US-001 S2, a poor connection.

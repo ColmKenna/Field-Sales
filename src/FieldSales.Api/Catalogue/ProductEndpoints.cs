@@ -53,22 +53,54 @@ public static class ProductEndpoints
             .AsSplitQuery()
             .SingleOrDefaultAsync(product => product.Id == id, cancellationToken);
         if (product is null) return Results.NotFound();
+
         List<Category> categories = await db.Categories.AsNoTracking().ToListAsync(cancellationToken);
         DateOnly today = Today(clock);
-        ProductBasePrice? price = product.BasePriceOn(today);
-        // The active choices also resolve the product's own references; only archived ones need a further read.
+        (ProductClassificationChoices activeChoices, ProductReferenceItem[] activeAttributeNames) =
+            await LoadActiveReferenceChoicesAsync(db, cancellationToken);
+        (ProductReferenceItem? profile, ProductReferenceItem? supplier, ProductReferenceItem? restrictionGroup, ProductBrandItem[] brands) =
+            await ResolveProductReferencesAsync(product, activeChoices, db, cancellationToken);
+        ProductAvailabilityItem availability =
+            await ProductAvailabilityEndpoint.ReadAsync(product, today, http, staff, logger, cancellationToken);
+
+        return Results.Ok(BuildProductDetails(product, categories, today, activeChoices, activeAttributeNames,
+            profile, supplier, restrictionGroup, brands, availability));
+    }
+
+    // The active choices also resolve the product's own references; only archived ones need a further read.
+    private static async Task<(ProductClassificationChoices Choices, ProductReferenceItem[] AttributeNames)>
+        LoadActiveReferenceChoicesAsync(CatalogueDbContext db, CancellationToken cancellationToken)
+    {
         ProductReferenceItem[] activeProfiles = await ActiveChoicesAsync(db.ProductProfiles, cancellationToken);
         ProductReferenceItem[] activeBrands = await ActiveChoicesAsync(db.Brands, cancellationToken);
         ProductReferenceItem[] activeSuppliers = await ActiveChoicesAsync(db.Suppliers, cancellationToken);
         ProductReferenceItem[] activeRestrictionGroups = await ActiveChoicesAsync(db.RestrictionGroups, cancellationToken);
         ProductReferenceItem[] activeAttributeNames = await ActiveChoicesAsync(db.AttributeNames, cancellationToken);
-        ProductReferenceItem? profile = await ResolveReferenceAsync(product.ProductProfileId, activeProfiles, db.ProductProfiles,
-            cancellationToken);
-        ProductReferenceItem? supplier = await ResolveReferenceAsync(product.SupplierId, activeSuppliers, db.Suppliers, cancellationToken);
-        ProductReferenceItem? restrictionGroup = await ResolveReferenceAsync(product.RestrictionGroupId, activeRestrictionGroups,
-            db.RestrictionGroups, cancellationToken);
-        ProductBrandItem[] brands = await ResolveBrandsAsync(product, activeBrands, db, cancellationToken);
-        return Results.Ok(new ProductDetails(ToItem(product),
+        return (new ProductClassificationChoices(activeProfiles, activeBrands, activeSuppliers, activeRestrictionGroups),
+            activeAttributeNames);
+    }
+
+    private static async Task<(ProductReferenceItem? Profile, ProductReferenceItem? Supplier,
+        ProductReferenceItem? RestrictionGroup, ProductBrandItem[] Brands)> ResolveProductReferencesAsync(
+        Product product, ProductClassificationChoices active, CatalogueDbContext db, CancellationToken cancellationToken)
+    {
+        ProductReferenceItem? profile = await ResolveReferenceAsync(product.ProductProfileId, active.Profiles,
+            db.ProductProfiles, cancellationToken);
+        ProductReferenceItem? supplier = await ResolveReferenceAsync(product.SupplierId, active.Suppliers,
+            db.Suppliers, cancellationToken);
+        ProductReferenceItem? restrictionGroup = await ResolveReferenceAsync(product.RestrictionGroupId,
+            active.RestrictionGroups, db.RestrictionGroups, cancellationToken);
+        ProductBrandItem[] brands = await ResolveBrandsAsync(product, active.Brands, db, cancellationToken);
+        return (profile, supplier, restrictionGroup, brands);
+    }
+
+    private static ProductDetails BuildProductDetails(Product product, List<Category> categories, DateOnly today,
+        ProductClassificationChoices activeChoices, ProductReferenceItem[] activeAttributeNames,
+        ProductReferenceItem? profile, ProductReferenceItem? supplier, ProductReferenceItem? restrictionGroup,
+        ProductBrandItem[] brands, ProductAvailabilityItem availability)
+    {
+        ProductBasePrice? price = product.BasePriceOn(today);
+        return new ProductDetails(ToItem(product),
             new CategoryTree(categories).Breadcrumb(product.CategoryId)
                 .Select(segment => new FieldSales.Catalogue.Contracts.CategoryBreadcrumbSegment(segment.Id, segment.Name)).ToArray(),
             price is null ? null : new ProductPriceItem(price.EffectiveFrom, price.Amount),
@@ -77,10 +109,10 @@ public static class ProductEndpoints
             product.Attributes.Select(attribute =>
                 new FieldSales.Catalogue.Contracts.ProductAttribute(attribute.Name, attribute.Value, attribute.IsArchived)).ToArray(),
             brands, profile, supplier, restrictionGroup,
-            new ProductClassificationChoices(activeProfiles, activeBrands, activeSuppliers, activeRestrictionGroups),
+            activeChoices,
             activeAttributeNames,
             QuantityBreakItems(product, price?.Amount),
-            await ProductAvailabilityEndpoint.ReadAsync(product, today, http, staff, logger, cancellationToken)));
+            availability);
     }
 
     private static Task<ProductReferenceItem[]> ActiveChoicesAsync<T>(IQueryable<T> items,

@@ -51,6 +51,11 @@ public sealed class GroupPermissionsModel(CoverageApiClient coverage, Permission
             return await LoadAsync() ?? Page();
         }
         if (await LoadAsync() is { } failure) return failure;
+        return ReviewRemoval(selected);
+    }
+
+    private IActionResult ReviewRemoval(CohortRowInput[] selected)
+    {
         var reps = new List<PermissionRemovalRep>();
         foreach (var selection in selected)
         {

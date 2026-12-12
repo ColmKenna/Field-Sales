@@ -146,31 +146,37 @@ public sealed class StaffCookieEvents(
                 return RefreshOutcome.Unavailable;
             }
 
-            using JsonDocument json = await JsonDocument.ParseAsync(
-                await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
-            if (!json.RootElement.TryGetProperty(StaffTokenNames.AccessToken, out JsonElement accessToken)
-                || accessToken.ValueKind != JsonValueKind.String
-                || !json.RootElement.TryGetProperty("expires_in", out JsonElement expiresIn)
-                || !expiresIn.TryGetInt32(out int seconds)
-                || seconds <= 0)
-            {
-                logger.LogWarning("The staff access token could not be refreshed: the identity host's reply was incomplete.");
-                return RefreshOutcome.Unavailable;
-            }
-
-            context.Properties.UpdateTokenValue(StaffTokenNames.AccessToken, accessToken.GetString()!);
-            context.Properties.UpdateTokenValue(StaffTokenNames.ExpiresAt, timeProvider.GetUtcNow().AddSeconds(seconds).ToString("o"));
-            if (json.RootElement.TryGetProperty(StaffTokenNames.RefreshToken, out JsonElement newRefreshToken)
-                && newRefreshToken.ValueKind == JsonValueKind.String)
-                context.Properties.UpdateTokenValue(StaffTokenNames.RefreshToken, newRefreshToken.GetString()!);
-            context.ShouldRenew = true; // Cookie middleware renews this key in the server-side store.
-            return RefreshOutcome.Refreshed;
+            return await ApplyTokenResponseAsync(context, response, cancellationToken);
         }
         catch (Exception exception) when (StaffApiTransport.IsOutage(exception, cancellationToken) || exception is JsonException)
         {
             logger.LogWarning(exception, "The staff access token could not be refreshed.");
             return RefreshOutcome.Unavailable;
         }
+    }
+
+    private async Task<RefreshOutcome> ApplyTokenResponseAsync(CookieValidatePrincipalContext context, HttpResponseMessage response,
+        CancellationToken cancellationToken)
+    {
+        using JsonDocument json = await JsonDocument.ParseAsync(
+            await response.Content.ReadAsStreamAsync(cancellationToken), cancellationToken: cancellationToken);
+        if (!json.RootElement.TryGetProperty(StaffTokenNames.AccessToken, out JsonElement accessToken)
+            || accessToken.ValueKind != JsonValueKind.String
+            || !json.RootElement.TryGetProperty("expires_in", out JsonElement expiresIn)
+            || !expiresIn.TryGetInt32(out int seconds)
+            || seconds <= 0)
+        {
+            logger.LogWarning("The staff access token could not be refreshed: the identity host's reply was incomplete.");
+            return RefreshOutcome.Unavailable;
+        }
+
+        context.Properties.UpdateTokenValue(StaffTokenNames.AccessToken, accessToken.GetString()!);
+        context.Properties.UpdateTokenValue(StaffTokenNames.ExpiresAt, timeProvider.GetUtcNow().AddSeconds(seconds).ToString("o"));
+        if (json.RootElement.TryGetProperty(StaffTokenNames.RefreshToken, out JsonElement newRefreshToken)
+            && newRefreshToken.ValueKind == JsonValueKind.String)
+            context.Properties.UpdateTokenValue(StaffTokenNames.RefreshToken, newRefreshToken.GetString()!);
+        context.ShouldRenew = true; // Cookie middleware renews this key in the server-side store.
+        return RefreshOutcome.Refreshed;
     }
 
     /// <summary>Answers this request with 503 (see Program) without signing the user out.</summary>

@@ -161,7 +161,7 @@ public sealed class EfIdentityUserAdministrationStore(
         });
     }
 
-    public async Task<RoleRemovalOutcome> RemoveRoleAsync(
+    public Task<RoleRemovalOutcome> RemoveRoleAsync(
         UserId userId,
         string role,
         string protectedRoleName,
@@ -170,62 +170,93 @@ public sealed class EfIdentityUserAdministrationStore(
     {
         string userIdStr = userId.Value ?? string.Empty;
         string? actingUserIdStr = actingUserId?.Value;
-        return await IdentityTransactions.RetryAsync(dbContext, async () =>
+        return IdentityTransactions.RetryAsync(dbContext, () =>
+            RemoveRoleInTransactionAsync(userIdStr, role, protectedRoleName, actingUserIdStr, cancellationToken));
+    }
+
+    private async Task<RoleRemovalOutcome> RemoveRoleInTransactionAsync(
+        string userIdStr,
+        string role,
+        string protectedRoleName,
+        string? actingUserIdStr,
+        CancellationToken cancellationToken)
+    {
+        await using IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(
+            IsolationLevel.Serializable, cancellationToken);
+
+        ApplicationUser? user = await userManager.FindByIdAsync(userIdStr);
+        if (user is null)
+            return await RollbackRemovalAsync(transaction,
+                new RoleRemovalOutcome(RoleRemovalStatus.UserNotFound, userIdStr, false, null), cancellationToken);
+
+        string targetName = user.UserName ?? user.Id;
+        IdentityRole? roleEntity = await roleManager.FindByNameAsync(role);
+        if (roleEntity is null)
+            return await RollbackRemovalAsync(transaction,
+                new RoleRemovalOutcome(RoleRemovalStatus.RoleNotFound, targetName, false, null), cancellationToken);
+
+        return await RemoveMembershipAsync(transaction, user, roleEntity, targetName, protectedRoleName,
+            actingUserIdStr, cancellationToken);
+    }
+
+    private async Task<RoleRemovalOutcome> RemoveMembershipAsync(
+        IDbContextTransaction transaction,
+        ApplicationUser user,
+        IdentityRole roleEntity,
+        string targetName,
+        string protectedRoleName,
+        string? actingUserIdStr,
+        CancellationToken cancellationToken)
+    {
+        bool isMember = await dbContext.UserRoles.AnyAsync(
+            ur => ur.UserId == user.Id && ur.RoleId == roleEntity.Id, cancellationToken);
+        if (!isMember)
         {
-            await using IDbContextTransaction transaction = await dbContext.Database.BeginTransactionAsync(
-                IsolationLevel.Serializable, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return new RoleRemovalOutcome(RoleRemovalStatus.Succeeded, targetName, false, null);
+        }
 
-            ApplicationUser? user = await userManager.FindByIdAsync(userIdStr);
-            if (user is null)
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                return new RoleRemovalOutcome(RoleRemovalStatus.UserNotFound, userIdStr, false, null);
-            }
+        if (await CheckProtectedRoleRemovalAsync(user, roleEntity, protectedRoleName, actingUserIdStr, targetName,
+                cancellationToken) is { } blocked)
+            return await RollbackRemovalAsync(transaction, blocked, cancellationToken);
 
-            string targetName = user.UserName ?? user.Id;
-            IdentityRole? roleEntity = await roleManager.FindByNameAsync(role);
-            if (roleEntity is null)
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                return new RoleRemovalOutcome(RoleRemovalStatus.RoleNotFound, targetName, false, null);
-            }
+        IdentityResult result = await userManager.RemoveFromRoleAsync(user, roleEntity.Name!);
+        return await CompleteIdentityMutationAsync(
+            transaction,
+            result,
+            () => new RoleRemovalOutcome(RoleRemovalStatus.Succeeded, targetName, true, null),
+            errorMessage => new RoleRemovalOutcome(RoleRemovalStatus.ValidationFailed, targetName, false, errorMessage),
+            cancellationToken);
+    }
 
-            bool isMember = await dbContext.UserRoles.AnyAsync(
-                ur => ur.UserId == user.Id && ur.RoleId == roleEntity.Id, cancellationToken);
-            if (!isMember)
-            {
-                await transaction.CommitAsync(cancellationToken);
-                return new RoleRemovalOutcome(RoleRemovalStatus.Succeeded, targetName, false, null);
-            }
+    private async Task<RoleRemovalOutcome?> CheckProtectedRoleRemovalAsync(
+        ApplicationUser user,
+        IdentityRole roleEntity,
+        string protectedRoleName,
+        string? actingUserIdStr,
+        string targetName,
+        CancellationToken cancellationToken)
+    {
+        if (!string.Equals(roleEntity.Name, protectedRoleName, StringComparison.OrdinalIgnoreCase))
+            return null;
 
-            bool isProtectedRole =
-                string.Equals(roleEntity.Name, protectedRoleName, StringComparison.OrdinalIgnoreCase);
-            if (isProtectedRole && UserActionPolicy.IsSelf(actingUserIdStr, user.Id))
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                return new RoleRemovalOutcome(RoleRemovalStatus.SelfDemotionBlocked, targetName, false, null);
-            }
+        if (UserActionPolicy.IsSelf(actingUserIdStr, user.Id))
+            return new RoleRemovalOutcome(RoleRemovalStatus.SelfDemotionBlocked, targetName, false, null);
 
-            if (isProtectedRole)
-            {
-                int protectedMemberCount = await dbContext.UserRoles
-                    .CountAsync(ur => ur.RoleId == roleEntity.Id, cancellationToken);
-                if (protectedMemberCount <= 1)
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    return new RoleRemovalOutcome(RoleRemovalStatus.LastProtectedMemberBlocked, targetName, false,
-                        null);
-                }
-            }
+        int protectedMemberCount = await dbContext.UserRoles
+            .CountAsync(ur => ur.RoleId == roleEntity.Id, cancellationToken);
+        return protectedMemberCount <= 1
+            ? new RoleRemovalOutcome(RoleRemovalStatus.LastProtectedMemberBlocked, targetName, false, null)
+            : null;
+    }
 
-            IdentityResult result = await userManager.RemoveFromRoleAsync(user, roleEntity.Name!);
-            return await CompleteIdentityMutationAsync(
-                transaction,
-                result,
-                () => new RoleRemovalOutcome(RoleRemovalStatus.Succeeded, targetName, true, null),
-                errorMessage => new RoleRemovalOutcome(RoleRemovalStatus.ValidationFailed, targetName, false, errorMessage),
-                cancellationToken);
-        });
+    private static async Task<RoleRemovalOutcome> RollbackRemovalAsync(
+        IDbContextTransaction transaction,
+        RoleRemovalOutcome outcome,
+        CancellationToken cancellationToken)
+    {
+        await transaction.RollbackAsync(cancellationToken);
+        return outcome;
     }
 
     public async Task<ClaimMutationOutcome> AddClaimAsync(

@@ -28,6 +28,25 @@ public sealed class NeedsAttentionTests : IDisposable
         };
 
     [Fact]
+    public async Task Should_KeepTheRefusal_When_TheConnectionDropsWhileReadingItsReason()
+    {
+        Guid[] ids = await CaptureAsync();
+        tablet.Server.RespondToUpload = _ => new(HttpStatusCode.BadRequest)
+        {
+            Content = FailingContent.Create("incomplete"u8.ToArray(), 3, throwAtEnd: true)
+        };
+
+        SyncOutcome outcome = await tablet.Sync().SyncAsync();
+
+        Assert.Equal(ids.Length, outcome.Upload.NeedsAttention);
+        Assert.All(Store().Read(), item =>
+        {
+            Assert.Equal(400, item.Rejection!.HttpStatus);
+            Assert.Equal("The server refused the item, but its reason could not be read.", item.Rejection.RawReason);
+        });
+    }
+
+    [Fact]
     public async Task Should_KeepNeedsAttention_When_TheAppRestarts()
     {
         Guid[] ids = await CaptureAsync();

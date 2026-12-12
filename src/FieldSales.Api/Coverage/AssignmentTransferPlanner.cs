@@ -20,18 +20,7 @@ public static class AssignmentTransferPlanner
         var units = geography.ToDictionary(row => row.Target);
         var byId = assignments.ToDictionary(row => row.Id);
         var byTarget = assignments.ToDictionary(row => row.Target);
-        var selected = new HashSet<TransferSelection>();
-        foreach (var selection in selections)
-        {
-            if (selection is null || selection.Target is null || !byId.TryGetValue(selection.AssignmentId, out var parent)
-                || parent.RepSubject != source || !units.TryGetValue(selection.Target, out var unit))
-                throw Invalid("Reload the giving rep's assignments and choose their territory.");
-            if (selection.Target != parent.Target && (unit.Parent != parent.Target
-                || parent.Target.Level is not (TerritoryLevel.Region or TerritoryLevel.County)
-                || byTarget.ContainsKey(selection.Target)))
-                throw Invalid("Choose a scope held through the selected assignment.");
-            selected.Add(selection);
-        }
+        var selected = ValidateSelections(source, selections, byId, units, byTarget);
         var result = assignments.ToDictionary(row => row.Id);
         List<string> notices = [];
         foreach (var group in selected.GroupBy(row => row.AssignmentId).OrderBy(row => row.Key))
@@ -55,6 +44,25 @@ public static class AssignmentTransferPlanner
             }
         }
         return new(result.Values.OrderBy(row => row.Id).ToArray(), notices.Order(StringComparer.Ordinal).ToArray());
+    }
+
+    private static HashSet<TransferSelection> ValidateSelections(string source, IReadOnlyList<TransferSelection> selections,
+        IReadOnlyDictionary<Guid, TerritoryAssignment> byId, IReadOnlyDictionary<TerritoryTarget, TransferUnit> units,
+        IReadOnlyDictionary<TerritoryTarget, TerritoryAssignment> byTarget)
+    {
+        var selected = new HashSet<TransferSelection>();
+        foreach (var selection in selections)
+        {
+            if (selection is null || selection.Target is null || !byId.TryGetValue(selection.AssignmentId, out var parent)
+                || parent.RepSubject != source || !units.TryGetValue(selection.Target, out var unit))
+                throw Invalid("Reload the giving rep's assignments and choose their territory.");
+            if (selection.Target != parent.Target && (unit.Parent != parent.Target
+                || parent.Target.Level is not (TerritoryLevel.Region or TerritoryLevel.County)
+                || byTarget.ContainsKey(selection.Target)))
+                throw Invalid("Choose a scope held through the selected assignment.");
+            selected.Add(selection);
+        }
+        return selected;
     }
 
     private static CoverageValidationException Invalid(string message) => new("Selections", message);

@@ -127,25 +127,34 @@ public sealed class CoverageApiClient(HttpClient client, IHttpContextAccessor co
         try
         {
             using var response = await client.SendAsync(request, ct);
-            if (response.IsSuccessStatusCode)
-            {
-                if (transfer)
-                {
-                    var saved = await response.Content.ReadFromJsonAsync<CoverageMutationResult>(ct);
-                    if (saved is null || !saved.Saved || saved.ChangedLocations < 0) return new(HttpStatusCode.ServiceUnavailable);
-                }
-                return new(response.StatusCode, new(true));
-            }
+            if (response.IsSuccessStatusCode) return await ReadSaveSuccessAsync(response, transfer, ct);
             if (StaffApiTransport.IsRefusal(response.StatusCode))
-            {
-                var error = await response.Content.ReadFromJsonAsync<CoverageError>(ct);
-                if (error?.Preview is { } preview && (!ValidPreview(preview) || transfer && preview.Action != "Transfer")) return new(HttpStatusCode.ServiceUnavailable);
-                return new(response.StatusCode, new(false, error?.Preview), error?.Error, error?.Field);
-            }
+                return await ReadSaveRefusalAsync(response, transfer, ct);
             return new(response.StatusCode);
         }
         catch (Exception exception) when (StaffApiTransport.IsOutage(exception, ct) || StaffApiTransport.IsUnreadable(exception))
         { return new(HttpStatusCode.ServiceUnavailable); }
+    }
+
+    private static async Task<DirectoryResult<AssignmentSaveResult>> ReadSaveSuccessAsync(HttpResponseMessage response,
+        bool transfer, CancellationToken ct)
+    {
+        if (transfer)
+        {
+            var saved = await response.Content.ReadFromJsonAsync<CoverageMutationResult>(ct);
+            if (saved is null || !saved.Saved || saved.ChangedLocations < 0) return new(HttpStatusCode.ServiceUnavailable);
+        }
+
+        return new(response.StatusCode, new(true));
+    }
+
+    private static async Task<DirectoryResult<AssignmentSaveResult>> ReadSaveRefusalAsync(HttpResponseMessage response,
+        bool transfer, CancellationToken ct)
+    {
+        var error = await response.Content.ReadFromJsonAsync<CoverageError>(ct);
+        if (error?.Preview is { } preview && (!ValidPreview(preview) || transfer && preview.Action != "Transfer"))
+            return new(HttpStatusCode.ServiceUnavailable);
+        return new(response.StatusCode, new(false, error?.Preview), error?.Error, error?.Field);
     }
 
     private async Task<DirectoryResult<T>> SendAsync<T>(HttpMethod method, string path, object? value, CancellationToken ct)
@@ -180,33 +189,45 @@ public sealed class CoverageApiClient(HttpClient client, IHttpContextAccessor co
         LocationCoverageHistoryPage history => ValidLocationHistory(history),
         RepTerritoryPage territory => ValidTerritory(territory),
         TransferReview review => ValidTransferReview(review),
-        TransferSourceOptions sources => ValidChoice(sources.ReceivingRep) && sources.GivingReps is not null
-            && sources.GivingReps.All(row => ValidChoice(row) && row.Subject != sources.ReceivingRep.Subject)
-            && sources.GivingReps.Select(row => row.Subject).Distinct(StringComparer.Ordinal).Count() == sources.GivingReps.Count,
-        ReportingLinesPage page => page.Reps is not null && page.Managers is not null && page.Lines is not null
-            && page.Reps.All(ValidChoice) && page.Managers.All(ValidChoice)
-            && page.Lines.All(row => row is not null && ValidLine(row.Line) && !string.IsNullOrWhiteSpace(row.RepName)
-                && !string.IsNullOrWhiteSpace(row.ManagerName)),
+        TransferSourceOptions sources => ValidTransferSources(sources),
+        ReportingLinesPage page => ValidReportingLines(page),
         RepReportingLineDetails line => ValidLine(line),
-        PermissionRepChoice[] reps => reps.All(row => row is not null && ValidChoice(row.Rep))
-            && reps.Select(row => row.Rep.Subject).Distinct(StringComparer.Ordinal).Count() == reps.Length,
+        PermissionRepChoice[] reps => ValidPermissionReps(reps),
         RepPermissionsPage permissions => ValidPermissions(permissions),
-        PermissionGroupChoice[] groups => groups.All(ValidPermissionGroup)
-            && groups.Select(row => row.RestrictionGroupId).Distinct().Count() == groups.Length,
+        PermissionGroupChoice[] groups => ValidPermissionGroups(groups),
         GroupPermissionsPage permissions => ValidGroupPermissions(permissions),
         CohortPermissionGrantResult granted => ValidCohortChanges(granted.RestrictionGroupId, granted.Changes, RestrictionPermissionChangeKind.Granted),
         CohortPermissionRemovalResult removed => ValidCohortChanges(removed.RestrictionGroupId, removed.Changes, RestrictionPermissionChangeKind.Removed),
         RestrictionPermissionChangeDetails change => ValidPermissionChange(change),
         AssignmentImpactDetails preview => ValidPreview(preview),
-        AssignmentReviewOptions options => options.Reps is not null && options.Targets is not null && options.Assignments is not null
-            && options.Reps.All(ValidChoice) && options.Targets.All(row => row is not null && row.Target is not null
-                && Enum.IsDefined(row.Target.Level) && row.Target.UnitId != Guid.Empty && !string.IsNullOrWhiteSpace(row.Name)
-                && !string.IsNullOrWhiteSpace(row.Label) && (row.Holder is null || row.Holder.AssignmentId != Guid.Empty && ValidChoice(row.Holder.Rep)))
-            && options.Targets.Select(row => row.Target).Distinct().Count() == options.Targets.Count
-            && options.Assignments.All(row => row is not null && row.Assignment is not null
-                && row.Assignment.Id != Guid.Empty && !string.IsNullOrWhiteSpace(row.Name) && !string.IsNullOrWhiteSpace(row.Assignment.Version)),
+        AssignmentReviewOptions options => ValidReviewOptions(options),
         _ => false
     };
+
+    private static bool ValidTransferSources(TransferSourceOptions sources) => ValidChoice(sources.ReceivingRep) && sources.GivingReps is not null
+        && sources.GivingReps.All(row => ValidChoice(row) && row.Subject != sources.ReceivingRep.Subject)
+        && sources.GivingReps.Select(row => row.Subject).Distinct(StringComparer.Ordinal).Count() == sources.GivingReps.Count;
+
+    private static bool ValidStaffChoices(IReadOnlyList<StaffChoice> choices) => choices.All(ValidChoice);
+
+    private static bool ValidReportingLines(ReportingLinesPage page) => page.Reps is not null && page.Managers is not null && page.Lines is not null
+        && ValidStaffChoices(page.Reps) && ValidStaffChoices(page.Managers)
+        && page.Lines.All(row => row is not null && ValidLine(row.Line) && !string.IsNullOrWhiteSpace(row.RepName)
+            && !string.IsNullOrWhiteSpace(row.ManagerName));
+
+    private static bool ValidPermissionReps(PermissionRepChoice[] reps) => reps.All(row => row is not null && ValidChoice(row.Rep))
+        && reps.Select(row => row.Rep.Subject).Distinct(StringComparer.Ordinal).Count() == reps.Length;
+
+    private static bool ValidPermissionGroups(PermissionGroupChoice[] groups) => groups.All(ValidPermissionGroup)
+        && groups.Select(row => row.RestrictionGroupId).Distinct().Count() == groups.Length;
+
+    private static bool ValidReviewOptions(AssignmentReviewOptions options) => options.Reps is not null && options.Targets is not null && options.Assignments is not null
+        && ValidStaffChoices(options.Reps) && options.Targets.All(row => row is not null && row.Target is not null
+            && Enum.IsDefined(row.Target.Level) && row.Target.UnitId != Guid.Empty && !string.IsNullOrWhiteSpace(row.Name)
+            && !string.IsNullOrWhiteSpace(row.Label) && (row.Holder is null || row.Holder.AssignmentId != Guid.Empty && ValidChoice(row.Holder.Rep)))
+        && options.Targets.Select(row => row.Target).Distinct().Count() == options.Targets.Count
+        && options.Assignments.All(row => row is not null && row.Assignment is not null
+            && row.Assignment.Id != Guid.Empty && !string.IsNullOrWhiteSpace(row.Name) && !string.IsNullOrWhiteSpace(row.Assignment.Version));
 
     private static bool ValidPreview(AssignmentImpactDetails value) => !string.IsNullOrWhiteSpace(value.Proof)
         && value.Action is "Add" or "Remove" or "Transfer" && !string.IsNullOrWhiteSpace(value.TargetName) && !string.IsNullOrWhiteSpace(value.RepName)

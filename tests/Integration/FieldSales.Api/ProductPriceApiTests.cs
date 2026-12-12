@@ -40,6 +40,20 @@ public sealed class ProductPriceApiTests(ProductApiFixture fixture) : IClassFixt
     public Task DisposeAsync() => _initialized ? _app.ResetAsync() : Task.CompletedTask;
 
     [Fact]
+    public async Task Should_ShowHistoryWithoutCurrentPrice_When_FirstPriceIsInTheFuture()
+    {
+        var effectiveFrom = new DateOnly(2026, 10, 2);
+        Guid id = await _app.SeedAsync(effectiveFrom);
+        using HttpClient client = _app.CreateClient();
+
+        var details = await client.GetFromJsonAsync<ProductDetails>($"/catalogue/products/{id}");
+
+        Assert.NotNull(details);
+        Assert.Null(details.CurrentPrice);
+        Assert.Equal(new ProductPriceItem(effectiveFrom, 12.50m), Assert.Single(details.PriceHistory));
+    }
+
+    [Fact]
     public async Task Should_PreserveHistory_When_ApplicationRestarts()
     {
         Guid id = await _app.SeedAsync(new DateOnly(2026, 9, 30));
