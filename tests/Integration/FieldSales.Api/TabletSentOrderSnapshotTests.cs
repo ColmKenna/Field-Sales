@@ -40,7 +40,7 @@ public sealed class TabletSentOrderSnapshotTests(TabletSnapshotFixture fixture) 
 
         TabletSnapshot snapshot = await _app.SyncAsync("colm");
 
-        Assert.Equal("1.7", snapshot.Manifest.Version);
+        Assert.Equal("1.8", snapshot.Manifest.Version);
         Assert.Equal(new SnapshotSentOrder[]
         {
             new(pending.Id, murphys, SnapshotOrderStatuses.Pending), new(held.Id, murphys, SnapshotOrderStatuses.Held),

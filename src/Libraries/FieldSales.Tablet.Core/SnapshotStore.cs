@@ -206,6 +206,7 @@ public sealed partial class SnapshotStore
         string generation = Guid.NewGuid().ToString("N");
         SnapshotManifest? manifest = null;
         Dictionary<Guid, SnapshotMainContactReplacement> contactReplacements = [];
+        Dictionary<Guid, StoredAvailability> availability = [];
         Dictionary<string, int> counts = SnapshotDocumentReader.Families.ToDictionary(family => family, _ => 0);
         SqliteTransaction? batch = null;
         int rows = 0, minor = 0;
@@ -230,7 +231,7 @@ public sealed partial class SnapshotStore
                     {
                         ct.ThrowIfCancellationRequested();
                         batch ??= connection.BeginTransaction();
-                        Insert(connection, batch, generation, minor, family, entity, contactReplacements);
+                        Insert(connection, batch, generation, minor, family, entity, contactReplacements, availability);
                         counts[family]++;
                         if (++rows % BatchRows == 0)
                         {
@@ -247,6 +248,7 @@ public sealed partial class SnapshotStore
             VerifyCounts(manifest!.Counts, counts);
             VerifyReferences(connection, generation);
             WriteContactReplacements(connection, generation, manifest, contactReplacements);
+            WriteAvailability(connection, generation, availability);
             // Keep only the old active copy's referenced shop identities before it can be retired.
             // The separate Unsent database is read, never rewritten, by a snapshot replacement.
             LocationRetention.BeforeActivation(workspace, connection);
@@ -422,7 +424,8 @@ public sealed partial class SnapshotStore
         || (minor < 7 && (counts.SentOrders != 0 || counts.OrderDespatches != 0));
 
     private static void Insert(SqliteConnection connection, SqliteTransaction transaction, string generation, int minor, string family,
-        JsonElement entity, Dictionary<Guid, SnapshotMainContactReplacement> contactReplacements)
+        JsonElement entity, Dictionary<Guid, SnapshotMainContactReplacement> contactReplacements,
+        Dictionary<Guid, StoredAvailability> availability)
     {
         using SqliteCommand insert = connection.CreateCommand();
         insert.Transaction = transaction;
@@ -435,6 +438,12 @@ public sealed partial class SnapshotStore
             case "lastCallLowLines": InsertLastCallLowLine(insert, entity); return;
             case "sentOrders": InsertSentOrder(insert, entity); return;
             case "orderDespatches": InsertOrderDespatch(insert, entity); return;
+            case "products":
+                SnapshotProduct product = Entity<SnapshotProduct>(entity);
+                CollectAvailability(product, minor, availability);
+                InsertProduct(insert, product);
+                insert.ExecuteNonQuery();
+                return;
             default:
                 PrepareReferenceInsert(insert, family, entity, contactReplacements);
                 insert.ExecuteNonQuery();
@@ -449,7 +458,6 @@ public sealed partial class SnapshotStore
         {
             case "locations": InsertLocation(insert, entity, contactReplacements); break;
             case "categories": InsertCategory(insert, entity); break;
-            case "products": InsertProduct(insert, entity); break;
             case "productAttributes": InsertProductAttribute(insert, entity); break;
             case "basePrices": InsertBasePrice(insert, entity); break;
             case "priceTiers": InsertPriceTier(insert, entity); break;
@@ -489,9 +497,8 @@ public sealed partial class SnapshotStore
         Add(insert, "$id", category.Id.ToString()); Add(insert, "$parent", category.ParentId?.ToString()); Add(insert, "$name", category.Name);
     }
 
-    private static void InsertProduct(SqliteCommand insert, JsonElement entity)
+    private static void InsertProduct(SqliteCommand insert, SnapshotProduct product)
     {
-        SnapshotProduct product = Entity<SnapshotProduct>(entity);
         insert.CommandText = """
             INSERT INTO products(generation, id, code, name, category_id, unit, quantity_step, minimum_quantity, parent_product_id)
             VALUES($g, $id, $code, $name, $category, $unit, $step, $minimum, $parent)

@@ -1,10 +1,14 @@
 using System.Globalization;
+using FieldSales.Catalogue.Contracts;
 using FieldSales.Snapshot.Contracts;
 using Microsoft.Data.Sqlite;
 
 namespace FieldSales.Tablet.Core;
 
-public sealed record OfflineProductRow(Guid Id, string Code, string Name);
+public sealed record OfflineProductRow(Guid Id, string Code, string Name)
+{
+    public Orderability Availability { get; init; } = StoredAvailability.Active.Orderability;
+}
 public sealed record OfflineProductPage(IReadOnlyList<OfflineProductRow> Products, bool HasNext);
 public sealed record OfflineProductDetail(SnapshotProduct Product, IReadOnlyList<string> Breadcrumb,
     IReadOnlyList<SnapshotProductAttribute> Attributes);
@@ -30,7 +34,10 @@ public sealed partial class SnapshotStore
     {
         if (page < 0 || page > int.MaxValue / ProductPageSize) throw new ArgumentOutOfRangeException(nameof(page));
         using SqliteConnection connection = Open();
+        using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
         using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        var availability = ReadAvailability(command);
         command.CommandText = """
             SELECT p.id, p.code, p.name FROM products p JOIN active a ON a.generation=p.generation
             ORDER BY p.code COLLATE NOCASE, p.id LIMIT $limit OFFSET $offset
@@ -39,7 +46,12 @@ public sealed partial class SnapshotStore
         command.Parameters.AddWithValue("$offset", page * ProductPageSize);
         using SqliteDataReader reader = command.ExecuteReader();
         List<OfflineProductRow> products = [];
-        while (reader.Read()) products.Add(new(Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2)));
+        while (reader.Read())
+        {
+            Guid id = Guid.Parse(reader.GetString(0));
+            products.Add(new(id, reader.GetString(1), reader.GetString(2))
+                { Availability = availability.GetValueOrDefault(id, StoredAvailability.Active).Orderability });
+        }
         bool hasNext = products.Count > ProductPageSize;
         if (hasNext) products.RemoveAt(ProductPageSize);
         return new(products, hasNext);
@@ -66,6 +78,7 @@ public sealed partial class SnapshotStore
             product = new(id, reader.GetString(1), reader.GetString(2), Guid.Parse(reader.GetString(3)), reader.GetString(4),
                 Number(reader, 5), Number(reader, 6), reader.IsDBNull(7) ? null : Guid.Parse(reader.GetString(7)));
         }
+        product = WithAvailability(command, product);
         command.Parameters.Clear();
         command.Parameters.AddWithValue("$g", generation);
         command.Parameters.AddWithValue("$id", id.ToString());
