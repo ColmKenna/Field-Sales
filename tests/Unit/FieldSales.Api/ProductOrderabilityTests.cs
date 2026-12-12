@@ -44,6 +44,31 @@ public sealed class ProductOrderabilityTests
         Assert.Equal(label, ProductAvailabilityText.Label(answer, Today));
     }
 
+    [Theory]
+    [InlineData(RangeStanding.InActiveRange, true, null)]
+    [InlineData(RangeStanding.EveryRangeArchived, false, NotOrderableReason.NoActiveRange)]
+    public void Should_ApplyDirectRetirementBeforeRangeStanding_AndRestoreTheRangeRuleOnReinstatement(
+        RangeStanding ranges, bool activeIsOrderable, NotOrderableReason? activeReason)
+    {
+        Orderability retired = ProductOrderability.Of(new(Unavailable, Ranges: ranges));
+        Orderability reinstated = ProductOrderability.Of(new(Active, Ranges: ranges));
+
+        Assert.False(retired.IsOrderable);
+        Assert.Equal(NotOrderableReason.Retired, retired.Reason);
+        Assert.Equal(activeIsOrderable, reinstated.IsOrderable);
+        Assert.Equal(activeReason, reinstated.Reason);
+    }
+
+    [Fact]
+    public void Should_KeepTemporaryReason_When_ExpectedBackHasPassedInAnActiveRange()
+    {
+        Orderability answer = ProductOrderability.Of(new(TemporarilyUnavailable, Today.AddDays(-1), RangeStanding.InActiveRange));
+
+        Assert.False(answer.IsOrderable);
+        Assert.Equal(NotOrderableReason.TemporarilyUnavailable, answer.Reason);
+        Assert.Equal("Back in stock around 30 September", ProductAvailabilityText.Label(answer, Today));
+    }
+
     [Fact] // D2
     public void Should_AddTheYear_When_ExpectedBackIsInALaterYear() =>
         Assert.Equal("Back in stock around 25 January 2027",
