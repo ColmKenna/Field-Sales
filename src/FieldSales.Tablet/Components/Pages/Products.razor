@@ -14,7 +14,7 @@
         <ul class="product-list">
             @foreach (var product in products.Products)
             {
-                <li @key="product.Id"><a href="@($"/products/{product.Id}")"><strong>@product.Code</strong><span>@product.Name</span></a></li>
+                <li @key="product.Id"><a href="@($"/products/{product.Id}")"><strong>@product.Code</strong><span>@product.Name</span>@Availability(product.Availability)</a></li>
             }
         </ul>
         <nav aria-label="Product pages" class="product-pages">

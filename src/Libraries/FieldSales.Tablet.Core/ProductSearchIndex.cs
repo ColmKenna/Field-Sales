@@ -1,4 +1,5 @@
 using System.Globalization;
+using FieldSales.Catalogue.Contracts;
 using Microsoft.Data.Sqlite;
 
 namespace FieldSales.Tablet.Core;
@@ -9,7 +10,10 @@ namespace FieldSales.Tablet.Core;
 /// <param name="ListPrice">The base price in effect today, kept when <paramref name="Price"/> is a shop's price; null means it is
 /// <paramref name="Price"/>.</param>
 public sealed record ProductSearchResult(Guid Id, string Code, string Name, string Breadcrumb, string Unit, decimal? Price,
-    Guid? CategoryId = null, decimal? QuantityStep = null, decimal? MinimumQuantity = null, decimal? ListPrice = null);
+    Guid? CategoryId = null, decimal? QuantityStep = null, decimal? MinimumQuantity = null, decimal? ListPrice = null)
+{
+    public Orderability Availability { get; init; } = StoredAvailability.Active.Orderability;
+}
 
 /// <summary>The first <see cref="ProductSearchIndex.MaximumResults"/> matches, and how many matched in all.</summary>
 public sealed record ProductSearchOutcome(IReadOnlyList<ProductSearchResult> Results, int Total);
@@ -97,6 +101,7 @@ public sealed partial class SnapshotStore
         List<ProductSearchResult> products = [];
         if (generation is not null)
         {
+            var availability = ReadAvailability(command);
             Dictionary<Guid, (Guid? Parent, string Name)> categories = [];
             List<PadCategory> padCategories = [];
             command.CommandText = "SELECT id, parent_id, name FROM categories WHERE generation=$g";
@@ -131,8 +136,10 @@ public sealed partial class SnapshotStore
             while (rows.Read())
             {
                 Guid category = Guid.Parse(rows.GetString(3));
-                products.Add(new(Guid.Parse(rows.GetString(0)), rows.GetString(1), rows.GetString(2), Path(category),
-                    rows.GetString(4), Number(rows, 5), category, Number(rows, 6), Number(rows, 7)));
+                Guid id = Guid.Parse(rows.GetString(0));
+                products.Add(new(id, rows.GetString(1), rows.GetString(2), Path(category),
+                    rows.GetString(4), Number(rows, 5), category, Number(rows, 6), Number(rows, 7))
+                    { Availability = availability.GetValueOrDefault(id, StoredAvailability.Active).Orderability });
             }
             transaction.Commit();
             return new(generation, products, padCategories);

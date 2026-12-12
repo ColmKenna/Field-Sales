@@ -47,6 +47,7 @@ public sealed partial class SnapshotStore
             manifest = JsonSerializer.Deserialize<SnapshotManifest>(reader.GetString(8), SnapshotContract.JsonOptions)!;
             price = Number(reader, 9);
         }
+        product = WithAvailability(command, product);
         List<string> breadcrumb = ReadBreadcrumb(connection, transaction, generation, product.CategoryId);
         LocationPrices? prices = locationId is Guid shop ? ReadLocationPrices(command, generation, shop, day, id) : null;
         transaction.Commit();

@@ -187,6 +187,8 @@ public sealed class OrderStore
 
         OrderableProduct? product = snapshot.ReadOrderableProduct(productId, PriceToday());
         if (product is null) return OrderResult.Failure(NotDownloaded);
+        var availability = TabletAvailability.For(product.Product);
+        if (!availability.IsOrderable) return OrderResult.Failure(TabletAvailability.Label(availability)!);
         // WI-064 D2: the shop's customer's tiers and the product's breaks, through the engine. Nothing prices it when there is no
         // list price today and no tier price.
         LocationPrices prices = snapshot.ReadLocationPrices(locationId, PriceToday());
@@ -253,12 +255,16 @@ public sealed class OrderStore
             (OrderableProduct? product, LocationPrices? prices) = new SnapshotStore(workspace, clock)
                 .ReadProductForOrder(line.ProductId, PriceToday(), quantity != line.Quantity ? order.LocationId : null);
             if (product is null) return OrderResult.Failure(CantChangeMissing);
+            bool unavailable = !TabletAvailability.For(product.Product).IsOrderable;
+            if (unavailable && quantity > line.Quantity)
+                return OrderResult.Failure("This product is unavailable. You can reduce the quantity or remove the line.");
             if (!QuantityRules.TryCreate(product.Product.Unit, product.Product.QuantityStep, product.Product.MinimumQuantity,
                     out QuantityRules? rules, out _)) return OrderResult.Failure(RulesUnreadable);
             if (rules.Unit.ToCode() != line.Unit) return OrderResult.Failure(UnitChanged);
             QuantityValidationResult valid = rules.ValidateOrder(quantity);
             if (!valid.IsValid) return OrderResult.Failure(valid.Error!);
-            OrderLinePrice price = prices?.PriceAfterQuantityChange(line, product.Price, quantity) is { } changed ? Captured(changed) : line.Price;
+            OrderLinePrice price = !unavailable && prices?.PriceAfterQuantityChange(line, product.Price, quantity) is { } changed
+                ? Captured(changed) : line.Price;
             OrderLine updated = line with { Quantity = quantity, Price = price };
             return Saved(order with { Lines = [.. order.Lines.Select(each => each.Id == lineId ? updated : each)] });
         });

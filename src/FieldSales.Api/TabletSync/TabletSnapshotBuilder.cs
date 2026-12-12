@@ -258,7 +258,7 @@ public sealed class TabletSnapshotBuilder(DirectoryDbContext directory, Coverage
                 .Select(product => new
                 {
                     product.Id, product.Code, product.Name, product.CategoryId, product.Unit, product.QuantityStep,
-                    product.MinimumQuantity, product.ParentProductId
+                    product.MinimumQuantity, product.ParentProductId, product.AvailabilityState, product.ExpectedBack
                 }).ToArrayAsync(ct);
             HashSet<Guid> included = [.. products.Select(product => product.Id)];
             // Use the same inclusion predicate and catalogue transaction as the products themselves.
@@ -296,7 +296,8 @@ public sealed class TabletSnapshotBuilder(DirectoryDbContext directory, Coverage
             return (path.Select(id => categories[id]).OrderBy(category => category.Id).ToArray(),
                 products.Select(product => new SnapshotProduct(product.Id, product.Code, product.Name, product.CategoryId,
                         product.Unit, product.QuantityStep, product.MinimumQuantity,
-                        product.ParentProductId is Guid parent && included.Contains(parent) ? parent : null))
+                        product.ParentProductId is Guid parent && included.Contains(parent) ? parent : null)
+                    { AvailabilityState = product.AvailabilityState, ExpectedBack = product.ExpectedBack })
                     .OrderBy(product => product.Code, StringComparer.Ordinal).ThenBy(product => product.Id).ToArray(),
                 basePrices, attributes);
         }, ct);

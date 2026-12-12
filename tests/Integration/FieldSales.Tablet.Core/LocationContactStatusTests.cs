@@ -170,7 +170,7 @@ public sealed class LocationContactStatusTests : IDisposable
     [Fact]
     public void Should_KeepOriginalLocationFields_When_OldReaderReceivesVersion12Replacement()
     {
-        Assert.Equal("1.7", SnapshotContract.CurrentVersion); // 1.3 added stock history, 1.4 the last Call's gaps, 1.5 order quantities, 1.6 tiers and breaks, 1.7 sent order statuses; the 1.2 fields are unchanged.
+        Assert.Equal("1.8", SnapshotContract.CurrentVersion); // 1.3 added stock history, 1.4 the last Call's gaps, 1.5 order quantities, 1.6 tiers and breaks, 1.7 sent order statuses, 1.8 product availability; the 1.2 fields are unchanged.
         TabletSnapshot snapshot = WithGap(Rathdrum());
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, SnapshotContract.JsonOptions);
         using JsonDocument json = JsonDocument.Parse(bytes);

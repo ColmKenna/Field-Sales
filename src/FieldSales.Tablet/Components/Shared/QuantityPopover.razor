@@ -64,7 +64,7 @@
     private string? Problem => !Priced || text.Length == 0 ? null
         : Rules is { } rules ? rules.ValidateOrder(Amount).Error : OrderStore.RulesUnreadable;
 
-    private bool CanAdd => !Busy && Priced && text.Trim().Length > 0 && Problem is null;
+    private bool CanAdd => !Busy && Product.Availability.IsOrderable && Priced && text.Trim().Length > 0 && Problem is null;
 
     // WI-064 D4: at the quantity typed once the product's rules accept it; before that, at its smallest orderable quantity.
     private FieldSales.Pricing.ResolvedPrice? Quote => Prices.Resolve(Product,

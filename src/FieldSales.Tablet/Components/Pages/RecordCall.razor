@@ -210,7 +210,7 @@
             });
             if (!isCurrent()) return;
             rep = repSubject; detail = read; start = readStart; prices = readPrices; callOrder = readOrder; followed = readFollowed;
-            draft = restored;
+            draft = RefreshAvailability(restored, start.Products);
             // A follow-up starts with no rows (D2); a new Call from the shop's Suggested List.
             if (draft.Stock is null)
                 draft = draft with { Stock = followUpOf is not null ? [] : [.. start.Suggested.Select(row => new StockLine(row.Product, row.Sources))] };
@@ -254,7 +254,8 @@
             countedBefore = [.. (original.StockEntries ?? []).Where(entry => entry.Count is not null).Select(entry => entry.ProductId)];
             hadNotes = original.PitchNotes is not null;
             hadCompetitorNotes = original.CompetitorNotes is { Count: > 0 };
-            draft = Tablet.CallDrafts.ReadEdit(repSubject, Tablet.SessionVersion, callId) ?? FromCall(original, products!);
+            draft = RefreshAvailability(Tablet.CallDrafts.ReadEdit(repSubject, Tablet.SessionVersion, callId)
+                ?? FromCall(original, products!), products!);
         }
         catch (Exception error) when (error is InvalidDataException or IOException or Microsoft.Data.Sqlite.SqliteException)
         {
@@ -375,6 +376,7 @@
                     <li class="stock-line" @key="line.Product.Id">
                         <div class="stock-line-text">
                             <strong>@line.Product.Name</strong>
+                            @Availability(line.Product.Availability)
                             @if (line.Label.Length > 0) { <span class="stock-source">@line.Label</span> }
                         </div>
                         @if (draft.Mentioning) { @Mentioned(line) }
@@ -482,7 +484,7 @@
         @if (OnOrder(line.Product) is { } quantity) { <span class="stock-on-order">On order (@quantity)</span> }
         else
         {
-            <button type="button" class="secondary" aria-label="@($"Add {line.Product.Name} to order")" disabled="@busy"
+            <button type="button" class="secondary" aria-label="@($"Add {line.Product.Name} to order")" disabled="@(busy || !line.Product.Availability.IsOrderable)"
                     @onclick="() => OpenOrdering(line)">Add to order</button>
         }
     </text>;
@@ -544,6 +546,7 @@
     private RenderFragment AddRow(ProductSearchResult product) => @<li class="pad-product" @key="product.Id">
         <div class="pad-product-text">
             <strong>@product.Name</strong>
+            @Availability(product.Availability)
             <span>@product.Code · @product.Breadcrumb</span>
         </div>
         @if (draft.Lines.Any(line => line.Product.Id == product.Id)) { <span class="pad-on-order">On the list</span> }
@@ -622,7 +625,7 @@
     // The popover opens with an empty quantity each time (T7.7); opening another row's replaces it.
     private void OpenOrdering(StockLine line)
     {
-        if (busy) return;
+        if (busy || !line.Product.Availability.IsOrderable) return;
         ordering = line.Product; orderError = null;
     }
 
@@ -640,7 +643,7 @@
     // The store finds this Call's order or starts one, under the order gate (D2); the popover closes on add.
     private async Task AddToOrderAsync(decimal quantity)
     {
-        if (busy || rep is null || ordering is not { } product) return;
+        if (busy || rep is null || ordering is not { Availability.IsOrderable: true } product) return;
         busy = true;
         orderError = null;
         string repSubject = rep;
@@ -695,6 +698,14 @@
     // T-5.6.1 (D3), T-5.7.1 (WI-056 D3): the follow-up for the Call being corrected.
     private RenderFragment FollowUp => @<button type="button" class="secondary" disabled="@busy"
         @onclick="@(() => Navigation.NavigateTo($"/locations/{Id}/calls/{CallId}/follow-up"))">Record a follow-up call</button>;
+
+    // A resumed draft keeps its counts and captured units, but ordering follows the latest download.
+    private static CallDraft RefreshAvailability(CallDraft call, ProductSearchIndex products) =>
+        call.Stock is null ? call : call with
+        {
+            Stock = [.. call.Lines.Select(line => products.Find(line.Product.Id) is { } current
+                ? line with { Product = line.Product with { Availability = current.Availability } } : line)]
+        };
 
     /// <summary>T-5.6.1: the saved Call as Edit Call starts it — its channel, notes and lines, each with what it recorded, and its
     /// Competitor Notes (T-5.8.1).</summary>
@@ -810,7 +821,7 @@
         @<button type="button" class="mark-option" @key="product.Id" disabled="@busy"
                  aria-pressed="@((note.Products ?? []).Any(linked => linked.ProductId == product.Id) ? "true" : "false")"
                  aria-label="@($"Link {product.Name} to note {number}")"
-                 @onclick="() => ChangeNote(note.Id, each => CompetitorNoteDrafts.Toggle(each, product))">@product.Name</button>;
+                 @onclick="() => ChangeNote(note.Id, each => CompetitorNoteDrafts.Toggle(each, product))">@product.Name @Availability(product.Availability)</button>;
 
     /// <summary>D4: one category, found by any words of its breadcrumb.</summary>
     private RenderFragment CategoryPicker(CallCompetitorNote note, int number)

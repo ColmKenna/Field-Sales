@@ -162,6 +162,11 @@ p.rep-flag-set { font-weight: 600; overflow-wrap: anywhere; }
 .review-lines { list-style: none; padding: 0; }
 .review-lines li { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .captured-line-notice { color: var(--alert); font-weight: 600; }
+.product-result:disabled { opacity: 1; }
+.availability-label, .product-result .availability-label, .pad-product-text .availability-label {
+    display: block; grid-column: 1 / -1; color: var(--alert); font-weight: 600; overflow-wrap: anywhere;
+}
+.availability-label > span[aria-hidden] { color: inherit; font-size: 1.1em; }
 /* T-5.6.1: a saved Call's page, and Edit Call's Not checked rows. */
 .call-meta { color: var(--muted); margin: 0 0 8px; }
 .call-notes { white-space: pre-wrap; margin: 0; }

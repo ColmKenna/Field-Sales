@@ -39,6 +39,7 @@ public enum EntryScreen { SignIn, ConnectionNeeded, ConnectToSignInAgain, Sync, 
 public sealed record TabletEntry(EntryScreen Screen, string? RepSubject, string Message)
 {
     public long SessionVersion { get; init; }
+    public DateOnly? AvailabilityAsOf { get; init; }
 }
 
 public enum SignInStatus { Started, NotPermitted, Superseded }
@@ -87,8 +88,9 @@ public sealed class TabletDevice(string root, ISecureStore secure, TimeProvider?
         else
         {
             string rep = active.Value.Rep;
-            bool downloaded = new SnapshotStore(Workspace(rep), clock).ReadActive() is not null;
-            entry = downloaded ? new(EntryScreen.Home, rep, "")
+            ActiveSnapshot? downloaded = new SnapshotStore(Workspace(rep), clock).ReadActive();
+            entry = downloaded is not null ? new(EntryScreen.Home, rep, "")
+                { AvailabilityAsOf = TabletAvailability.AsOf(downloaded.CompletedUtc, clock.GetUtcNow()) }
                 : new(EntryScreen.Sync, rep, connected ? EntryMessages.SyncFirst : SyncMessages.NoConnection);
         }
         return entry with { SessionVersion = SessionVersion };

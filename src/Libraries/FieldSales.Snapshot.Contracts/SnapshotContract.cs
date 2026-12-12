@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using FieldSales.Catalogue.Contracts;
 
 namespace FieldSales.Snapshot.Contracts;
 
@@ -13,7 +14,7 @@ public static class SnapshotContract
 {
     public const string Schema = "field-sales-snapshot";
     public const int CurrentMajor = 1;
-    public const int CurrentMinor = 7;
+    public const int CurrentMinor = 8;
     public static string CurrentVersion => $"{CurrentMajor}.{CurrentMinor}";
 
     /// <summary>The majors this server can build, newest first.</summary>
@@ -109,7 +110,15 @@ public sealed record SnapshotCategory(Guid Id, Guid? ParentId, string Name);
 
 /// <summary>A product with no Restriction Group. <see cref="ParentProductId"/> is set only when the parent is included.</summary>
 public sealed record SnapshotProduct(Guid Id, string Code, string Name, Guid CategoryId, string Unit,
-    decimal? QuantityStep, decimal? MinimumQuantity, Guid? ParentProductId);
+    decimal? QuantityStep, decimal? MinimumQuantity, Guid? ParentProductId)
+{
+    // 1.8: omit Active so a missing field has the same meaning on earlier snapshots.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public ProductAvailabilityState AvailabilityState { get; init; } = ProductAvailabilityState.Active;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateOnly? ExpectedBack { get; init; }
+}
 
 /// <summary>A base price in effect on the build date, or one dated after it.</summary>
 public sealed record SnapshotBasePrice(Guid ProductId, DateOnly EffectiveFrom, decimal Amount);
