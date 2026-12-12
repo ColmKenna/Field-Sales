@@ -193,3 +193,5 @@ p { line-height: 1.6; }
 .availability-choice .choice-extra { display: grid; gap: .5rem; margin-left: 1.75rem; }
 .availability-choice:not(:has(input[type="radio"]:checked)) .choice-extra { display: none; }
 .availability-panel fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .75rem; }
+.availability-panel:has(#state-unavailable:checked) .save-state,
+.availability-panel:not(:has(#state-unavailable:checked)) .review-impact { display: none; }

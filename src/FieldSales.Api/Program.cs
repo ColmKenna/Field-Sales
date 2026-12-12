@@ -46,6 +46,11 @@ builder.Services.AddSingleton(services =>
     OrderCutOffSchedule.From(services.GetRequiredService<IOptions<OrderCutOffOptions>>().Value, out _)!);
 builder.Services.AddOptions<OrderAcceptanceOptions>().Bind(builder.Configuration.GetSection(OrderAcceptanceOptions.Section));
 builder.Services.AddScoped<OrderAcceptance>();
+builder.Services.AddOptions<ProductRetirementOptions>().BindConfiguration("ProductRetirement")
+    .Validate(options => options.WindowDays > 0 && options.WindowDays <= DateTime.UtcNow.Subtract(DateTime.MinValue).Days,
+        "ProductRetirement:WindowDays must be positive and fit within the calendar.")
+    .ValidateOnStart();
+builder.Services.AddScoped<ProductRetirement>();
 builder.Services.AddScoped<OrderDecisions>();
 builder.Services.AddScoped<OrderDespatches>();
 // T-7.4.1: each kind of order annotation is an annotator; a later one is registered beside New location.

@@ -27,6 +27,8 @@ public sealed partial class CatalogueApiClient
         FieldSales.StaffAccess.StaffSessionResponse session => ValidSession(session),
         ProductSearchResponse search => ValidProductSearch(search),
         ProductDetails details => ValidProductDetails(details),
+        RetirementPreview preview => preview is { StockedLocations: >= 0, RecentOrders: >= 0, OpenOrders: >= 0, WindowDays: > 0 }
+            && !string.IsNullOrWhiteSpace(preview.PreviewProof),
         CategoryDetails details => ValidCategoryDetails(details),
         FieldSales.ReferenceData.ReferenceListViewModel list => ValidReferenceList(list),
         FieldSales.ReferenceData.ReferenceListItem item => ValidReferenceItem(item),

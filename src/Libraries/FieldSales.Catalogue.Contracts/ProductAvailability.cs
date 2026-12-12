@@ -90,3 +90,6 @@ public sealed record ProductAvailabilityItem(ProductAvailabilityState State, Dat
 /// when it was opened; a save is refused when the availability changed since (WI-076 D8).</summary>
 public sealed record SetProductAvailabilityRequest(ProductAvailabilityState? State, DateOnly? ExpectedBack,
     ProductAvailabilityState? CurrentState, DateOnly? CurrentExpectedBack);
+
+public sealed record RetirementPreview(int StockedLocations, int RecentOrders, int OpenOrders, int WindowDays, string PreviewProof);
+public sealed record ConfirmRetirementRequest(string PreviewProof, bool Confirmed);

@@ -159,26 +159,7 @@ public sealed class TabletSnapshotBuilder(DirectoryDbContext directory, Coverage
     private async Task<SnapshotStockCheckLine[]> ReadLastStockChecksAsync(HashSet<Guid> shops, HashSet<Guid> included,
         CancellationToken ct)
     {
-        Guid[] locationIds = [.. shops];
-        Dictionary<Guid, Guid> checks = await ordering.Calls.AsNoTracking()
-            .Where(call => locationIds.Contains(call.LocationId) && call.Channel == CallChannel.InPerson && call.FollowUpOf == null
-                && call.StockEntries.Any())
-            .GroupBy(call => call.LocationId)
-            .Select(group => group.OrderByDescending(call => call.SavedAt).ThenByDescending(call => call.Id)
-                .Select(call => new { call.Id, call.LocationId }).First())
-            .ToDictionaryAsync(call => call.Id, call => call.LocationId, ct);
-        // Follow the links outward, one generation at a time; a Call already in a check is never visited again.
-        Guid[] frontier = [.. checks.Keys];
-        while (frontier.Length > 0)
-        {
-            var followUps = await ordering.Calls.AsNoTracking()
-                .Where(call => call.FollowUpOf != null && frontier.Contains(call.FollowUpOf.Value))
-                .Select(call => new { call.Id, call.LocationId, Original = call.FollowUpOf!.Value }).ToArrayAsync(ct);
-            frontier = [.. followUps
-                .Where(call => checks[call.Original] == call.LocationId && checks.TryAdd(call.Id, call.LocationId))
-                .Select(call => call.Id)];
-        }
-        Guid[] callIds = [.. checks.Keys];
+        Guid[] callIds = await LatestStockChecks.CallIdsAsync(ordering, ct, [.. shops]);
         var lines = await (from entry in ordering.CallStockEntries.AsNoTracking()
                            where callIds.Contains(entry.CallId)
                            join call in ordering.Calls on entry.CallId equals call.Id

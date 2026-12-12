@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using FieldSales.Api.Catalogue;
 using FieldSales.Api.Ordering;
+using FieldSales.Catalogue.Contracts;
 using FieldSales.Directory.Contracts;
 using FieldSales.Ordering.Contracts;
 using FieldSales.StaffAccess;
@@ -31,6 +32,84 @@ public sealed class ProductAvailabilityApiTests(TabletSnapshotFixture fixture) :
     public async Task DisposeAsync() { if (_initialized) await _app.ResetAsync(); }
 
     private HttpClient HeadOffice() => _app.ClientAs("niamh", [BusinessRoles.HeadOfficeUser]);
+
+    private static async Task<RetirementPreview> PreviewAsync(HttpClient client, Guid product) =>
+        (await client.GetFromJsonAsync<RetirementPreview>($"/catalogue/products/{product}/retirement-impact"))!;
+
+    private static Task<HttpResponseMessage> RetireAsync(HttpClient client, Guid product, RetirementPreview preview, bool confirmed = true) =>
+        client.PostAsJsonAsync($"/catalogue/products/{product}/retirement", new ConfirmRetirementRequest(preview.PreviewProof, confirmed));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Should_RetireOnlyOnConfirmationAndAllowReinstatement_When_ActiveOrTemporarilyUnavailable(bool temporary)
+    {
+        Guid product = await Spf30Async();
+        using HttpClient client = HeadOffice();
+        if (temporary) await SavedAsync(client, product, ProductAvailabilityState.TemporarilyUnavailable, Oct25);
+
+        RetirementPreview preview = await PreviewAsync(client, product);
+        Assert.Equal((0, 0, 0, 30), (preview.StockedLocations, preview.RecentOrders, preview.OpenOrders, preview.WindowDays));
+        using HttpResponseMessage unconfirmed = await RetireAsync(client, product, preview, confirmed: false);
+        Assert.Equal(HttpStatusCode.BadRequest, unconfirmed.StatusCode);
+        Assert.Equal(temporary ? ProductAvailabilityState.TemporarilyUnavailable : ProductAvailabilityState.Active,
+            (await DetailsAsync(client, product)).Availability!.State);
+
+        using HttpResponseMessage response = await RetireAsync(client, product, preview);
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        ProductAvailabilityItem retired = (await DetailsAsync(client, product)).Availability!;
+        Assert.Equal(ProductAvailabilityState.Unavailable, retired.State);
+        Assert.False(retired.IsOrderable);
+        Assert.Null(retired.ExpectedBack);
+        Assert.Equal("Unavailable - retired", retired.Label);
+        Assert.NotNull(retired.ChangedUtc);
+        Assert.NotNull(retired.ChangedBy);
+
+        await SavedAsync(client, product, ProductAvailabilityState.Active, null, ProductAvailabilityState.Unavailable);
+        Assert.True((await DetailsAsync(client, product)).Availability!.IsOrderable);
+    }
+
+    [Fact]
+    public async Task Should_RequireANewReview_When_AvailabilityOrOpenOrdersChange()
+    {
+        Guid product = await Spf30Async();
+        using HttpClient client = HeadOffice();
+        RetirementPreview preview = await PreviewAsync(client, product);
+        await SavedAsync(client, product, ProductAvailabilityState.TemporarilyUnavailable, Oct25);
+        using HttpResponseMessage stale = await RetireAsync(client, product, preview);
+        Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
+        RetirementPreview temporary = await PreviewAsync(client, product);
+        await using AsyncServiceScope scope = _app.Api.Services.CreateAsyncScope();
+        OrderingDbContext db = scope.ServiceProvider.GetRequiredService<OrderingDbContext>();
+        TabletOrder order = OrderingTestSupport.Order(Guid.NewGuid());
+        order = order with { Lines = [order.Lines[0] with { ProductId = product }] };
+        await OrderingTestSupport.ReceiveAsync(db, order.Id, order: order);
+        using HttpResponseMessage changed = await RetireAsync(client, product, temporary);
+        Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+        Assert.Equal(Oct25, (await DetailsAsync(client, product)).Availability!.ExpectedBack);
+        RetirementPreview reviewed = await PreviewAsync(client, product);
+        Assert.Equal(1, reviewed.OpenOrders);
+        using HttpResponseMessage retired = await RetireAsync(client, product, reviewed);
+        Assert.Equal(HttpStatusCode.NoContent, retired.StatusCode);
+        Assert.Equal(OrderLifecycleStatus.Pending, (await db.Orders.AsNoTracking().SingleAsync(o => o.Id == order.Id)).Status);
+    }
+
+    [Fact]
+    public async Task Should_RestrictReviewAndConfirmationToTheAuthorisedReviewer()
+    {
+        Guid product = await Spf30Async();
+        using HttpClient rep = _app.ClientAs("colm", [BusinessRoles.FieldSalesperson]);
+        using HttpClient client = HeadOffice();
+        using HttpClient other = _app.ClientAs("aoife", [BusinessRoles.HeadOfficeUser]);
+        RetirementPreview preview = await PreviewAsync(client, product);
+        using HttpResponseMessage read = await rep.GetAsync($"/catalogue/products/{product}/retirement-impact");
+        using HttpResponseMessage denied = await RetireAsync(rep, product, preview);
+        using HttpResponseMessage wrongActor = await RetireAsync(other, product, preview);
+        Assert.Equal(HttpStatusCode.Forbidden, read.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, wrongActor.StatusCode);
+        Assert.True((await DetailsAsync(client, product)).Availability!.IsOrderable);
+    }
 
     private async Task<Guid> Spf30Async() =>
         await _app.ProductAsync("SUN-0342", "SPF30 Sun Lotion 200ml", (await _app.CategoryAsync("Suncare")).Id, price: 9.99m);

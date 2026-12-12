@@ -21,6 +21,12 @@ public static class ProductAvailabilityEndpoint
             return Invalid(problem.Field, problem.Error);
         // The change is recorded against the staff subject, so a caller without one can't make it.
         if (user.GetStaffSubject() is not { } changedBy || string.IsNullOrWhiteSpace(changedBy)) return Results.Forbid();
+        return await SaveAsync(id, request, state, changedBy, now, db, cancellationToken);
+    }
+
+    internal static async Task<IResult> SaveAsync(Guid id, SetProductAvailabilityRequest request, ProductAvailabilityState state,
+        string changedBy, DateTimeOffset now, CatalogueDbContext db, CancellationToken cancellationToken)
+    {
         ProductAvailabilityState? current = request.CurrentState;
         DateOnly? currentBack = request.CurrentExpectedBack;
         if (state == current && request.ExpectedBack == currentBack)

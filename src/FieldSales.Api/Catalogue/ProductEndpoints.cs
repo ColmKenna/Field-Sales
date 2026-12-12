@@ -1,5 +1,6 @@
 using System.Data;
 using System.Globalization;
+using System.Security.Claims;
 using FieldSales.Pricing;
 using FieldSales.Quantities;
 using FieldSales.StaffAccess;
@@ -33,6 +34,10 @@ public static class ProductEndpoints
         products.MapPut("/{id:guid}/classification", SetClassificationAsync);
         products.MapPost("/{id:guid}/attributes", AddAttributeAsync);
         products.MapPut("/{id:guid}/availability", ProductAvailabilityEndpoint.SetAsync);
+        products.MapGet("/{id:guid}/retirement-impact", (Guid id, ProductRetirement retirement, ClaimsPrincipal user, CancellationToken ct) =>
+            retirement.PreviewAsync(id, user, ct));
+        products.MapPost("/{id:guid}/retirement", (Guid id, ConfirmRetirementRequest request, ProductRetirement retirement,
+            ClaimsPrincipal user, CancellationToken ct) => retirement.ConfirmAsync(id, request, user, ct));
     }
 
     private static async Task<IResult> GetCategoryChoicesAsync(CatalogueDbContext db, CancellationToken cancellationToken)
