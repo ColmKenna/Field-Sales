@@ -72,6 +72,67 @@ public sealed class ProductPriceClientTests
         }
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.NoContent, PriceTierSaveStatus.Saved)]
+    [InlineData(HttpStatusCode.BadRequest, PriceTierSaveStatus.Invalid)]
+    [InlineData(HttpStatusCode.Conflict, PriceTierSaveStatus.Invalid)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, PriceTierSaveStatus.Unavailable)]
+    public async Task Should_SendTheNewNameAndPercentage_When_ChangingTierTerms(HttpStatusCode status, PriceTierSaveStatus expected)
+    {
+        Guid tier = Guid.NewGuid();
+        using ReplyHandler handler = new(async request =>
+        {
+            Assert.Equal(HttpMethod.Put, request.Method);
+            Assert.Equal($"/pricing/tiers/{tier}", request.RequestUri!.PathAndQuery);
+            Assert.Equal("Bearer server-held-access-token", request.Headers.Authorization!.ToString());
+            using JsonDocument body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+            Assert.Equal("Summer", body.RootElement.GetProperty("name").GetString());
+            Assert.Equal(7.5m, body.RootElement.GetProperty("percentOff").GetDecimal());
+            return new HttpResponseMessage(status)
+            {
+                Content = status switch
+                {
+                    HttpStatusCode.BadRequest => JsonContent.Create(new
+                        { errors = new Dictionary<string, string[]> { ["Name"] = ["Choose another name."] } }),
+                    HttpStatusCode.Conflict => JsonContent.Create(new { field = "Name", error = "Choose another name." }),
+                    _ => null
+                }
+            };
+        });
+        using StaffApiTestHost host = new(handler);
+        CatalogueApiClient client = new(host.Http, host.HttpContextAccessor);
+
+        var result = await client.ChangePriceTierAsync(tier, "Summer", 7.5m, default);
+
+        Assert.Equal(expected, result.Status);
+        if (expected == PriceTierSaveStatus.Invalid) Assert.Equal("Choose another name.", Assert.Single(result.Errors!["Name"]));
+        else Assert.Null(result.Errors);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.NoContent, PriceTierSaveStatus.Saved)]
+    [InlineData(HttpStatusCode.NotFound, PriceTierSaveStatus.Missing)]
+    [InlineData(HttpStatusCode.Conflict, PriceTierSaveStatus.Unavailable)]
+    public async Task Should_DeleteOnlyTheSelectedProductOverride_When_RemovingATierOverride(HttpStatusCode status, PriceTierSaveStatus expected)
+    {
+        Guid tier = Guid.NewGuid(), product = Guid.NewGuid();
+        using ReplyHandler handler = new(request =>
+        {
+            Assert.Equal(HttpMethod.Delete, request.Method);
+            Assert.Equal($"/pricing/tiers/{tier}/overrides/{product}", request.RequestUri!.PathAndQuery);
+            Assert.Equal("Bearer server-held-access-token", request.Headers.Authorization!.ToString());
+            Assert.Null(request.Content);
+            return Task.FromResult(new HttpResponseMessage(status));
+        });
+        using StaffApiTestHost host = new(handler);
+        CatalogueApiClient client = new(host.Http, host.HttpContextAccessor);
+
+        var result = await client.RemovePriceTierOverrideAsync(tier, product, default);
+
+        Assert.Equal(expected, result.Status);
+        Assert.Null(result.Errors);
+    }
+
     private sealed class ReplyHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> reply) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => reply(request);

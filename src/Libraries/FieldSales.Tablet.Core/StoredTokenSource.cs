@@ -32,38 +32,43 @@ internal sealed class StoredTokenSource(ISecureStore secure, string subject, Htt
                 await IsCurrentAsync() ? await TokenStore.ReadAsync(secure, subject) : null);
             if (tokens is null) return null;
             if (tokens.AccessTokenExpiresUtc - Skew > clock.GetUtcNow()) return tokens.AccessToken;
-            using HttpRequestMessage request = new(HttpMethod.Post, TabletClientContract.TokenPath)
-            {
-                Content = new FormUrlEncodedContent(new Dictionary<string, string>
-                {
-                    ["grant_type"] = "refresh_token",
-                    ["client_id"] = TabletClientContract.ClientId,
-                    ["refresh_token"] = tokens.RefreshToken
-                })
-            };
-            using HttpResponseMessage response = await identity.SendAsync(request, ct);
-            if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized)
-            {
-                await session.RunAsync(async () =>
-                {
-                    if (await IsCurrentAsync()) TokenStore.Clear(secure, subject);
-                    return true;
-                });
-                return null;
-            }
-            response.EnsureSuccessStatusCode();
-            using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
-            JsonElement root = body.RootElement;
-            StoredTokens refreshed = new(root.GetProperty("access_token").GetString()!,
-                clock.GetUtcNow().AddSeconds(root.GetProperty("expires_in").GetInt32()),
-                root.TryGetProperty("refresh_token", out JsonElement next) ? next.GetString()! : tokens.RefreshToken);
-            return await session.RunAsync(async () =>
-            {
-                if (!await IsCurrentAsync()) return null;
-                await TokenStore.SaveAsync(secure, subject, refreshed);
-                return refreshed.AccessToken;
-            });
+            return await RefreshAsync(tokens, ct);
         }
         finally { gate.Release(); }
+    }
+
+    private async Task<string?> RefreshAsync(StoredTokens tokens, CancellationToken ct)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Post, TabletClientContract.TokenPath)
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "refresh_token",
+                ["client_id"] = TabletClientContract.ClientId,
+                ["refresh_token"] = tokens.RefreshToken
+            })
+        };
+        using HttpResponseMessage response = await identity.SendAsync(request, ct);
+        if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized)
+        {
+            await session.RunAsync(async () =>
+            {
+                if (await IsCurrentAsync()) TokenStore.Clear(secure, subject);
+                return true;
+            });
+            return null;
+        }
+        response.EnsureSuccessStatusCode();
+        using JsonDocument body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        JsonElement root = body.RootElement;
+        StoredTokens refreshed = new(root.GetProperty("access_token").GetString()!,
+            clock.GetUtcNow().AddSeconds(root.GetProperty("expires_in").GetInt32()),
+            root.TryGetProperty("refresh_token", out JsonElement next) ? next.GetString()! : tokens.RefreshToken);
+        return await session.RunAsync(async () =>
+        {
+            if (!await IsCurrentAsync()) return null;
+            await TokenStore.SaveAsync(secure, subject, refreshed);
+            return refreshed.AccessToken;
+        });
     }
 }

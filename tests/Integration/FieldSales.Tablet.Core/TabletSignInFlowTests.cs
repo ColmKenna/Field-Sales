@@ -77,6 +77,20 @@ public sealed class TabletSignInFlowTests : IDisposable
         Assert.Empty(_api.Paths);
     }
 
+    [Fact]
+    public async Task Should_StopBeforeReadingTheSession_When_OfflineAccessIsMissing()
+    {
+        _identity.Respond = _ => Json(new { access_token = "access-1", expires_in = 3600 });
+        TabletSignInFlow flow = Flow();
+        PendingSignIn pending = flow.Start();
+
+        InvalidDataException error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            flow.CompleteAsync(pending, new Dictionary<string, string> { ["code"] = "abc", ["state"] = pending.State }));
+
+        Assert.Equal("The sign-in did not grant offline access.", error.Message);
+        Assert.Empty(_api.Paths);
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.Forbidden, null)]
     [InlineData(HttpStatusCode.OK, "Sales Manager")]

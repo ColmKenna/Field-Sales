@@ -82,6 +82,25 @@ public sealed class TabletSignOutScenarios
     }
 
     [Fact]
+    public async Task Should_ReportBothCleanupFailuresAndBlockAccess_When_ExpiredCredentialsCannotBeRemoved()
+    {
+        using TestTablet files = new();
+        FakeTimeProvider clock = new(SessionTablet.Morning);
+        RefusingRemoval secure = new();
+        TabletDevice device = new(files.Root, secure, clock);
+        await device.CompleteSignInAsync(SessionTablet.SignIn("colm"));
+        secure.Refuse = true;
+        List<Exception> errors = [];
+        using TabletSessionMonitor monitor = new(device, clock, errors.Add);
+
+        monitor.Start();
+        clock.Advance(TimeSpan.FromHours(24));
+
+        Assert.Collection(errors, error => Assert.IsType<IOException>(error), error => Assert.IsType<IOException>(error));
+        Assert.Null((await device.EnterAsync(false)).RepSubject);
+    }
+
+    [Fact]
     public async Task Should_CheckBeforeRestoringAccess_When_TheAppReturnsAfterBackgroundExpiry()
     {
         using TestTablet files = new();

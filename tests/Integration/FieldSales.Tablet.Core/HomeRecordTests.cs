@@ -116,12 +116,14 @@ public sealed partial class HomeRecordTests
         Assert.Equal(fileHash, day.Tablet.UnsentFileHash());
     }
 
-    [Fact]
-    public async Task Should_KeepTheCountAndUsableActivity_When_LegacyWorkCannotBeRead()
+    [Theory]
+    [InlineData(UnsentKind.Call)]
+    [InlineData(UnsentKind.Order)]
+    public async Task Should_KeepTheCountAndUsableActivity_When_LegacyWorkCannotBeRead(UnsentKind kind)
     {
         using DayFixture day = await DayFixture.Create();
         day.CaptureS2();
-        day.Store.Save(new(Guid.NewGuid(), UnsentKind.Call, day.Clock.GetUtcNow(), """{"old":"call"}"""));
+        day.Store.Save(new(Guid.NewGuid(), kind, day.Clock.GetUtcNow(), """{"old":"work"}"""));
         var result = day.Reader.Read();
         Assert.True(result.HasUnreadableActivity);
         Assert.Equal(4, Assert.Single(result.Counters).Count);

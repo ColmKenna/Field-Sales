@@ -83,14 +83,7 @@ public static partial class OrderViewEndpoints
         IReadOnlyDictionary<string, string>? reps = await StaffNames.ReadAsync(http, staff, [.. present.Select(item => item.CapturingRep)], logger, cancellationToken);
         if (reps is null) return RepNamesUnavailable();
 
-        if (location is Guid chosenLocation) orders = orders.Where(order => order.LocationId == chosenLocation);
-        if (!string.IsNullOrEmpty(rep)) orders = orders.Where(order => order.CapturingRep == rep);
-        if (search.Length != 0)
-        {
-            Guid[] named = [.. locations.Where(pair => pair.Value.Contains(search, StringComparison.OrdinalIgnoreCase)).Select(pair => pair.Key)];
-            string? prefix = ReferencePrefix(search);
-            orders = orders.Where(order => named.Contains(order.LocationId) || (prefix != null && order.Id.ToString().StartsWith(prefix)));
-        }
+        orders = FilterOrders(orders, location, rep, search, locations);
 
         var counts = await orders.GroupBy(order => order.Status)
             .Select(group => new { Status = group.Key, Count = group.Count() }).ToArrayAsync(cancellationToken);
@@ -106,6 +99,34 @@ public static partial class OrderViewEndpoints
         }
 
         int pageNumber = Math.Clamp(page ?? 1, 1, int.MaxValue / OrderViewContract.PageSize);
+        OrderListItem[] items = await ReadPageItemsAsync(db, orders, pageNumber, locations, reps, cancellationToken);
+        OrderListChoice[] locationChoices = [.. locations.OrderBy(pair => pair.Value, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => new OrderListChoice(pair.Key.ToString(), pair.Value))];
+        OrderListChoice[] repChoices = [.. reps.OrderBy(pair => pair.Value, StringComparer.OrdinalIgnoreCase)
+            .Select(pair => new OrderListChoice(pair.Key, pair.Value))];
+        TimeOnly? cutOff = schedule.Days.TryGetValue(day.DayOfWeek, out TimeOnly time) ? time : null;
+        return Results.Ok(new OrderListPage(day, today, chosenStatus, pageNumber, matching, items, dayOrders, dayPending, cutOff,
+            locationChoices, repChoices, Counted(OrderLifecycleStatus.Held)));
+    }
+
+    private static IQueryable<ReceivedOrder> FilterOrders(IQueryable<ReceivedOrder> orders, Guid? location, string? rep,
+        string search, IReadOnlyDictionary<Guid, string> locations)
+    {
+        if (location is Guid chosenLocation) orders = orders.Where(order => order.LocationId == chosenLocation);
+        if (!string.IsNullOrEmpty(rep)) orders = orders.Where(order => order.CapturingRep == rep);
+        if (search.Length != 0)
+        {
+            Guid[] named = [.. locations.Where(pair => pair.Value.Contains(search, StringComparison.OrdinalIgnoreCase)).Select(pair => pair.Key)];
+            string? prefix = ReferencePrefix(search);
+            orders = orders.Where(order => named.Contains(order.LocationId) || (prefix != null && order.Id.ToString().StartsWith(prefix)));
+        }
+        return orders;
+    }
+
+    private static async Task<OrderListItem[]> ReadPageItemsAsync(OrderingDbContext db, IQueryable<ReceivedOrder> orders,
+        int pageNumber, IReadOnlyDictionary<Guid, string> locations, IReadOnlyDictionary<string, string> reps,
+        CancellationToken cancellationToken)
+    {
         var rows = await orders.OrderByDescending(order => order.ReceivedUtc).ThenBy(order => order.Id)
             .Skip((pageNumber - 1) * OrderViewContract.PageSize).Take(OrderViewContract.PageSize)
             .Select(order => new { order.Id, order.LocationId, order.CapturingRep, order.Status, order.DueUtc })
@@ -115,16 +136,9 @@ public static partial class OrderViewEndpoints
                 .Select(work => new { work.Id, work.Body }).ToArrayAsync(cancellationToken))
             .ToDictionary(work => work.Id, work => Total(Lines(work.Body)));
 
-        OrderListItem[] items = [.. rows.Select(row => new OrderListItem(row.Id, OrderViewContract.Reference(row.Id),
+        return [.. rows.Select(row => new OrderListItem(row.Id, OrderViewContract.Reference(row.Id),
             LocationName(locations, row.LocationId), reps.GetValueOrDefault(row.CapturingRep, row.CapturingRep), row.Status.ToString(),
             row.DueUtc, values.GetValueOrDefault(row.Id)))];
-        OrderListChoice[] locationChoices = [.. locations.OrderBy(pair => pair.Value, StringComparer.OrdinalIgnoreCase)
-            .Select(pair => new OrderListChoice(pair.Key.ToString(), pair.Value))];
-        OrderListChoice[] repChoices = [.. reps.OrderBy(pair => pair.Value, StringComparer.OrdinalIgnoreCase)
-            .Select(pair => new OrderListChoice(pair.Key, pair.Value))];
-        TimeOnly? cutOff = schedule.Days.TryGetValue(day.DayOfWeek, out TimeOnly time) ? time : null;
-        return Results.Ok(new OrderListPage(day, today, chosenStatus, pageNumber, matching, items, dayOrders, dayPending, cutOff,
-            locationChoices, repChoices, Counted(OrderLifecycleStatus.Held)));
     }
 
     /// <summary>Every Held order, whatever its day, oldest hold first, so the longest-parked is seen first (H-06).</summary>
@@ -166,6 +180,8 @@ public static partial class OrderViewEndpoints
         IReadOnlyDictionary<string, string>? names = await StaffNames.ReadAsync(http, staff, people, logger, cancellationToken);
         if (names is null) return RepNamesUnavailable();
         string Name(string subject) => names.GetValueOrDefault(subject, subject);
+        OrderDecisionRecord? Decision(string? text, string? subject, DateTimeOffset? at) =>
+            text is not null && subject is not null && at is { } time ? new(text, Name(subject), time) : null;
 
         // What the warehouse has sent against an Accepted order's lines (T-7.3.1).
         OrderFulfilment? fulfilment = order.Status == OrderLifecycleStatus.Accepted
@@ -182,9 +198,8 @@ public static partial class OrderViewEndpoints
         return Results.Ok(new OrderRecord(id, OrderViewContract.Reference(id), LocationName(locations, order.LocationId),
             Name(order.CapturingRep), order.TakenOn, order.ReceivedUtc, order.Status.ToString(),
             order.DueUtc, order.AcceptedUtc, notes, lines, total, order.Status == OrderLifecycleStatus.Accepted ? total : null,
-            order is { HoldNote: { } note, HeldBy: { } heldBy, HeldUtc: { } heldAt } ? new OrderDecisionRecord(note, Name(heldBy), heldAt) : null,
-            order is { RejectionReason: { } reason, RejectedBy: { } rejectedBy, RejectedUtc: { } rejectedAt }
-                ? new OrderDecisionRecord(reason, Name(rejectedBy), rejectedAt) : null,
+            Decision(order.HoldNote, order.HeldBy, order.HeldUtc),
+            Decision(order.RejectionReason, order.RejectedBy, order.RejectedUtc),
             fulfilment is { AnythingOutstanding: true, HasDistinctLines: true }
                 ? [.. OrderDecisions.Actions(order.Status), OrderViewContract.Despatch] : OrderDecisions.Actions(order.Status),
             fulfilment?.StateName));

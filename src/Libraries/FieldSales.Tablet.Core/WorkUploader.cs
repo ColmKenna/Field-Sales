@@ -130,22 +130,29 @@ public sealed class WorkUploader(RepWorkspace workspace, HttpClient http, TimePr
             bodyTimeout.CancelAfter(http.Timeout);
             try
             {
-                switch (response.StatusCode)
-                {
-                    case HttpStatusCode.OK or HttpStatusCode.Created:
-                        return await IsReceiptForAsync(response, item.Id, bodyTimeout.Token) ? (true, UploadStop.None) : (false, UploadStop.ServerError);
-                    // Refused before the endpoint read it: the server kept nothing.
-                    case HttpStatusCode.Unauthorized: if (claimed) unsent.ReleaseClaim(item.Id); return (false, UploadStop.SignInRequired);
-                    case HttpStatusCode.Forbidden: if (claimed) unsent.ReleaseClaim(item.Id); return (false, UploadStop.NotPermitted);
-                    // A technical fault in this item (MI-52): it stays unsent and the next item goes.
-                    case HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.RequestEntityTooLarge:
-                        UploadRejection rejection = await ReadRejectionAsync(response, bodyTimeout.Token);
-                        unsent.MarkNeedsAttention(item, rejection);
-                        return (false, UploadStop.None);
-                    default: return (false, UploadStop.ServerError);
-                }
+                return await HandleResponseAsync(item, unsent, claimed, response, bodyTimeout.Token);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return (false, UploadStop.ConnectionLost); }
+        }
+    }
+
+    private async Task<(bool Confirmed, UploadStop Stop)> HandleResponseAsync(UnsentItem item, UnsentStore unsent, bool claimed,
+        HttpResponseMessage response, CancellationToken ct)
+    {
+        switch (response.StatusCode)
+        {
+            case HttpStatusCode.OK or HttpStatusCode.Created:
+                return await IsReceiptForAsync(response, item.Id, ct) ? (true, UploadStop.None) : (false, UploadStop.ServerError);
+            // Refused before the endpoint read it: the server kept nothing.
+            case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden:
+                if (claimed) unsent.ReleaseClaim(item.Id);
+                return (false, response.StatusCode == HttpStatusCode.Unauthorized ? UploadStop.SignInRequired : UploadStop.NotPermitted);
+            // A technical fault in this item (MI-52): it stays unsent and the next item goes.
+            case HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.RequestEntityTooLarge:
+                UploadRejection rejection = await ReadRejectionAsync(response, ct);
+                unsent.MarkNeedsAttention(item, rejection);
+                return (false, UploadStop.None);
+            default: return (false, UploadStop.ServerError);
         }
     }
 

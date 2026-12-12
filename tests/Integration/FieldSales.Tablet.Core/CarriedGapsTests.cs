@@ -41,6 +41,15 @@ public sealed class CarriedGapsTests : IDisposable
         return CarriedGaps.Read(tablet.Workspace(), Shop, orderOnScreen, index);
     }
 
+    [Fact]
+    public async Task Should_CarryNothing_When_ThereIsNoPreviousCallForTheShop()
+    {
+        snapshot = Snapshots.Build("colm", 1, 1, version: "1.4");
+        await tablet.SyncAsync(snapshot);
+
+        Assert.Null(Carried(Guid.NewGuid()));
+    }
+
     private TabletOrder Order(Guid shop, params int[] products)
     {
         OrderStore orders = new(tablet.Workspace(), tablet.Clock);

@@ -53,10 +53,16 @@ public sealed class LocationCoverageReader(DirectoryDbContext db, CoverageOwners
                     && db.Counties.Any(county => county.Id == town.CountyId && county.RegionId == path.RegionId)), ct),
                 _ => 0
             };
-            bool direct = owner?.Source.Target.Level == TerritoryLevel.Location;
-            return new LocationCoverageActions(page, owner?.Source.AssignmentId, count,
-                owner is null && active, direct ? manageSource : active, owner is not null && !direct && manageSource);
+            return BuildActions(page, owner, count, active, manageSource);
         }, ct);
+    }
+
+    private static LocationCoverageActions BuildActions(LocationCoveragePage page, EffectiveOwner? owner, int count,
+        bool active, bool manageSource)
+    {
+        bool direct = owner?.Source.Target.Level == TerritoryLevel.Location;
+        return new LocationCoverageActions(page, owner?.Source.AssignmentId, count,
+            owner is null && active, direct ? manageSource : active, owner is not null && !direct && manageSource);
     }
 
     public Task<LocationCoverageHistoryPage?> HistoryAsync(ClaimsPrincipal actor, Guid id, CancellationToken ct)

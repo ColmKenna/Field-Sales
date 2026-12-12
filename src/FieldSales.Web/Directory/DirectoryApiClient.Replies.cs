@@ -12,28 +12,28 @@ public sealed partial class DirectoryApiClient
         GeographyPage page => ValidGeographyPage(page),
         GeographyItem item => item.Name is not null && item.Version is not null,
         GeographyMutationResult result => result.Saved,
-        GeographyImportResult imported => imported is { RegionsAdded: >= 0, CountiesAdded: >= 0, TownsAdded: >= 0,
-            TownsAlreadyPresent: >= 0, TownCoordinatesUpdated: >= 0 },
+        GeographyImportResult imported => ValidImport(imported),
         DirectoryTypeMutationResult result => result.Saved,
         DirectoryTypeChoice[] types => types.All(ValidType),
         DirectoryTypeChoice type => ValidType(type),
         ReferenceListViewModel list => ValidReferenceList(list),
         ReferenceListItem item => ValidReferenceItem(item),
-        CustomerSummary[] customers => customers.All(item => item is not null && item.Name is not null && item.LocationCount >= 1),
+        CustomerSummary[] customers => ValidCustomers(customers),
         CustomerDetails customer => ValidCustomer(customer),
         LocationDetails location => ValidLocation(location),
         ContactChoice[] contacts => contacts.All(ValidContact),
         ContactDetails contact => ValidContactDetails(contact),
-        ContactLocationChoice[] locations => locations.All(item => item is not null && item.Id != Guid.Empty
-            && item.Name is not null && item.CustomerName is not null && item.TownName is not null),
+        ContactLocationChoice[] locations => ValidContactLocations(locations),
         LocationContactsPage page => ValidLocationContacts(page),
         ContactMutationResult mutation => mutation.ContactId != Guid.Empty,
-        MainContactRetirementResult retired => retired.ContactId != Guid.Empty && retired.FlaggedLocations is not null
-            && retired.FlaggedLocations.All(id => id != Guid.Empty),
+        MainContactRetirementResult retired => ValidRetirement(retired),
         TownChoice[] towns => towns.All(ValidTown),
         TownChoice town => ValidTown(town),
         _ => false
     };
+
+    private static bool ValidImport(GeographyImportResult imported) => imported is
+        { RegionsAdded: >= 0, CountiesAdded: >= 0, TownsAdded: >= 0, TownsAlreadyPresent: >= 0, TownCoordinatesUpdated: >= 0 };
 
     private static bool ValidGeographyPage(GeographyPage page) => page.Path is not null && page.Items is not null
         && page.Level is "regions" or "counties" or "towns"
@@ -45,6 +45,9 @@ public sealed partial class DirectoryApiClient
 
     private static bool ValidReferenceItem(ReferenceListItem item) => item.Name is not null && item.Version is not null && item.Usage is not null;
 
+    private static bool ValidCustomers(CustomerSummary[] customers) =>
+        customers.All(item => item is not null && item.Name is not null && item.LocationCount >= 1);
+
     private static bool ValidCustomer(CustomerDetails customer) => customer.Name is not null && customer.Version is not null
         && customer.Locations is { Count: > 0 } && customer.Locations.All(item => item is not null && item.Name is not null
             && item.Version is not null && ValidTown(item.Town) && (item.Type is null || ValidType(item.Type)));
@@ -52,6 +55,10 @@ public sealed partial class DirectoryApiClient
     private static bool ValidLocation(LocationDetails location) => location.Name is not null && location.CustomerName is not null
         && location.CustomerId != Guid.Empty && location.Version is not null && ValidTown(location.Town)
         && (location.Type is null || ValidType(location.Type));
+
+    private static bool ValidContactLocations(ContactLocationChoice[] locations) =>
+        locations.All(item => item is not null && item.Id != Guid.Empty && item.Name is not null
+            && item.CustomerName is not null && item.TownName is not null);
 
     private static bool ValidContactDetails(ContactDetails contact) => contact.Id != Guid.Empty && contact.Name is not null
         && ValidType(contact.Type) && Enum.IsDefined(contact.Status) && contact.Version is not null && contact.Locations is not null
@@ -62,6 +69,9 @@ public sealed partial class DirectoryApiClient
         && page.LocationVersion is not null && page.InactiveCount >= 0 && page.Contacts is not null
         && page.Contacts.All(item => item is not null && ValidContact(item.Contact))
         && (page.MainContact is null || ValidContact(page.MainContact));
+
+    private static bool ValidRetirement(MainContactRetirementResult retired) => retired.ContactId != Guid.Empty
+        && retired.FlaggedLocations is not null && retired.FlaggedLocations.All(id => id != Guid.Empty);
 
     private static bool ValidConfirmation(MainContactConfirmation confirmation) => ValidContact(confirmation.Outgoing)
         && ValidContact(confirmation.Proposed) && confirmation.LocationVersion is not null;

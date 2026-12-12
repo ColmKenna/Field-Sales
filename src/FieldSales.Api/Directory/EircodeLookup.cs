@@ -40,34 +40,49 @@ public sealed class PostcoderEircodeLookup(HttpClient client, IOptions<Postcoder
         using var suppression = SuppressInstrumentationScope.Begin();
         using var request = new HttpRequestMessage(HttpMethod.Get,
             $"https://ws.postcoder.com/pcw/{Uri.EscapeDataString(options.Value.ApiKey)}/position/ie/{Uri.EscapeDataString(code)}?format=json");
+        return await SendAsync(request, timeout.Token, ct);
+    }
+
+    private async Task<EircodeLookupResult> SendAsync(HttpRequestMessage request, CancellationToken timeout, CancellationToken ct)
+    {
         try
         {
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            if (response.StatusCode == HttpStatusCode.NotFound) return new(EircodeLookupStatus.NotFound);
-            if (response.StatusCode != HttpStatusCode.OK) return new(EircodeLookupStatus.Unavailable);
-            if (response.Content.Headers.ContentLength > MaximumResponseBytes) return new(EircodeLookupStatus.Unavailable);
-            await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token);
-            byte[] bytes = new byte[MaximumResponseBytes + 1];
-            int count = 0;
-            while (count < bytes.Length)
-            {
-                int read = await stream.ReadAsync(bytes.AsMemory(count), timeout.Token);
-                if (read == 0) break;
-                count += read;
-            }
-            if (count > MaximumResponseBytes) return new(EircodeLookupStatus.Unavailable);
-            using var json = JsonDocument.Parse(bytes.AsMemory(0, count), new JsonDocumentOptions { MaxDepth = 16 });
-            if (json.RootElement.ValueKind != JsonValueKind.Array || json.RootElement.GetArrayLength() != 1)
-                return new(EircodeLookupStatus.NotFound);
-            var item = json.RootElement[0];
-            if (item.ValueKind != JsonValueKind.Object || !Number(item, "latitude", out var latitude)
-                || !Number(item, "longitude", out var longitude)) return new(EircodeLookupStatus.NotFound);
-            try { return new(EircodeLookupStatus.Found, new(latitude, longitude)); }
-            catch (CustomerDirectoryValidationException) { return new(EircodeLookupStatus.NotFound); }
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout);
+            return await ReadPositionAsync(response, timeout);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return new(EircodeLookupStatus.Unavailable); }
         catch (Exception exception) when (exception is HttpRequestException or IOException or JsonException)
         { return new(EircodeLookupStatus.Unavailable); }
+    }
+
+    private static async Task<EircodeLookupResult> ReadPositionAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        if (response.StatusCode == HttpStatusCode.NotFound) return new(EircodeLookupStatus.NotFound);
+        if (response.StatusCode != HttpStatusCode.OK) return new(EircodeLookupStatus.Unavailable);
+        if (response.Content.Headers.ContentLength > MaximumResponseBytes) return new(EircodeLookupStatus.Unavailable);
+        await using var stream = await response.Content.ReadAsStreamAsync(ct);
+        byte[] bytes = new byte[MaximumResponseBytes + 1];
+        int count = 0;
+        while (count < bytes.Length)
+        {
+            int read = await stream.ReadAsync(bytes.AsMemory(count), ct);
+            if (read == 0) break;
+            count += read;
+        }
+        if (count > MaximumResponseBytes) return new(EircodeLookupStatus.Unavailable);
+        return ParsePosition(bytes.AsMemory(0, count));
+    }
+
+    private static EircodeLookupResult ParsePosition(ReadOnlyMemory<byte> bytes)
+    {
+        using var json = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 16 });
+        if (json.RootElement.ValueKind != JsonValueKind.Array || json.RootElement.GetArrayLength() != 1)
+            return new(EircodeLookupStatus.NotFound);
+        var item = json.RootElement[0];
+        if (item.ValueKind != JsonValueKind.Object || !Number(item, "latitude", out var latitude)
+            || !Number(item, "longitude", out var longitude)) return new(EircodeLookupStatus.NotFound);
+        try { return new(EircodeLookupStatus.Found, new(latitude, longitude)); }
+        catch (CustomerDirectoryValidationException) { return new(EircodeLookupStatus.NotFound); }
     }
 
     private static bool Number(JsonElement item, string name, out decimal number)

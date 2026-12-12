@@ -51,6 +51,21 @@ public sealed class CustomerPricesOnTabletTests : IDisposable
         (price!.Winner.Kind, price.Winner.Label, price.Winner.Amount);
 
     [Fact]
+    public async Task Should_UseOnlyListedPrices_When_TheCustomerHoldsAPriceList()
+    {
+        TabletSnapshot snapshot = Catalogue() with
+        {
+            PriceTiers = [new(TierB, "Summer list", SnapshotTierShapes.PriceList, null)]
+        };
+        await tablet.SyncAsync(snapshot);
+
+        LocationPrices prices = Store().ReadLocationPrices(snapshot.Locations[0].Id, Today);
+
+        Assert.Equal((PriceKinds.Tier, "Summer list", 10.50m), Winner(prices.Resolve(Spf30, "Each", 12.50m, 1m)));
+        Assert.Equal(PriceKinds.List, prices.Resolve(HandCream, "Each", 4.00m, 1m)!.Winner.Kind);
+    }
+
+    [Fact]
     public async Task Should_StoreTiersAndBreaks_When_ASnapshotIsApplied()
     {
         TabletSnapshot snapshot = Catalogue();

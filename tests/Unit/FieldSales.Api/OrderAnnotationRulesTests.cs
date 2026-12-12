@@ -64,6 +64,33 @@ public sealed class OrderAnnotationRulesTests
         Assert.Contains(log.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("unusable note"));
     }
 
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData(0, 1)]
+    [InlineData(OrderAnnotation.MaximumKindLength + 1, 1)]
+    [InlineData(1, null)]
+    [InlineData(1, 0)]
+    [InlineData(1, OrderAnnotation.MaximumTextLength + 1)]
+    public async Task Should_OmitInvalidNotesAndKeepTheNextNoteAtTheLimits_When_Annotating(int? kindLength, int? textLength)
+    {
+        string? kind = kindLength is int k ? new string('K', k) : null;
+        string? text = textLength is int t ? new string('T', t) : null;
+        string longestKind = new('K', OrderAnnotation.MaximumKindLength);
+        string longestText = new('T', OrderAnnotation.MaximumTextLength);
+        Recording log = new();
+        OrderAnnotations annotations = new(
+            [
+                new Fixed(new OrderNote(kind!, 1, text!)),
+                new Fixed(new OrderNote(longestKind, 2, longestText))
+            ], log);
+
+        IReadOnlyList<OrderAnnotation> notes = await annotations.AnnotateAsync(Order(), Accepted, default);
+
+        OrderAnnotation note = Assert.Single(notes);
+        Assert.Equal((longestKind, longestText, 1), (note.Kind, note.Text, note.Position));
+        Assert.Contains(log.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("unusable note"));
+    }
+
     [Theory] // WI-074 D5
     [InlineData("Check with Mary about the Christmas order", "Rep-flagged — Check with Mary about the Christmas order")]
     [InlineData(null, "Rep-flagged")]

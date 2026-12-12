@@ -144,27 +144,7 @@ public sealed class ContactStore(DirectoryDbContext db, CustomerStore customers)
                 return new ContactMutationResult(contactId, locationId);
             }
             if (outgoing)
-            {
-                Contact replacement;
-                if (request.NewContact is { } details)
-                {
-                    replacement = Contact.Create(details.Name, await TypeAsync(details.ContactTypeId, ct),
-                        details.Phone, details.Email, [location]);
-                    db.Contacts.Add(replacement);
-                    // The new link must exist before Main can refer to it. Gap repair is suppressed by design.
-                    SuppressMainWrites([location]);
-                    await db.SaveChangesAsync(ct);
-                    await db.Entry(location).ReloadAsync(ct);
-                }
-                else
-                    replacement = location.Contacts.SingleOrDefault(link => link.ContactId == request.ReplacementContactId)?.Contact
-                        ?? throw new CustomerDirectoryValidationException("ReplacementContactId", "Choose an active contact linked to this location.");
-                if (replacement.Id == contactId)
-                    throw new CustomerDirectoryValidationException("ReplacementContactId", "Choose a different contact as replacement.");
-                location.SetMain(replacement, location.MainContactId, confirmReplacement: true);
-                // Break the Main/link FK dependency before deleting the outgoing link, within this transaction.
-                await db.SaveChangesAsync(ct);
-            }
+                await ReplaceMainAsync(location, contactId, request, ct);
             db.LocationContacts.Remove(location.UnlinkContact(contact));
             db.Entry(location).Property(item => item.Name).IsModified = true;
             // Advance Contact version too: stale global-impact confirmations must see link removal.
@@ -172,6 +152,29 @@ public sealed class ContactStore(DirectoryDbContext db, CustomerStore customers)
             await db.SaveChangesAsync(ct);
             return new ContactMutationResult(contactId, locationId);
         }, ct);
+
+    private async Task ReplaceMainAsync(Location location, Guid contactId, RemoveLocationContactRequest request, CancellationToken ct)
+    {
+        Contact replacement;
+        if (request.NewContact is { } details)
+        {
+            replacement = Contact.Create(details.Name, await TypeAsync(details.ContactTypeId, ct),
+                details.Phone, details.Email, [location]);
+            db.Contacts.Add(replacement);
+            // The new link must exist before Main can refer to it. Gap repair is suppressed by design.
+            SuppressMainWrites([location]);
+            await db.SaveChangesAsync(ct);
+            await db.Entry(location).ReloadAsync(ct);
+        }
+        else
+            replacement = location.Contacts.SingleOrDefault(link => link.ContactId == request.ReplacementContactId)?.Contact
+                ?? throw new CustomerDirectoryValidationException("ReplacementContactId", "Choose an active contact linked to this location.");
+        if (replacement.Id == contactId)
+            throw new CustomerDirectoryValidationException("ReplacementContactId", "Choose a different contact as replacement.");
+        location.SetMain(replacement, location.MainContactId, confirmReplacement: true);
+        // Break the Main/link FK dependency before deleting the outgoing link, within this transaction.
+        await db.SaveChangesAsync(ct);
+    }
 
     private Task<Contact?> LockContactAsync(Guid id, CancellationToken ct) => db.Contacts
         .FromSqlInterpolated($"SELECT * FROM [Contacts] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={id}").SingleOrDefaultAsync(ct);

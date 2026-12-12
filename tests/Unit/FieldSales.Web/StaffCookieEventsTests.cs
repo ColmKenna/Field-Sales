@@ -92,6 +92,57 @@ public sealed class StaffCookieEventsTests : IDisposable
         Assert.False(context.HttpContext.Items.ContainsKey(StaffCookieEvents.LookupUnavailableKey));
     }
 
+    [Theory]
+    [InlineData("Authentication:Authority")]
+    [InlineData("Authentication:ClientSecret")]
+    public async Task Should_IdentifyMissingConfigurationBeforePosting_When_RefreshIsRequired(string key)
+    {
+        var (events, context, signOuts, _) = Arrange((_, _) => throw new InvalidOperationException("Unexpected token request."),
+            missingSetting: key);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => events.ValidatePrincipal(context));
+
+        Assert.Equal($"{key} is required.", error.Message);
+        Assert.Equal(0, signOuts.Count);
+    }
+
+    [Theory]
+    [InlineData("""{"access_token":false,"expires_in":3600}""")]
+    [InlineData("""{"access_token":"new"}""")]
+    [InlineData("""{"access_token":"new","expires_in":0.5}""")]
+    [InlineData("""{"access_token":"new","expires_in":0}""")]
+    public async Task Should_LeaveStoredTokensIntact_When_TheRefreshReplyIsIncomplete(string body)
+    {
+        var (events, context, signOuts, _) = Arrange((_, _) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) }));
+        string? expiry = context.Properties.GetTokenValue("expires_at");
+
+        await events.ValidatePrincipal(context);
+
+        Assert.True(context.HttpContext.Items.ContainsKey(StaffCookieEvents.LookupUnavailableKey));
+        Assert.Equal(0, signOuts.Count);
+        Assert.Equal("old-access", context.Properties.GetTokenValue("access_token"));
+        Assert.Equal("old-refresh", context.Properties.GetTokenValue("refresh_token"));
+        Assert.Equal(expiry, context.Properties.GetTokenValue("expires_at"));
+    }
+
+    [Theory]
+    [InlineData("""{"access_token":"new","expires_in":120}""")]
+    [InlineData("""{"access_token":"new","expires_in":120,"refresh_token":null}""")]
+    public async Task Should_KeepTheExistingRefreshToken_When_NoReplacementIsIssued(string body)
+    {
+        var (events, context, signOuts, _) = Arrange((_, _) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) }));
+
+        await events.ValidatePrincipal(context);
+
+        Assert.True(context.ShouldRenew);
+        Assert.Equal(0, signOuts.Count);
+        Assert.Equal("new", context.Properties.GetTokenValue("access_token"));
+        Assert.Equal("old-refresh", context.Properties.GetTokenValue("refresh_token"));
+        Assert.Equal(Clock.GetUtcNow().AddSeconds(120).ToString("o"), context.Properties.GetTokenValue("expires_at"));
+    }
+
     public static TheoryData<string> Outages => new() { "503", "500", "429", "network", "timeout", "bad-json", "no-token" };
 
     [Theory]
@@ -348,7 +399,8 @@ public sealed class StaffCookieEventsTests : IDisposable
         DateTimeOffset? expiresAt = null,
         string? refreshToken = "old-refresh",
         string? requestPath = null,
-        string[]? initialRoles = null)
+        string[]? initialRoles = null,
+        string? missingSetting = null)
     {
         HttpClient client = new(new ReplyHandler(reply));
         RecordingAuthentication authentication = new();
@@ -359,12 +411,14 @@ public sealed class StaffCookieEventsTests : IDisposable
         owned.Add(client);
         owned.Add(serviceProvider);
         RecordingStaffAreaService areas = new(serviceProvider, Clock);
+        Dictionary<string, string?> settings = new()
+        {
+            ["Authentication:Authority"] = "https://localhost:7201",
+            ["Authentication:ClientSecret"] = "server-secret"
+        };
+        if (missingSetting is not null) settings.Remove(missingSetting);
         StaffCookieEvents events = new(new OneClientFactory(client), new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Authentication:Authority"] = "https://localhost:7201",
-                ["Authentication:ClientSecret"] = "server-secret"
-            }).Build(), Clock, roleLookup ?? new RecordingRoleLookup(),
+            .AddInMemoryCollection(settings).Build(), Clock, roleLookup ?? new RecordingRoleLookup(),
             areas,
             new AccessChangedTokenService(serviceProvider.GetRequiredService<IDataProtectionProvider>(), Clock),
             NullLogger<StaffCookieEvents>.Instance);
