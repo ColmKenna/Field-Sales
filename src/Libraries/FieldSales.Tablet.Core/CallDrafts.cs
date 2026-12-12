@@ -22,8 +22,11 @@ public sealed record CallDraft(Guid CallId, CallChannel? Channel, string Notes, 
 
     public IReadOnlyList<StockLine> Lines => Stock ?? [];
 
-    /// <summary>The Low tab for this Call against <paramref name="order"/> (T-5.1.4).</summary>
-    public LowList Low(TabletOrder? order) => LowItems.Of(Lines.Select(line => line.Entry), order, TakenOff ?? []);
+    /// <summary>The Low tab for this Call against <paramref name="order"/> (T-5.1.4, T-8.3.2): uses the active
+    /// <paramref name="index"/> when given so a later sync's availability applies, otherwise each row's product.</summary>
+    public LowList Low(TabletOrder? order, ProductSearchIndex? index = null) =>
+        LowItems.Of(Lines.Select(line => line.Entry), order, TakenOff ?? [],
+            id => index is not null ? index.Find(id)?.Availability : Lines.FirstOrDefault(line => line.Product.Id == id)?.Product.Availability);
 
     /// <summary>Records that these products' lines were taken off the order.</summary>
     public CallDraft TakeOff(IEnumerable<Guid> products) => this with { TakenOff = [.. (TakenOff ?? []).Union(products)] };
