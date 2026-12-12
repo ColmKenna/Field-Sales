@@ -42,6 +42,36 @@ public sealed class OrderCaptureTests : IDisposable
     private static string[] Names(ProductSearchOutcome outcome) => outcome.Results.Select(product => product.Name).ToArray();
 
     [Fact]
+    public async Task Should_KeepTheSameProductCountableAndOrderable_When_FoundOnThePadAndInSearch()
+    {
+        TabletSnapshot day = Catalogue();
+        await tablet.SyncAsync(day);
+        Guid shop = day.Locations[0].Id;
+        ProductSearchIndex index = Index();
+        ProductSearchResult product = Assert.Single(index.Search("SUN-LOT").Results);
+        OrderPadCategory category = Assert.Single(Assert.Single(index.Pad.Categories).Subcategories, item => item.Id == Suncare);
+        Assert.Equal("Health > Suncare", category.Breadcrumb);
+        Assert.Equal(product, Assert.Single(category.Products));
+
+        var calls = new CallStore(tablet.Workspace(), tablet.Clock);
+        var call = calls.Save(Guid.NewGuid(), shop, new(FieldSales.Calls.Contracts.CallChannel.InPerson, null,
+            [new(product.Id, product.Code, product.Name, product.Unit, 0m), new(VitaminC, "VITC-500", "Vitamin C 500mg", "Each")]));
+        Assert.True(call.Succeeded, call.Error);
+        Assert.Equal(new decimal?[] { 0m, null }, call.Call!.StockEntries!.Select(entry => entry.Count));
+
+        var orders = new OrderStore(tablet.Workspace(), tablet.Clock);
+        Guid id = Guid.NewGuid();
+        OrderResult added = orders.AddLine(id, shop, product.Id, 2m);
+        Assert.True(added.Succeeded, added.Error);
+        OrderLine line = Assert.Single(orders.Find(id)!.Lines);
+        Assert.Equal((SunLotion, 2m, "Each"), (line.ProductId, line.Quantity, line.Unit));
+        Assert.Equal(day.Manifest.Version, line.Snapshot.Version);
+        Assert.True(orders.ChangeQuantity(id, line.Id, 3m).Succeeded);
+        Assert.Equal(line.Snapshot, Assert.Single(orders.Find(id)!.Lines).Snapshot);
+        Assert.True(orders.MarkReadyToSend(id).Succeeded);
+    }
+
+    [Fact]
     public async Task Should_FindProductsByNameOrCodeIgnoringCaseAndAccents_When_TheRepSearchesOffline()
     {
         await tablet.SyncAsync(Catalogue());
