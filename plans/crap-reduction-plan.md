@@ -1,6 +1,6 @@
 # CRAP Score Reduction & Coverage Plan
 
-This plan is a self-contained handoff for continuing the `dotnet-coverage` CRAP-reduction work on branch `test/role-deletion-coverage`.
+This plan is a self-contained handoff for continuing the `dotnet-coverage` CRAP-reduction work on branch `refactor/crap-reduction`.
 
 ## 1. Objective & Baseline
 
@@ -58,7 +58,7 @@ This plan is a self-contained handoff for continuing the `dotnet-coverage` CRAP-
 
 ## 3. Remaining Backlog (Prioritized Batches)
 
-**Next up is Batch 10.** Start with the four remaining Identity store methods. Batch 9 cleared three of the 33 entries from Batch 8 in targeted runs. The other 30 are the working backlog until the next All-tier refresh.
+**Next up is Batch 11.** Start with the 11 remaining Identity Admin Services methods. Targeted runs in Batches 9 and 10 cleared seven of the 33 entries from Batch 8. The other 26 are the working backlog until the next All-tier refresh.
 
 ### Batch 3 — `FieldSales.Tablet.Core` completed 2026-12-11
 
@@ -215,11 +215,24 @@ All 2,395 Fast-tier tests passed, including 673 Web unit tests. Targeted integra
 - All 18 compiled methods and callbacks in `artifacts/coverage/batch9-targets.csv` reached 100% line and block coverage. The inputs are `batch9-identity.xml`, `batch9-web.xml` and `batch9-api.xml` in the same directory. The repository-wide reports still reflect Batch 8.
 - Indexed diagnostics reported zero errors. The guardrail review confirmed the same earlier `RemoveRoleAsync` warning as Batch 8. This batch changed only private production code. `git diff --check main` passed. Existing NU1902 and NU1903 warnings remain.
 
-### Batch 10 — Identity stores
+### Batch 10 — Identity stores completed 2026-12-12
 
-Start with `EfIdentityUserAdministrationStore.FindUserDetailsAsync` (47.34), the `RotateSecurityStampAsync` callback (42.29), `EfRoleAdministrationStore.FindRoleAsync` (42.00) and the `AddRoleAsync` callback (41.88). All four have IL complexity below 30. Target the missing branches with tests first.
+All 2,395 Fast-tier tests and 149 Identity Admin user and role integration tests passed. The 19 new SQLite cases use the real Identity stores. No production code changed. For the two mutations, the table follows the transaction callback scored in Batch 8.
 
-After those four, `batch8-remaining.csv` has 11 Admin Services methods, nine Web methods, five API methods and one in Calls.Contracts still to address, excluding the three resolved in Batch 9.
+| Method | Batch 8 CRAP | Final CRAP | IL complexity | Lines | Blocks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `EfIdentityUserAdministrationStore.FindUserDetailsAsync` | 47.34 | 15.00 | 15 | 100% | 100% |
+| `EfIdentityUserAdministrationStore.RotateSecurityStampAsync` | 42.29 | 28.00 | 28 | 100% | 100% |
+| `EfRoleAdministrationStore.FindRoleAsync` | 42.00 | 6.00 | 6 | 100% | 100% |
+| `EfIdentityUserAdministrationStore.AddRoleAsync` | 41.88 | 25.00 | 25 | 100% | 100% |
+
+- Tests cover missing IDs, unnamed users and roles, active and expired lockouts, sorted memberships, claims, protected roles, repeated grants, self-action denial and persisted security stamps. Failed Identity updates leave the stored stamp or membership unchanged.
+- All ten scored methods and callbacks reached full line and block coverage. See `artifacts/coverage/batch10-identity.xml` and `artifacts/coverage/batch10-targets.csv`. The repository-wide reports still reflect Batch 8.
+- Indexed diagnostics reported zero errors. The guardrail checker and `git diff --check` passed. The build still reports NU1902 and NU1903 package warnings.
+
+### Batch 11 — Identity Admin Services
+
+Start with `SecretRevealService.IssueAsync` (38.59), the `UpdateClientPermissionsCoreAsync` callback (34.91), `DiagnosticsService.GetDiagnosticsAsync` (34.87) and `ClientDetailsService.EvaluatePresetDrift` (30.89). The seven other entries for this assembly in `batch8-remaining.csv` scored exactly 30. Check uncovered branches first. After this assembly, the working backlog has nine Web methods, five API methods and one in Calls.Contracts.
 
 ---
 
