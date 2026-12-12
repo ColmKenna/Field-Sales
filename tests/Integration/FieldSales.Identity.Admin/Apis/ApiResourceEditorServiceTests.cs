@@ -4,6 +4,7 @@ using FieldSales.Identity.Admin.Tests.Infrastructure;
 using FieldSales.Identity.Services.Apis;
 using FieldSales.Identity.Services.Scopes;
 using FieldSales.Identity.Services.Validation;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace FieldSales.Identity.Admin.Tests.Apis;
@@ -29,6 +30,79 @@ public class ApiResourceEditorServiceTests : IClassFixture<AdminWebFactory>
             ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
             configDb.ApiResources.Add(resource);
             await configDb.SaveChangesAsync();
+        });
+    }
+
+    [Fact]
+    public async Task RemoveClaim_DeletesOnlyTheRequestedClaimAndReportsMissingOnRepeat()
+    {
+        string name = $"api-{Guid.NewGuid():N}";
+        var resource = ScopeName.Create(name);
+        var claim = ClaimType.Create("department");
+        await SeedApiResourceAsync(new ApiResource
+        {
+            Name = name,
+            UserClaims = [new() { Type = "department" }, new() { Type = "region" }]
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var service = sp.GetRequiredService<IApiResourceEditorService>();
+            Assert.True((await service.RemoveClaimAsync(resource, claim)).Succeeded);
+        });
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var service = sp.GetRequiredService<IApiResourceEditorService>();
+            Assert.Equal(AdminMutationStatus.NotFound, (await service.RemoveClaimAsync(resource, claim)).Status);
+            Assert.Equal(AdminMutationStatus.NotFound, (await service.RemoveClaimAsync(ScopeName.Empty, claim)).Status);
+            Assert.True((await service.RemoveClaimAsync(resource, ClaimType.Create("region"))).Succeeded);
+        });
+    }
+
+    [Fact]
+    public async Task CreateScope_IdentityResourceNameCollision_ReturnsFieldConflict()
+    {
+        string name = $"api-{Guid.NewGuid():N}";
+        string scope = $"scope-{Guid.NewGuid():N}";
+        await SeedApiResourceAsync(new ApiResource { Name = name });
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var db = sp.GetRequiredService<ConfigurationDbContext>();
+            db.IdentityResources.Add(new IdentityResource { Name = scope });
+            await db.SaveChangesAsync();
+
+            var service = sp.GetRequiredService<IApiResourceEditorService>();
+            var result = await service.CreateScopeAsync(new(ScopeName.Create(name), scope, null));
+
+            Assert.Equal(AdminMutationStatus.Conflict, result.Status);
+            Assert.Contains(scope, Assert.Single(result.Errors["CreateScope.ScopeName"]));
+        });
+    }
+
+    [Theory]
+    [InlineData("UNIQUE constraint failed: ApiScopes.Name", true)]
+    [InlineData("UNIQUE constraint failed: ApiResourceScopes.ApiResourceId, ApiResourceScopes.Scope", true)]
+    [InlineData("UNIQUE constraint failed: Clients.ClientId", false)]
+    [InlineData("Other database error on ApiScopes.Name", false)]
+    public async Task CreateScope_OnlyKnownUniquenessFailuresBecomeConflicts(string message, bool conflict)
+    {
+        string name = $"api-{Guid.NewGuid():N}";
+        string scope = $"scope-{Guid.NewGuid():N}";
+        await SeedApiResourceAsync(new ApiResource { Name = name });
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var db = sp.GetRequiredService<ConfigurationDbContext>();
+            var failure = conflict
+                ? new DbUpdateException("Save failed", new InvalidOperationException(message))
+                : new DbUpdateException(message);
+            db.SavingChanges += (_, _) => throw failure;
+            var service = sp.GetRequiredService<IApiResourceEditorService>();
+            var command = new CreateApiResourceScopeCommand(ScopeName.Create(name), scope, null);
+
+            if (conflict)
+                Assert.Equal(AdminMutationStatus.Conflict, (await service.CreateScopeAsync(command)).Status);
+            else
+                Assert.Same(failure, await Assert.ThrowsAsync<DbUpdateException>(() => service.CreateScopeAsync(command)));
         });
     }
 

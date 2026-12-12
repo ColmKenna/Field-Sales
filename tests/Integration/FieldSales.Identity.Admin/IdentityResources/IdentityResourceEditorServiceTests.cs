@@ -48,6 +48,49 @@ public class IdentityResourceEditorServiceTests : IClassFixture<AdminWebFactory>
         });
     }
 
+    [Fact]
+    public async Task Create_MissingOptionalValues_PersistsResourceWithoutClaims()
+    {
+        string name = $"custom-{Guid.NewGuid():N}";
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var service = sp.GetRequiredService<IIdentityResourceEditorService>();
+            var result = await service.CreateAsync(name, null, null, true, false, false, true, null!);
+
+            Assert.True(result.Succeeded);
+        });
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var db = sp.GetRequiredService<ConfigurationDbContext>();
+            var resource = await db.IdentityResources.Include(r => r.UserClaims).SingleAsync(r => r.Name == name);
+            Assert.Null(resource.DisplayName);
+            Assert.Empty(resource.UserClaims);
+        });
+    }
+
+    [Theory]
+    [InlineData(true, "An API scope with this name already exists.")]
+    [InlineData(false, "An identity resource with this name already exists.")]
+    public async Task Create_NameCollision_IdentifiesTheExistingObject(bool apiScope, string message)
+    {
+        string name = $"duplicate-{Guid.NewGuid():N}";
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var db = sp.GetRequiredService<ConfigurationDbContext>();
+            if (apiScope)
+                db.ApiScopes.Add(new ApiScope { Name = name });
+            else
+                db.IdentityResources.Add(new IdentityResource { Name = name });
+            await db.SaveChangesAsync();
+
+            var service = sp.GetRequiredService<IIdentityResourceEditorService>();
+            var result = await service.CreateAsync(name, "Display", null, true, false, false, true, []);
+
+            Assert.Equal(AdminMutationStatus.Conflict, result.Status);
+            Assert.Equal(message, Assert.Single(result.Errors[string.Empty]));
+        });
+    }
+
     private async Task<string> CreateCustomResourceAsync(bool nonEditable, params string[] claims)
     {
         string name = $"custom-{Guid.NewGuid():N}";

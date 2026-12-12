@@ -3,6 +3,7 @@ using Duende.IdentityServer.EntityFramework.Entities;
 using FieldSales.Identity.Services.Apis;
 using FieldSales.Identity.Services.AuditLogs;
 using FieldSales.Identity.Services.Scopes;
+using FieldSales.Identity.Services.Validation;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Moq;
 using System.Data;
@@ -10,6 +11,7 @@ using FieldSales.Identity.Admin.Tests.Infrastructure;
 using FieldSales.Identity.Data;
 using FieldSales.Identity.Services.Persistence;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -21,6 +23,70 @@ namespace FieldSales.Identity.Admin.Tests.Task02;
 [Trait("Area", "Identity")]
 public class TransactionHelperSqlServerTests(Task02SqlServerFactory factory)
 {
+    [Theory]
+    [InlineData(2601, "INSERT INTO #Names (Id, Name) VALUES (2, 'one')")]
+    [InlineData(2627, "INSERT INTO #Names (Id, Name) VALUES (1, 'two')")]
+    [InlineData(515, "INSERT INTO #Names (Id, Name) VALUES (2, NULL)")]
+    public async Task DetectsOnlySqlServerDuplicateKeyErrors(int number, string insert)
+    {
+        await using var connection = new SqlConnection(factory.ConfigurationConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE #Names (Id int PRIMARY KEY, Name nvarchar(10) NOT NULL);
+            CREATE UNIQUE INDEX IX_Name ON #Names(Name);
+            INSERT INTO #Names (Id, Name) VALUES (1, 'one');
+            """;
+        await command.ExecuteNonQueryAsync();
+        command.CommandText = insert;
+
+        var error = await Assert.ThrowsAsync<SqlException>(() => command.ExecuteNonQueryAsync());
+
+        Assert.Equal(number, error.Number);
+        Assert.Equal(number is 2601 or 2627,
+            UniqueConstraintViolationDetector.IsUniqueConstraintViolation(new DbUpdateException("Save failed", error)));
+    }
+
+    [Fact]
+    public async Task ScopeNameTakenAtSave_RollsBackTheLinkAndAuditsOneConflict()
+    {
+        string resource = $"resource-{Guid.NewGuid():N}";
+        string scope = $"scope-{Guid.NewGuid():N}";
+        await factory.RunInScopeAsync(async services =>
+        {
+            await using var db = new ConfigurationDbContext(new DbContextOptionsBuilder<ConfigurationDbContext>()
+                .UseApplicationServiceProvider(services)
+                .UseSqlServer(factory.ConfigurationConnectionString).Options);
+            db.ApiResources.Add(new ApiResource { Name = resource });
+            await db.SaveChangesAsync();
+
+            // Commit a competing scope after the availability check, using a separate connection.
+            db.SavingChanges += (_, _) =>
+            {
+                using var competing = new ConfigurationDbContext(new DbContextOptionsBuilder<ConfigurationDbContext>()
+                    .UseApplicationServiceProvider(services)
+                    .UseSqlServer(factory.ConfigurationConnectionString).Options);
+                competing.ApiScopes.Add(new ApiScope { Name = scope });
+                competing.SaveChanges();
+            };
+            var writer = new Mock<IAuditWriter>();
+            var service = new ApiResourceEditorService(db, writer.Object);
+
+            var result = await service.CreateScopeAsync(new(ScopeName.Create(resource), scope, "Scope"));
+
+            Assert.Equal(AdminMutationStatus.Conflict, result.Status);
+            Assert.Contains(scope, Assert.Single(result.Errors["CreateScope.ScopeName"]));
+            writer.Verify(w => w.WriteAsync(It.Is<AdminAuditEvent>(e => e.Action == AuditAction.CreateScope
+                && e.ReasonCode == AuditReasonCode.NameCollision), It.IsAny<CancellationToken>()), Times.Once);
+        });
+        await factory.RunInScopeAsync(async services =>
+        {
+            var db = services.GetRequiredService<ConfigurationDbContext>();
+            Assert.Equal(1, await db.ApiScopes.CountAsync(s => s.Name == scope));
+            Assert.False(await db.ApiResources.AnyAsync(r => r.Name == resource && r.Scopes.Any(s => s.Scope == scope)));
+        });
+    }
+
     [Fact]
     public async Task ScopeCreationRetryDoesNotDuplicateScopesLinksOrAuditEvents()
     {

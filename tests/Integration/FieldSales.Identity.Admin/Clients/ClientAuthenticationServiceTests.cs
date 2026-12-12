@@ -32,6 +32,79 @@ public class ClientAuthenticationServiceTests : IClassFixture<AdminWebFactory>
     }
 
     [Fact]
+    public async Task GetClientAuthentication_BlankDisplayName_UsesIdAndPreservesLogoutUris()
+    {
+        string id = $"auth-{Guid.NewGuid():N}";
+        await SeedClientAsync(new Client
+        {
+            ClientId = id,
+            ClientName = " ",
+            AllowedGrantTypes = ["authorization_code"],
+            PostLogoutRedirectUris = ["https://example.com/logout"]
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var service = sp.GetRequiredService<IClientAuthenticationService>();
+            var result = await service.GetClientAuthenticationAsync(ClientId.Create(id));
+
+            Assert.NotNull(result);
+            Assert.Equal(id, result.ClientName);
+            Assert.Equal("https://example.com/logout", Assert.Single(result.PostLogoutRedirectUris));
+        });
+    }
+
+    [Fact]
+    public async Task UpdateTokenSettings_WithoutOfflineAccess_AcceptsMissingRefreshSettings()
+    {
+        string id = $"tokens-{Guid.NewGuid():N}";
+        await SeedClientAsync(new Client
+        {
+            ClientId = id,
+            ClientName = "Sales",
+            RequireClientSecret = false,
+            RequirePkce = true,
+            AllowedGrantTypes = ["authorization_code"],
+            RedirectUris = ["https://example.com/cb"]
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var service = sp.GetRequiredService<IClientTokenSettingsService>();
+            var result = await service.UpdateClientTokenSettingsAsync(ClientId.Create(id), new()
+            {
+                AccessTokenLifetime = TokenLifetime.FromMinutes(10),
+                IdentityTokenLifetime = TokenLifetime.FromMinutes(5),
+                AllowOfflineAccess = false,
+                RefreshToken = null!
+            });
+
+            Assert.True(result.Succeeded, result.ErrorMessage);
+        });
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var service = sp.GetRequiredService<IClientTokenSettingsService>();
+            var settings = await service.GetClientTokenSettingsAsync(ClientId.Create(id));
+            Assert.NotNull(settings);
+            Assert.False(settings.AllowOfflineAccess);
+            Assert.Equal(600, settings.AccessTokenLifetime.Seconds);
+        });
+    }
+
+    [Fact]
+    public async Task UpdateTokenSettings_MissingClientReturnsNotFound()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var service = sp.GetRequiredService<IClientTokenSettingsService>();
+            var result = await service.UpdateClientTokenSettingsAsync(ClientId.Create($"missing-{Guid.NewGuid():N}"),
+                new() { AccessTokenLifetime = TokenLifetime.FromMinutes(5), IdentityTokenLifetime = TokenLifetime.FromMinutes(5) });
+
+            Assert.Equal(AdminMutationStatus.NotFound, result.Status);
+        });
+    }
+
+    [Fact]
     public async Task GetClientAuthenticationAsync_NonExistentClient_ReturnsNull()
     {
         await _factory.RunInScopeAsync(async sp =>

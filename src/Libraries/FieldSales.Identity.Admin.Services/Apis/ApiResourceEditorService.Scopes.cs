@@ -70,13 +70,16 @@ public sealed partial class ApiResourceEditorService
 
     public Task<AdminMutationResult> CreateScopeAsync(
         CreateApiResourceScopeCommand command,
-        CancellationToken cancellationToken = default) =>
-        this.audit.RunAsync(
+        CancellationToken cancellationToken = default)
+    {
+        string target = command?.ResourceName.Value ?? string.Empty;
+        return this.audit.RunAsync(
             AuditAction.CreateScope,
-            command?.ResourceName.Value ?? string.Empty,
-            command?.ResourceName.Value ?? string.Empty,
+            target,
+            target,
             audit => CreateScopeCoreAsync(command!, audit, cancellationToken),
             cancellationToken);
+    }
 
     private async Task<AdminMutationResult> CreateScopeCoreAsync(
         CreateApiResourceScopeCommand command,
@@ -86,21 +89,7 @@ public sealed partial class ApiResourceEditorService
         string scopeName = command.ScopeName?.Trim() ?? string.Empty;
         string? scopeDisplayName = NormalizeNullableString(command.DisplayName);
 
-        var errors = new ValidationErrorDictionary();
-
-        AddIdentifierError(errors, "Name", "API Resource", name);
-
-        if (string.IsNullOrWhiteSpace(scopeName))
-            errors.AddError("CreateScope.ScopeName", "Scope name is required.");
-        else if (!ScopeValidationHelper.IsValidScopeName(scopeName))
-            errors.AddError("CreateScope.ScopeName", "Scope name contains invalid characters.");
-        else if (scopeName.Length > ValidationConstants.MaxScopeNameLength)
-            errors.AddError("CreateScope.ScopeName",
-                $"Scope name cannot exceed {ValidationConstants.MaxScopeNameLength} characters.");
-
-        if (scopeDisplayName is not null && scopeDisplayName.Length > ValidationConstants.MaxDisplayNameLength)
-            errors.AddError("CreateScope.DisplayName",
-                $"Display name cannot exceed {ValidationConstants.MaxDisplayNameLength} characters.");
+        ValidationErrorDictionary errors = ValidateScopeCreation(name, scopeName, scopeDisplayName);
 
         if (errors.HasErrors)
             return await DenyScopeCreationValidationFailureAsync(name, errors, cancellationToken);
@@ -109,14 +98,31 @@ public sealed partial class ApiResourceEditorService
         if (entity is null)
             return await DenyResourceNotFoundAsync(AuditAction.CreateScope, name, cancellationToken);
 
+        if (await ScopeNameInUseAsync(scopeName, cancellationToken))
+            return await DenyScopeNameCollisionAsync(name, scopeName, cancellationToken);
+
+        var outcome = await CreateAndAttachScopeAsync(name, scopeName, scopeDisplayName, cancellationToken);
+        if (outcome.Status == AdminMutationStatus.NotFound)
+            return await DenyResourceNotFoundAsync(AuditAction.CreateScope, name, cancellationToken);
+        if (outcome.Status == AdminMutationStatus.Conflict)
+            return await DenyScopeNameCollisionAsync(name, scopeName, cancellationToken);
+        await this.audit.SucceededAsync(AuditAction.CreateScope, name, name,
+            $"Created and attached new scope '{scopeName}' to API Resource", cancellationToken);
+        return outcome;
+    }
+
+    private async Task<bool> ScopeNameInUseAsync(string scopeName, CancellationToken cancellationToken)
+    {
         bool scopeCollision = await configurationDbContext.ApiScopes.AsNoTracking()
             .AnyAsync(s => s.Name == scopeName, cancellationToken);
         bool identityResourceCollision = await configurationDbContext.IdentityResources.AsNoTracking()
             .AnyAsync(r => r.Name == scopeName, cancellationToken);
-        if (scopeCollision || identityResourceCollision)
-            return await DenyScopeNameCollisionAsync(name, scopeName, cancellationToken);
+        return scopeCollision || identityResourceCollision;
+    }
 
-        var outcome = await IdentityTransactions.RunAsync(configurationDbContext, null, async transaction =>
+    private Task<AdminMutationResult> CreateAndAttachScopeAsync(string name, string scopeName, string? scopeDisplayName,
+        CancellationToken cancellationToken) =>
+        IdentityTransactions.RunAsync(configurationDbContext, null, async transaction =>
         {
             ApiResource? current = await LoadResourceAsync(name, false, cancellationToken);
             if (current is null) return AdminMutationResult.NotFoundResult();
@@ -140,13 +146,25 @@ public sealed partial class ApiResourceEditorService
                     $"A scope or identity resource named '{scopeName}' already exists.");
             }
         }, cancellationToken);
-        if (outcome.Status == AdminMutationStatus.NotFound)
-            return await DenyResourceNotFoundAsync(AuditAction.CreateScope, name, cancellationToken);
-        if (outcome.Status == AdminMutationStatus.Conflict)
-            return await DenyScopeNameCollisionAsync(name, scopeName, cancellationToken);
-        await this.audit.SucceededAsync(AuditAction.CreateScope, name, name,
-            $"Created and attached new scope '{scopeName}' to API Resource", cancellationToken);
-        return outcome;
+
+    private static ValidationErrorDictionary ValidateScopeCreation(string name, string scopeName, string? scopeDisplayName)
+    {
+        var errors = new ValidationErrorDictionary();
+
+        AddIdentifierError(errors, "Name", "API Resource", name);
+
+        if (string.IsNullOrWhiteSpace(scopeName))
+            errors.AddError("CreateScope.ScopeName", "Scope name is required.");
+        else if (!ScopeValidationHelper.IsValidScopeName(scopeName))
+            errors.AddError("CreateScope.ScopeName", "Scope name contains invalid characters.");
+        else if (scopeName.Length > ValidationConstants.MaxScopeNameLength)
+            errors.AddError("CreateScope.ScopeName",
+                $"Scope name cannot exceed {ValidationConstants.MaxScopeNameLength} characters.");
+
+        if (scopeDisplayName is not null && scopeDisplayName.Length > ValidationConstants.MaxDisplayNameLength)
+            errors.AddError("CreateScope.DisplayName",
+                $"Display name cannot exceed {ValidationConstants.MaxDisplayNameLength} characters.");
+        return errors;
     }
 
     private async Task<AdminMutationResult> DenyScopeCreationValidationFailureAsync(

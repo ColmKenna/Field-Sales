@@ -58,7 +58,7 @@ This plan is a self-contained handoff for continuing the `dotnet-coverage` CRAP-
 
 ## 3. Remaining Backlog (Prioritized Batches)
 
-**Next up is Batch 6**, starting with `UserDetailsService.AddClaimCoreAsync` and `RemoveClaimCoreAsync`. The estimate of ~93 outstanding methods predates Batch 3. Refresh the repository-wide count with the All tier in Batch 8.
+**Next up is Batch 7**, starting with the consent PageModel handlers. The estimate of ~93 outstanding methods predates Batch 3. Refresh the repository-wide count with the All tier in Batch 8.
 
 ### Batch 3 — `FieldSales.Tablet.Core` completed 2026-12-11
 
@@ -131,18 +131,27 @@ All 2,323 Fast-tier tests passed, including 555 API unit tests. SQL Server runs 
 
 ---
 
-### Batch 6 — `FieldSales.Identity.Admin.Services` Refactors & Coverage
+### Batch 6 — `FieldSales.Identity.Admin.Services` completed 2026-12-12
 
-Verify with `tests/Unit/FieldSales.Identity.Admin/FieldSales.Identity.Admin.UnitTests.csproj` (and SQL Server integration tests where DB persistence is exercised).
+The Fast tier passed all 2,357 tests, including 390 Identity Admin unit tests. The Identity Admin integration suite passed all 748 tests, including SQL Server. The combined unit and integration coverage run measured 84.46% lines and 87.99% blocks for the services assembly.
 
-| Priority | Method | File | Baseline CRAP | Comp | Cov | Suggested Approach |
-| --- | --- | --- | ---: | ---: | ---: | --- |
-| 1 | `UserDetailsService.AddClaimCoreAsync` (+ `RemoveClaimCoreAsync`) | `src/Libraries/FieldSales.Identity.Admin.Services/Users/UserDetailsService.Claims.cs:18,116` | 50.01 / 47.80 | 30 / 15 | 71.9% / 47.4% | Extract input/reserved-claim validation helper + unit test failure branches (same pattern as `ValidateBasicsInput`). |
-| 2 | `ApiResourceEditorService.CreateScopeCoreAsync` | `src/Libraries/FieldSales.Identity.Admin.Services/Apis/ApiResourceEditorService.Scopes.cs:84` | 39.34 | 35 | 84.8% | Split validation, collision check, and persistence into private helpers. |
-| 3 | `ApiResourceEditorService.RemoveClaimCoreAsync` & `IsUniqueConstraintViolation` | `src/Libraries/FieldSales.Identity.Admin.Services/Apis/ApiResourceEditorService.Claims.cs:71`, `Validation.cs:26` | 109.30 / 55.87 | 16 / 9 | 28.6% / 16.7% | Add unit tests for validation/not-found paths and SQL error number detection. |
-| 4 | `IdentityResourceEditorService.CreateCoreAsync` | `src/Libraries/FieldSales.Identity.Admin.Services/IdentityResources/IdentityResourceEditorService.cs:64` | 96.99 | 29 | 56.8% | Extract input validation helper + unit test validation/collision branches. |
-| 5 | `ClientDetailsService.UpdateClientTokenSettingsCoreAsync` & `GetClientAuthenticationAsync` | `src/Libraries/FieldSales.Identity.Admin.Services/Clients/ClientDetailsService.TokenSettings.cs:54`, `Authentication.cs:16` | 77.91 / 42.82 | 27 / 14 | 58.8% / 47.2% | Extract token-settings validation helper + unit tests. |
-| 6 | `UserDetailsService.AddRoleCoreAsync` & `RemoveRoleCoreAsync` | `src/Libraries/FieldSales.Identity.Admin.Services/Users/UserDetailsService.Roles.cs:18,56` | 58.65 / 53.46 | 15 / 25 | 42.1% / 64.3% | Add unit tests for validation/guard/denied paths. |
+| Method | Baseline CRAP | Final CRAP | Final IL complexity | Lines | Blocks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `UserDetailsService.AddClaimCoreAsync` | 50.01 | 18.19 | 18 | 91.67% | 97.87% |
+| `UserDetailsService.RemoveClaimCoreAsync` | 47.80 | 15.26 | 15 | 89.47% | 97.56% |
+| `ApiResourceEditorService.CreateScopeCoreAsync` | 39.34 | 28.08 | 28 | 95.24% | 94.34% |
+| `ApiResourceEditorService.RemoveClaimCoreAsync` | 109.30 | 16.75 | 16 | 85.71% | 89.47% |
+| `ApiResourceEditorService.IsUniqueConstraintViolation` | 55.87 | 4.00 | 4 | 100% | 100% |
+| `IdentityResourceEditorService.CreateCoreAsync` | 96.99 | 11.00 | 11 | 100% | 100% |
+| `ClientDetailsService.UpdateClientTokenSettingsCoreAsync` | 77.91 | 24.54 | 23 | 85.71% | 90% |
+| `ClientDetailsService.GetClientAuthenticationAsync` | 42.82 | 14.00 | 14 | 100% | 100% |
+| `UserDetailsService.AddRoleCoreAsync` | 58.65 | 15.00 | 15 | 100% | 100% |
+| `UserDetailsService.RemoveRoleCoreAsync` | 53.46 | 25.07 | 25 | 95.24% | 97.26% |
+
+- All new helpers scored at most 20.00. The public identity resource creation method already supplies an empty list when claims are missing. Removing a redundant null check in the private method brought the entire initializer to full coverage.
+- Added 34 unit cases and 16 integration cases covering validation and audit reasons, removal of legacy reserved claims, client defaults, name collisions, API claim persistence and SQL Server errors 2601, 2627 and 515. A competing write verifies that scope creation rolls back the link and audits the conflict once.
+- Local reports are in `artifacts/coverage/admin-batch6.xml` and `artifacts/coverage/admin-batch6-crap.csv`. Eleven other methods in this assembly scored at least 30 in this run. Recheck them against the All tier in Batch 8, starting with `SecretRevealService.IssueAsync` (38.59), the transaction callback in `UpdateClientPermissionsCoreAsync` (34.91), `GetDiagnosticsAsync` (34.87) and `EvaluatePresetDrift` (30.89).
+- Rider reported no file errors. The C# guardrail checker and `git diff --check` passed. Builds still report NU1902 for `Microsoft.AspNetCore.Identity.EntityFrameworkCore` and `Microsoft.Extensions.Identity.Core` 10.0.10 and NU1903 for `Microsoft.Bcl.Cryptography` 10.0.2.
 
 ---
 

@@ -78,6 +78,12 @@ public sealed partial class ClientDetailsService
         if (validationError is not null)
             return await DenyTokenSettingsInvalidConfigurationAsync(clientId, client, validationError, cancellationToken);
 
+        return await SaveTokenSettingsAsync(clientId, client.ClientName ?? clientId, input, refresh, cancellationToken);
+    }
+
+    private async Task<AdminMutationResult> SaveTokenSettingsAsync(string clientId, string clientName,
+        ClientTokenSettingsInputModel input, RefreshTokenSettings refresh, CancellationToken cancellationToken)
+    {
         Client trackedClient = await configurationDbContext.Clients
             .FirstAsync(c => c.ClientId == clientId, cancellationToken);
         ClientTokenSettingsAuditValue oldValues = TokenSettingsOf(trackedClient);
@@ -88,7 +94,7 @@ public sealed partial class ClientDetailsService
         await this.audit.SucceededAsync(
             AuditAction.UpdateTokenSettings,
             clientId,
-            client.ClientName ?? clientId,
+            clientName,
             "Updated token and consent settings",
             cancellationToken,
             oldValues,

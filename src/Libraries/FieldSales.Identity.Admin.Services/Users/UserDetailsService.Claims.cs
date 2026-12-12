@@ -17,24 +17,8 @@ public sealed partial class UserDetailsService
         AuditOperation audit, CancellationToken cancellationToken)
     {
         string type = ReservedClaimTypePolicy.Normalize(claimType);
-        if (type.Length == 0)
-            return await DenyClaimTypeRequiredAsync(AuditAction.AddClaim, userId, cancellationToken);
-
-        if (type.Length > ValidationConstants.MaxClaimTypeLength)
-            return await DenyClaimTypeTooLongAsync(userId, cancellationToken);
-
-        if (string.IsNullOrWhiteSpace(claimValue))
-            return await DenyClaimValueRequiredAsync(userId, cancellationToken);
-
-        if (claimValue.Length > ValidationConstants.MaxClaimValueLength)
-            return await DenyClaimValueTooLongAsync(userId, cancellationToken);
-
-        // Reserved-Claim Guard. A stored claim of a framework-owned type is copied onto the
-        // signed-in principal verbatim, so allowing free-text types here would let an
-        // administrator mint a role grant that no role-based check can see. See
-        // ReservedClaimTypePolicy for the full reasoning.
-        if (reservedClaimTypes.IsReserved(type))
-            return await DenyReservedClaimTypeAsync(userId, type, cancellationToken);
+        if (await ValidateNewClaimAsync(userId, type, claimValue, cancellationToken) is { } failure)
+            return failure;
 
         ClaimMutationOutcome outcome = await store.AddClaimAsync(userId,
             new UserClaim(type, claimValue ?? string.Empty), cancellationToken);
@@ -66,6 +50,31 @@ public sealed partial class UserDetailsService
             $"Added claim type '{type}'", cancellationToken);
 
         return ClaimChangeResult.Succeeded();
+    }
+
+    private async Task<ClaimChangeResult?> ValidateNewClaimAsync(UserId userId, string type, string claimValue,
+        CancellationToken cancellationToken)
+    {
+        if (type.Length == 0)
+            return await DenyClaimTypeRequiredAsync(AuditAction.AddClaim, userId, cancellationToken);
+
+        if (type.Length > ValidationConstants.MaxClaimTypeLength)
+            return await DenyClaimTypeTooLongAsync(userId, cancellationToken);
+
+        if (string.IsNullOrWhiteSpace(claimValue))
+            return await DenyClaimValueRequiredAsync(userId, cancellationToken);
+
+        if (claimValue.Length > ValidationConstants.MaxClaimValueLength)
+            return await DenyClaimValueTooLongAsync(userId, cancellationToken);
+
+        // Reserved-Claim Guard. A stored claim of a framework-owned type is copied onto the
+        // signed-in principal verbatim, so allowing free-text types here would let an
+        // administrator mint a role grant that no role-based check can see. See
+        // ReservedClaimTypePolicy for the full reasoning.
+        if (reservedClaimTypes.IsReserved(type))
+            return await DenyReservedClaimTypeAsync(userId, type, cancellationToken);
+
+        return null;
     }
 
     private async Task<ClaimChangeResult> DenyClaimTypeTooLongAsync(UserId userId, CancellationToken cancellationToken)
