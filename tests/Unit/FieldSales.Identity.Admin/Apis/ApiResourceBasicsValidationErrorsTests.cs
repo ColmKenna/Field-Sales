@@ -1,5 +1,8 @@
 using FieldSales.Identity.Services.Apis;
+using FieldSales.Identity.Services.AuditLogs;
+using FieldSales.Identity.Services.Scopes;
 using FieldSales.Identity.Services.Validation;
+using Moq;
 
 namespace FieldSales.Identity.Admin.Tests.Apis;
 
@@ -124,5 +127,33 @@ public class ApiResourceBasicsValidationErrorsTests
         Assert.Contains("Custom name error", container.Name);
         Assert.Contains("Custom display name error", container.DisplayName);
         Assert.Contains("Custom description error", container.Description);
+    }
+
+    [Fact]
+    public async Task SaveBasicsAsync_NullCommand_ThrowsArgumentNullException()
+    {
+        var service = new ApiResourceEditorService(null!, new Mock<IAuditWriter>().Object);
+
+        await Assert.ThrowsAsync<ArgumentNullException>(() => service.SaveBasicsAsync(null!));
+    }
+
+    [Theory]
+    [InlineData(null, null, null)]
+    [InlineData("existing-api", " ", "Display Name")]
+    public async Task SaveBasicsAsync_InvalidName_ReturnsValidationFailureWithoutDbAccess(
+        string? originalName, string? name, string? displayName)
+    {
+        var service = new ApiResourceEditorService(null!, new Mock<IAuditWriter>().Object);
+        var command = new SaveApiResourceBasicsCommand(
+            originalName is null ? null : ScopeName.Create(originalName),
+            new ScopeName(name!),
+            displayName,
+            null);
+
+        var result = await service.SaveBasicsAsync(command);
+
+        Assert.False(result.Succeeded);
+        Assert.NotNull(result.ValidationErrors);
+        Assert.NotEmpty(result.ValidationErrors.Name);
     }
 }

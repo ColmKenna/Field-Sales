@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Json;
 using FieldSales.Directory.Contracts;
 using FieldSales.Web.Coverage;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
 
 namespace FieldSales.Web.Tests;
@@ -10,6 +13,55 @@ namespace FieldSales.Web.Tests;
 
 public sealed class LocationCoverageClientTests
 {
+    [Theory]
+    [InlineData("valid")]
+    [InlineData("missing-reps")]
+    [InlineData("missing-managers")]
+    [InlineData("missing-lines")]
+    [InlineData("invalid-rep")]
+    [InlineData("invalid-manager")]
+    [InlineData("null-row")]
+    [InlineData("missing-version")]
+    [InlineData("blank-rep-name")]
+    [InlineData("blank-manager-name")]
+    public async Task ReportingLinesAsync_RejectsMalformedChoicesAndRows(string kind)
+    {
+        var rep = new StaffChoice("aoife", "Aoife");
+        var manager = new StaffChoice("colm", "Colm");
+        var line = new RepReportingLineDetails(rep.Subject, manager.Subject, "v1");
+        var row = new NamedRepReportingLine(line, rep.Name, manager.Name);
+        var page = new ReportingLinesPage([rep], [manager], [row]);
+        page = kind switch
+        {
+            "missing-reps" => page with { Reps = null! },
+            "missing-managers" => page with { Managers = null! },
+            "missing-lines" => page with { Lines = null! },
+            "invalid-rep" => page with { Reps = [rep with { Subject = " " }] },
+            "invalid-manager" => page with { Managers = [manager with { Name = " " }] },
+            "null-row" => page with { Lines = [null!] },
+            "missing-version" => page with { Lines = [row with { Line = line with { Version = "" } }] },
+            "blank-rep-name" => page with { Lines = [row with { RepName = " " }] },
+            "blank-manager-name" => page with { Lines = [row with { ManagerName = " " }] },
+            _ => page
+        };
+        using var handler = new ReplyHandler(page, kind);
+        using var host = new StaffApiTestHost(handler);
+
+        var result = await host.CreateCoverageClient().ReportingLinesAsync(default);
+
+        Assert.Equal("/coverage/reporting-lines", handler.Path);
+        if (kind == "valid")
+        {
+            Assert.Equal(HttpStatusCode.OK, result.Status);
+            Assert.Equal(row, Assert.Single(result.Value!.Lines));
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, result.Status);
+            Assert.Null(result.Value);
+        }
+    }
+
     [Theory]
     [InlineData("valid")] [InlineData("unassigned")] [InlineData("wrong-id")] [InlineData("blank-name")]
     [InlineData("blank-town")] [InlineData("empty-town-id")] [InlineData("negative-count")]
@@ -128,6 +180,63 @@ public sealed class LocationCoverageClientTests
         Assert.Equal(HttpStatusCode.Unauthorized, read.Status);
         Assert.Equal(HttpStatusCode.Unauthorized, save.Status);
         Assert.Equal(0, handler.Calls);
+    }
+
+    [Theory]
+    [InlineData("valid-town", true)]
+    [InlineData("valid-shop", true)]
+    [InlineData("valid-source", true)]
+    [InlineData("valid-unassigned-town", true)]
+    [InlineData("valid-unassigned-shop", true)]
+    [InlineData("blank-proof", false)]
+    [InlineData("oversized-proof", false)]
+    [InlineData("tampered-proof", false)]
+    [InlineData("malformed-json", false)]
+    [InlineData("null-json", false)]
+    [InlineData("empty-location", false)]
+    [InlineData("empty-town", false)]
+    [InlineData("unknown-intent", false)]
+    [InlineData("blank-actor", false)]
+    [InlineData("other-actor", false)]
+    [InlineData("unassigned-source-intent", false)]
+    [InlineData("unassigned-with-source", false)]
+    [InlineData("unassigned-with-assignment-id", false)]
+    [InlineData("unassigned-with-owner", false)]
+    public void Should_ValidateProtectedNavigationIntent_When_ReadingLocationChangeContext(string kind, bool expected)
+    {
+        var keys = new EphemeralDataProtectionProvider();
+        var protector = keys.CreateProtector("FieldSales.Coverage.LocationEntry.v1");
+        var actor = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "niamh")], "Test"));
+        Guid locationId = Guid.NewGuid(), townId = Guid.NewGuid(), assignmentId = Guid.NewGuid();
+        var source = new TerritoryTarget(TerritoryLevel.Town, townId);
+        var entry = new LocationChangeContext(locationId, townId, assignmentId, source, "colm", "Town", "niamh");
+
+        string? proof = kind switch
+        {
+            "valid-town" => protector.Protect(JsonSerializer.Serialize(entry)),
+            "valid-shop" => protector.Protect(JsonSerializer.Serialize(entry with { Intent = "Shop" })),
+            "valid-source" => protector.Protect(JsonSerializer.Serialize(entry with { Intent = "Source" })),
+            "valid-unassigned-town" => protector.Protect(JsonSerializer.Serialize(new LocationChangeContext(locationId, townId, null, null, null, "Town", "niamh", true))),
+            "valid-unassigned-shop" => protector.Protect(JsonSerializer.Serialize(new LocationChangeContext(locationId, townId, null, null, null, "Shop", "niamh", true))),
+            "blank-proof" => " ",
+            "oversized-proof" => new string('a', 16001),
+            "tampered-proof" => "not-a-valid-protected-payload",
+            "malformed-json" => protector.Protect("{invalid"),
+            "null-json" => protector.Protect("null"),
+            "empty-location" => protector.Protect(JsonSerializer.Serialize(entry with { LocationId = Guid.Empty })),
+            "empty-town" => protector.Protect(JsonSerializer.Serialize(entry with { TownId = Guid.Empty })),
+            "unknown-intent" => protector.Protect(JsonSerializer.Serialize(entry with { Intent = "Other" })),
+            "blank-actor" => protector.Protect(JsonSerializer.Serialize(entry with { ActorSubject = " " })),
+            "other-actor" => protector.Protect(JsonSerializer.Serialize(entry with { ActorSubject = "orla" })),
+            "unassigned-source-intent" => protector.Protect(JsonSerializer.Serialize(new LocationChangeContext(locationId, townId, null, null, null, "Source", "niamh", true))),
+            "unassigned-with-source" => protector.Protect(JsonSerializer.Serialize(new LocationChangeContext(locationId, townId, null, source, null, "Town", "niamh", true))),
+            "unassigned-with-assignment-id" => protector.Protect(JsonSerializer.Serialize(new LocationChangeContext(locationId, townId, assignmentId, null, null, "Town", "niamh", true))),
+            "unassigned-with-owner" => protector.Protect(JsonSerializer.Serialize(new LocationChangeContext(locationId, townId, null, null, "colm", "Town", "niamh", true))),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+
+        var read = LocationChangeContext.Read(keys, actor, proof);
+        Assert.Equal(expected, read is not null);
     }
 
     internal static AssignmentHistoryDetails Entry(Guid location, long sequence)

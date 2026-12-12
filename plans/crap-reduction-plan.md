@@ -9,9 +9,9 @@ This plan is a self-contained handoff for continuing the `dotnet-coverage` CRAP-
   $$\text{CRAP}(m) = C(m)^2 \cdot (1 - \text{cov}(m))^3 + C(m)$$
   where $C(m)$ is compiled IL cyclomatic complexity and $\text{cov}(m) = \text{line\_coverage} / 100$ from `dotnet-coverage` XML.
 - **Baseline artifacts:**
-  - `artifacts/coverage/coverage.xml` — full `All`-tier baseline (4,059 tests, 95.6% line coverage)
-  - `artifacts/coverage/crap.csv` — ranked baseline CRAP table
-  - `artifacts/coverage/crap.html` — interactive baseline viewer
+  - `artifacts/coverage/before-batch8/coverage.xml` — original `All`-tier baseline (4,059 tests, 95.6% line coverage)
+  - `artifacts/coverage/before-batch8/crap.csv` — ranked baseline CRAP table
+  - `artifacts/coverage/before-batch8/crap.html` — interactive baseline viewer
 
 ### Already Completed on This Branch
 
@@ -58,7 +58,7 @@ This plan is a self-contained handoff for continuing the `dotnet-coverage` CRAP-
 
 ## 3. Remaining Backlog (Prioritized Batches)
 
-**Next up is Batch 7**, starting with the consent PageModel handlers. The estimate of ~93 outstanding methods predates Batch 3. Refresh the repository-wide count with the All tier in Batch 8.
+**Next up is Batch 10.** Start with the four remaining Identity store methods. Batch 9 cleared three of the 33 entries from Batch 8 in targeted runs. The other 30 are the working backlog until the next All-tier refresh.
 
 ### Batch 3 — `FieldSales.Tablet.Core` completed 2026-12-11
 
@@ -155,24 +155,71 @@ The Fast tier passed all 2,357 tests, including 390 Identity Admin unit tests. T
 
 ---
 
-### Batch 7 — Remaining PageModels & Store Coverage Gaps
+### Batch 7 — PageModels and directory store completed 2026-12-12
 
-| Priority | Method | File | Baseline CRAP | Comp | Cov | Suggested Approach |
-| --- | --- | --- | ---: | ---: | ---: | --- |
-| 1 | `Consent/IndexModel.OnPostAsync` & `OnGetAsync` | `src/FieldSales.Identity/src/FieldSales.Identity/Pages/Consent/Index.cshtml.cs:22,38` | 240 / 56 | 15 / 7 | 0.0% | Add PageModel unit tests (grant, deny, invalid return URL, missing context). |
-| 2 | `HeadOffice/Tiers/DetailModel.OnPostTermsAsync` | `src/FieldSales.Web/Pages/HeadOffice/Tiers/Detail.cshtml.cs:50` | 132 | 11 | 0.0% | Add PageModel unit tests for valid/invalid term updates and API errors. |
-| 3 | `DirectoryTypeListStore.SaveAsync` | `src/FieldSales.Api/Directory/DirectoryTypeListStore.cs:33` | 110 | 10 | 0.0% | Add unit/integration tests for create, rename, conflict, and validation paths. |
-| 4 | `HeadOffice/Geography/IndexModel.OnPostImportAsync` | `src/FieldSales.Web/Pages/HeadOffice/Geography/Index.cshtml.cs:92` | 58.50 | 20 | 54.2% | Add PageModel unit tests for file validation and error outcomes. |
-| 5 | `GroupPermissionsModel.OnPostRemoveAsync` | `src/FieldSales.Web/Pages/Coverage/GroupPermissions.cshtml.cs:42` | 31.76 | 30 | 87.5% | Extract review-state / API-result mapping helper so complexity < 20. |
+The Fast tier passed all 2,385 tests, including 398 Identity Admin unit tests and 663 web unit tests. All 950 web integration tests passed with SQL Server. This batch added 28 unit cases and four integration cases.
+
+| Method | Baseline CRAP | Final CRAP | Final IL complexity | Lines | Blocks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `Consent/IndexModel.OnPostAsync` | 240.00 | 20.85 | 15 | 70.37% | 98.44% |
+| `Consent/IndexModel.OnGetAsync` | 56.00 | 7.00 | 7 | 100% | 100% |
+| `HeadOffice/Tiers/DetailModel.OnPostTermsAsync` | 132.00 | 11.00 | 11 | 100% | 100% |
+| `DirectoryTypeListStore.SaveAsync` | 110.00 | 10.00 | 10 | 100% | 100% |
+| `HeadOffice/Geography/IndexModel.OnPostImportAsync` | 58.50 | 20.00 | 20 | 100% | 100% |
+| `GroupPermissionsModel.OnPostRemoveAsync` | 31.76 | 19.16 | 19 | 92.31% | 98.11% |
+| `DirectoryTypeListStore.RetireAsync` | 42.00 | 6.00 | 6 | 100% | 100% |
+| `HeadOffice/Tiers/DetailModel.OnPostRemoveAsync` | 42.00 | 6.00 | 6 | 100% | 100% |
+
+- The only production change extracted `GroupPermissionsModel.ReviewRemoval`, which scored 12.01 with 95.45% line and 98.61% block coverage. The handler reloads permissions before checking selected reps and creating the review.
+- Tests cover consent decisions and events, tier edits and override removal, CSV import limits and errors, and permission review guards. SQL Server tests exercise the directory store directly for creates, renames, stale versions, duplicate names, validation and retirement.
+- `artifacts/coverage/pages-batch7.xml` and `artifacts/coverage/pages-batch7-crap.csv` cover the targeted files from the combined Identity Admin unit, web unit and web integration run. Use `artifacts/coverage/pages-batch7-tiers.xml` and `artifacts/coverage/pages-batch7-tiers-crap.csv` for the additional tier removal cases. Both runs used the same web binary.
+- Rider reported no file errors. The C# guardrail checker and `git diff --check` passed. The existing NU1902 and NU1903 package warnings remain.
 
 ---
 
-### Batch 8 — Full-Suite Refresh & Final Verification
+### Batch 8 — All-tier verification completed 2026-12-12
 
-Once Batches 3–7 are complete (or at any milestone checkpoint):
-1. Run the full `All` test tier under `dotnet-coverage` (requires Docker/SQL Server outside sandbox) to regenerate `artifacts/coverage/coverage.xml`.
-2. Recompute `artifacts/coverage/crap.csv` and `artifacts/coverage/crap.html` and verify that all targeted non-generated, non-Razor methods are below CRAP 30.
-3. Run the guardrail diff checker across all modified paths on the branch.
+All **4,517 tests** passed across 13 projects with zero skips. Fast ran 2,385 tests, API 365, Identity Admin 748, Web 950, DemoData 5, SnapshotSpike 23 and TabletSpike 41. The run used one coverage session with Docker and SQL Server.
+
+ReportGenerator line coverage rose from **95.6% to 96.0%** (61,058 of 63,544 lines across 20 assemblies). The raw XML counts fully covered lines separately from partially covered lines. Across those assemblies, 93.94% of XML lines were fully covered and 92.23% of blocks were covered. Scores use each compiled method's XML line coverage.
+
+All 63 named targets, including the three optional Tablet Core targets, scored below 30. The highest was `ApiResourceEditorService.CreateScopeCoreAsync` at 28.08. **Three extracted helpers still exceed the threshold** and need follow-up. The other 30 outstanding methods have the same scores as in the original baseline, accounting for compiler renumbering of callbacks and state machines.
+
+| Application assembly | Baseline ≥ 30 | Batch 8 ≥ 30 |
+| --- | ---: | ---: |
+| FieldSales.Identity.Admin.Services | 26 | 11 |
+| FieldSales.Web | 41 | 10 |
+| FieldSales.Api | 19 | 6 |
+| FieldSales.Identity | 9 | 5 |
+| FieldSales.Calls.Contracts | 2 | 1 |
+| FieldSales.Tablet.Core | 20 | 0 |
+| **All application methods** | **117 of 4,629** | **33 of 4,716** |
+
+- The full ranking includes 8,410 compiled methods. Of the 153 scoring at least 30, the exclusions account for 86 Razor markup methods, 18 tool methods, 14 generated methods and two composition roots. PageModels remain in scope.
+- Local results under `artifacts/coverage/` include `coverage.xml`, `report/index.html`, `crap.csv`, `crap.html`, `batch8-targets.csv` (63 targets and 14 selected helpers) and `batch8-remaining.csv` (all 33 with source locations and block coverage). The viewer initially shows outstanding application methods. The scoring check reproduced all 8,323 original rows using the baseline complexities.
+- The guardrail checker reviewed 75 C# and Razor paths against `main`, including untracked files. Its one contract warning was reviewed. `RemoveRoleAsync` still returns `Task<RoleRemovalOutcome>` and the caller awaits it. The serializable transaction and rollback outcomes are preserved. `git diff --check main` passed.
+- The solution build succeeded with 24 NuGet warnings, including NU1904 for `Aspire.Dashboard.Sdk.win-x64` 13.4.6 and NU1902/NU1903 warnings. See `batch8-build-host.log`. No dependency versions changed in this verification pass.
+
+### Batch 9 — Three extracted helpers completed 2026-12-12
+
+All 2,395 Fast-tier tests passed, including 673 Web unit tests. Targeted integration runs passed 130 Identity Admin user and role tests and 16 API product price and attribute tests. This batch added ten Web cases, seven Identity SQL Server cases and one API SQL Server case.
+
+| Method | Batch 8 CRAP | Final CRAP | Final IL complexity | Lines | Blocks |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `EfIdentityUserAdministrationStore.RemoveRoleInTransactionAsync` | 84.66 | 27.00 | 27 | 100% | 100% |
+| `CoverageApiClient.ValidReportingLines` | 90.00 | 7.00 | 7 | 100% | 100% |
+| `ProductEndpoints.BuildProductDetails` | 33.28 | 7.00 | 7 | 100% | 100% |
+
+- The retry and serializable transaction still surround both lookups and the membership change. `RemoveMembershipAsync` scored 15, `CheckProtectedRoleRemovalAsync` 6 and `RollbackRemovalAsync` 3. Tests verify missing records, repeat removal, both protected-role denials, removal when another holder remains and rollback of a conflicting stamp write.
+- The reporting-line tests initially reached 84.62% blocks but no fully covered lines. Sharing `ValidStaffChoices` (score 2) across rep and manager checks and review options removed duplicate delegate cache checks. A future first price now has a test for a null current price with preserved price history.
+- All 18 compiled methods and callbacks in `artifacts/coverage/batch9-targets.csv` reached 100% line and block coverage. The inputs are `batch9-identity.xml`, `batch9-web.xml` and `batch9-api.xml` in the same directory. The repository-wide reports still reflect Batch 8.
+- Indexed diagnostics reported zero errors. The guardrail review confirmed the same earlier `RemoveRoleAsync` warning as Batch 8. This batch changed only private production code. `git diff --check main` passed. Existing NU1902 and NU1903 warnings remain.
+
+### Batch 10 — Identity stores
+
+Start with `EfIdentityUserAdministrationStore.FindUserDetailsAsync` (47.34), the `RotateSecurityStampAsync` callback (42.29), `EfRoleAdministrationStore.FindRoleAsync` (42.00) and the `AddRoleAsync` callback (41.88). All four have IL complexity below 30. Target the missing branches with tests first.
+
+After those four, `batch8-remaining.csv` has 11 Admin Services methods, nine Web methods, five API methods and one in Calls.Contracts still to address, excluding the three resolved in Batch 9.
 
 ---
 

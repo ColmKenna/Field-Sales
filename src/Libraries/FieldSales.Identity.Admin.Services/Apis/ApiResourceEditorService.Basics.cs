@@ -19,13 +19,17 @@ public sealed partial class ApiResourceEditorService
 
     public Task<SaveApiResourceBasicsResult> SaveBasicsAsync(
         SaveApiResourceBasicsCommand command,
-        CancellationToken cancellationToken = default) =>
-        this.audit.RunAsync(
-            command?.OriginalName is null ? AuditAction.Create : AuditAction.UpdateBasics,
-            (command?.Name ?? command?.OriginalName)?.Value ?? string.Empty,
-            command?.DisplayName ?? (command?.Name ?? command?.OriginalName)?.Value ?? string.Empty,
-            audit => SaveBasicsCoreAsync(command!, audit, cancellationToken),
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        string targetId = command.Name.Value ?? string.Empty;
+        return this.audit.RunAsync(
+            command.OriginalName is null ? AuditAction.Create : AuditAction.UpdateBasics,
+            targetId,
+            command.DisplayName ?? targetId,
+            audit => SaveBasicsCoreAsync(command, audit, cancellationToken),
             cancellationToken);
+    }
 
     private async Task<SaveApiResourceBasicsResult> SaveBasicsCoreAsync(
         SaveApiResourceBasicsCommand command,

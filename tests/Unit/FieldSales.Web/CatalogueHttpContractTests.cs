@@ -17,6 +17,165 @@ namespace FieldSales.Web.Tests;
 
 public sealed class CatalogueHttpContractTests
 {
+    [Theory]
+    [InlineData("""{"category":{"name":"Tea"},"breadcrumb":[],"children":[],"products":[]}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"category":{"name":"Tea"},"breadcrumb":[],"children":[]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"category":null,"breadcrumb":[],"children":[],"products":[]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"category":{"name":"Tea"},"breadcrumb":null,"children":[],"products":[]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"category":{"name":"Tea"},"breadcrumb":[],"children":null,"products":[]}""", CatalogueReadStatus.Unavailable)]
+    public Task CategoryDetails_ValidatesResponseContent(string body, CatalogueReadStatus expected) =>
+        AssertReadAsync(body, expected, (client, token) => client.DetailsAsync(Guid.Empty, token));
+
+    [Theory]
+    [InlineData("""{"product":{"name":"Tea","code":"T","unit":"box"},"breadcrumb":[],"priceHistory":[],"attributes":[],"quantityBreaks":[],"availability":{"label":"Available"}}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"product":{"name":"Tea","code":"T","unit":"box"},"breadcrumb":[],"priceHistory":[],"attributes":[],"quantityBreaks":[],"availability":{}}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"product":null,"breadcrumb":[],"priceHistory":[],"attributes":[],"quantityBreaks":[],"availability":{"label":"Available"}}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"product":{"name":"Tea","code":"T","unit":"box"},"breadcrumb":null,"priceHistory":[],"attributes":[],"quantityBreaks":[],"availability":{"label":"Available"}}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"product":{"name":"Tea","code":"T","unit":"box"},"breadcrumb":[],"priceHistory":null,"attributes":[],"quantityBreaks":[],"availability":{"label":"Available"}}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"product":{"name":"Tea","code":"T","unit":"box"},"breadcrumb":[],"priceHistory":[],"attributes":null,"quantityBreaks":[],"availability":{"label":"Available"}}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"product":{"name":"Tea","code":"T","unit":"box"},"breadcrumb":[],"priceHistory":[],"attributes":[]}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"product":{"code":"T","unit":"box"},"breadcrumb":[],"priceHistory":[],"attributes":[]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"product":{"name":"Tea"},"breadcrumb":[],"priceHistory":[],"attributes":[],"quantityBreaks":[null]}""", CatalogueReadStatus.Unavailable)]
+    public Task ProductDetails_ValidatesResponseContent(string body, CatalogueReadStatus expected) =>
+        AssertReadAsync(body, expected, (client, token) => client.ProductDetailsAsync(Guid.Empty, token));
+
+    [Theory]
+    [InlineData("""{"subject":"rep","roles":[]}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"subject":" ","roles":[]}""", CatalogueReadStatus.Unavailable)]
+    public Task Session_ValidatesResponseContent(string body, CatalogueReadStatus expected) =>
+        AssertReadAsync(body, expected, (client, token) => client.StaffSessionAsync(token));
+
+    [Theory]
+    [InlineData("""{"items":[{"code":"T","name":"Tea","breadcrumb":[{"name":"Food"}],"state":"Active","unit":"box"}],"categories":[{"path":"Food"}],"brands":[{"name":"Acme"}]}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"items":[{"code":"T","name":"Tea","breadcrumb":[],"state":"Active","unit":"box","primaryBrand":{"name":"Acme"}}],"categories":[],"brands":[]}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"items":[null],"categories":[],"brands":[]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[{"name":"Tea","breadcrumb":[],"state":"Active","unit":"box"}],"categories":[],"brands":[]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[{"code":"T","breadcrumb":[],"state":"Active","unit":"box"}],"categories":[],"brands":[]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[{"code":"T","name":"Tea","state":"Active","unit":"box"}],"categories":[],"brands":[]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[{"code":"T","name":"Tea","breadcrumb":[null],"state":"Active","unit":"box"}],"categories":[],"brands":[]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[{"code":"T","name":"Tea","breadcrumb":[{}],"state":"Active","unit":"box"}],"categories":[],"brands":[]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[{"code":"T","name":"Tea","breadcrumb":[],"unit":"box"}],"categories":[],"brands":[]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[{"code":"T","name":"Tea","breadcrumb":[],"state":"Active"}],"categories":[],"brands":[]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[{"code":"T","name":"Tea","breadcrumb":[],"state":"Active","unit":"box","primaryBrand":{}}],"categories":[],"brands":[]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[],"categories":[null],"brands":[]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[],"categories":[{}],"brands":[]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[],"categories":[],"brands":[null]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[],"categories":[],"brands":[{}]}""", CatalogueReadStatus.Unavailable)]
+    public Task Search_ValidatesResponseContent(string body, CatalogueReadStatus expected) =>
+        AssertReadAsync(body, expected, (client, token) => client.SearchProductsAsync("tea", null, null, token));
+
+    [Theory]
+    [InlineData("""{"items":[],"availableLists":[],"selectedList":{"key":"brands","singularLabel":"Brand","pluralLabel":"Brands","requiredUsageSources":[]}}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"items":[],"selectedList":{"key":"brands","singularLabel":"Brand","pluralLabel":"Brands","requiredUsageSources":[]}}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":null,"availableLists":[],"selectedList":{"key":"brands","singularLabel":"Brand","pluralLabel":"Brands","requiredUsageSources":[]}}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[],"availableLists":[],"selectedList":null}""", CatalogueReadStatus.Unavailable)]
+    public Task ReferenceList_ValidatesResponseContent(string body, CatalogueReadStatus expected) =>
+        AssertReadAsync(body, expected, (client, token) => client.ReferenceListAsync("brands", false, token));
+
+    [Theory]
+    [InlineData("""{"name":"Tea","usage":{"counts":[]}}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"name":"Tea"}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"name":null,"usage":{"counts":[]}}""", CatalogueReadStatus.Unavailable)]
+    public Task ReferenceItem_ValidatesResponseContent(string body, CatalogueReadStatus expected) =>
+        AssertReadAsync(body, expected, (client, token) => client.ReferenceItemAsync("brands", Guid.Empty, token));
+
+    [Theory]
+    [InlineData("""{"name":"Trade","shape":"Percentage","overrides":[{"code":"T","name":"Tea","unit":"box"}]}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"name":"Trade","shape":"Percentage","overrides":[{"code":"T","name":"Tea"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"name":null,"shape":"Percentage","overrides":[{"code":"T","name":"Tea","unit":"box"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"name":"Trade","shape":"Percentage","overrides":null}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"name":"Trade","shape":null,"overrides":[{"code":"T","name":"Tea","unit":"box"}]}""", CatalogueReadStatus.Unavailable)]
+    public Task PriceTier_ValidatesResponseContent(string body, CatalogueReadStatus expected) =>
+        AssertReadAsync(body, expected, (client, token) => client.ReadPriceTierAsync(Guid.Empty, token));
+
+    [Theory]
+    [InlineData("""[{"name":"Retail","shape":"PriceList"}]""", CatalogueReadStatus.Found)]
+    [InlineData("""[{"name":"Retail","shape":"unknown"}]""", CatalogueReadStatus.Unavailable)]
+    public Task PriceTiers_ValidatesResponseContent(string body, CatalogueReadStatus expected) =>
+        AssertReadAsync(body, expected, (client, token) => client.ReadPriceTiersAsync(token));
+
+    [Theory]
+    [InlineData("""{"heldTierIds":[],"tiers":[{"name":"Trade","shape":"Percentage"}]}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"heldTierIds":[],"tiers":[{"name":"Trade","shape":"unknown"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"heldTierIds":null,"tiers":[{"name":"Trade","shape":"Percentage"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"heldTierIds":[],"tiers":null}""", CatalogueReadStatus.Unavailable)]
+    public Task CustomerTiers_ValidatesResponseContent(string body, CatalogueReadStatus expected) =>
+        AssertReadAsync(body, expected, (client, token) => client.ReadCustomerTiersAsync(Guid.Empty, token));
+
+    [Theory]
+    [InlineData("""{"mostOrdered":[],"found":[{"code":"T","name":"Tea","unit":"box"}]}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"mostOrdered":[],"found":[{"name":"Tea","unit":"box"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"mostOrdered":null,"found":[{"code":"T","name":"Tea","unit":"box"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"mostOrdered":[],"found":null}""", CatalogueReadStatus.Unavailable)]
+    public Task PriceSample_ValidatesResponseContent(string body, CatalogueReadStatus expected) =>
+        AssertReadAsync(body, expected, (client, token) => client.CustomerPriceSampleAsync(Guid.Empty, [], null, token));
+
+    [Theory]
+    [InlineData("""{"status":"All","orders":[{"reference":"O-1","location":"North","rep":"Alex","status":"Held"}],"locations":[],"reps":[{"value":"rep","name":"Alex"}]}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"status":"All","orders":[null],"locations":[],"reps":[{"value":"rep","name":"Alex"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"status":"All","orders":[{"location":"North","rep":"Alex","status":"Held"}],"locations":[],"reps":[{"value":"rep","name":"Alex"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"status":"All","orders":[{"reference":"O-1","rep":"Alex","status":"Held"}],"locations":[],"reps":[{"value":"rep","name":"Alex"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"status":"All","orders":[{"reference":"O-1","location":"North","status":"Held"}],"locations":[],"reps":[{"value":"rep","name":"Alex"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"status":"All","orders":[{"reference":"O-1","location":"North","rep":"Alex"}],"locations":[],"reps":[{"value":"rep","name":"Alex"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"status":"All","orders":[],"locations":[],"reps":[null]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"status":"All","orders":[],"locations":[],"reps":[{"name":"Alex"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"status":"All","orders":[],"locations":[],"reps":[{"value":"rep"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"status":null,"orders":[],"locations":[],"reps":[{"value":"rep","name":"Alex"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"status":"All","orders":null,"locations":[],"reps":[{"value":"rep","name":"Alex"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"status":"All","orders":[],"locations":null,"reps":[{"value":"rep","name":"Alex"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"status":"All","orders":[],"locations":[],"reps":null}""", CatalogueReadStatus.Unavailable)]
+    public Task Orders_ValidatesResponseContent(string body, CatalogueReadStatus expected) =>
+        AssertReadAsync(body, expected, (client, token) => client.ReadOrdersAsync(null, null, null, null, null, 1, token));
+
+    [Theory]
+    [InlineData("""{"orders":[{"reference":"O-1","location":"North","note":"Review"}]}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"orders":[{"reference":"O-1","location":"North"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"orders":null}""", CatalogueReadStatus.Unavailable)]
+    public Task HeldOrders_ValidatesResponseContent(string body, CatalogueReadStatus expected) =>
+        AssertReadAsync(body, expected, (client, token) => client.ReadHeldOrdersAsync(1, token));
+
+    [Theory]
+    [InlineData("""{"reference":"O-1","location":"North","capturedBy":"Alex","status":"Held","notes":["Check stock"],"lines":[{"productName":"Tea","unit":"box","priceLabel":"List","sent":[]}]}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"reference":"O-1","location":"North","capturedBy":"Alex","status":"Held","notes":[],"lines":[{"productName":"Tea","unit":"box","priceLabel":"List"}]}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"reference":"O-1","location":"North","capturedBy":"Alex","status":"Held","notes":[null],"lines":[{"productName":"Tea","unit":"box","priceLabel":"List","sent":[]}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"reference":"O-1","location":"North","capturedBy":"Alex","status":"Held","notes":[],"lines":[null]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"reference":"O-1","location":"North","capturedBy":"Alex","status":"Held","notes":[],"lines":[{"unit":"box","priceLabel":"List","sent":[]}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"reference":"O-1","location":"North","capturedBy":"Alex","status":"Held","notes":[],"lines":[{"productName":"Tea","priceLabel":"List","sent":[]}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"reference":"O-1","location":"North","capturedBy":"Alex","status":"Held","notes":[],"lines":[{"productName":"Tea","unit":"box","sent":[]}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"reference":"O-1","location":"North","capturedBy":"Alex","status":"Held","notes":[],"lines":[{"productName":"Tea","unit":"box","priceLabel":"List","sent":[null]}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"reference":null,"location":"North","capturedBy":"Alex","status":"Held","notes":[],"lines":[{"productName":"Tea","unit":"box","priceLabel":"List","sent":[]}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"reference":"O-1","location":null,"capturedBy":"Alex","status":"Held","notes":[],"lines":[{"productName":"Tea","unit":"box","priceLabel":"List","sent":[]}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"reference":"O-1","location":"North","capturedBy":null,"status":"Held","notes":[],"lines":[{"productName":"Tea","unit":"box","priceLabel":"List","sent":[]}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"reference":"O-1","location":"North","capturedBy":"Alex","status":null,"notes":[],"lines":[{"productName":"Tea","unit":"box","priceLabel":"List","sent":[]}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"reference":"O-1","location":"North","capturedBy":"Alex","status":"Held","notes":null,"lines":[{"productName":"Tea","unit":"box","priceLabel":"List","sent":[]}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"reference":"O-1","location":"North","capturedBy":"Alex","status":"Held","notes":[],"lines":null}""", CatalogueReadStatus.Unavailable)]
+    public Task Order_ValidatesResponseContent(string body, CatalogueReadStatus expected) =>
+        AssertReadAsync(body, expected, (client, token) => client.ReadOrderAsync(Guid.Empty, token));
+
+    [Theory]
+    [InlineData("""{"reference":"O-1","location":"North","status":"Accepted","lines":[{"productCode":"T","productName":"Tea","unit":"box","sent":[]}]}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"reference":"O-1","location":"North","status":"Accepted","lines":[{"productCode":"T","productName":"Tea","unit":"box"}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"reference":null,"location":"North","status":"Accepted","lines":[{"productCode":"T","productName":"Tea","unit":"box","sent":[]}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"reference":"O-1","location":null,"status":"Accepted","lines":[{"productCode":"T","productName":"Tea","unit":"box","sent":[]}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"reference":"O-1","location":"North","status":null,"lines":[{"productCode":"T","productName":"Tea","unit":"box","sent":[]}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"reference":"O-1","location":"North","status":"Accepted","lines":null}""", CatalogueReadStatus.Unavailable)]
+    public Task Despatch_ValidatesResponseContent(string body, CatalogueReadStatus expected) =>
+        AssertReadAsync(body, expected, (client, token) => client.ReadDespatchFormAsync(Guid.Empty, token));
+
+    private static async Task AssertReadAsync<T>(string body, CatalogueReadStatus expected,
+        Func<CatalogueApiClient, CancellationToken, Task<CatalogueReadResult<T>>> read)
+    {
+        using var services = TokenServices();
+        using var http = new HttpClient(new ReplyHandler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") })))
+            { BaseAddress = new Uri("https://api.test") };
+
+        var result = await read(Client(http, services), CancellationToken.None);
+
+        Assert.Equal(expected, result.Status);
+        Assert.Equal(expected == CatalogueReadStatus.Found, result.Value is not null);
+    }
+
     [Fact]
     public async Task StaffSession_UsesTheTypedBearerClientAndDecodesRoles()
     {

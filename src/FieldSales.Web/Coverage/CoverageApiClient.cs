@@ -208,8 +208,10 @@ public sealed class CoverageApiClient(HttpClient client, IHttpContextAccessor co
         && sources.GivingReps.All(row => ValidChoice(row) && row.Subject != sources.ReceivingRep.Subject)
         && sources.GivingReps.Select(row => row.Subject).Distinct(StringComparer.Ordinal).Count() == sources.GivingReps.Count;
 
+    private static bool ValidStaffChoices(IReadOnlyList<StaffChoice> choices) => choices.All(ValidChoice);
+
     private static bool ValidReportingLines(ReportingLinesPage page) => page.Reps is not null && page.Managers is not null && page.Lines is not null
-        && page.Reps.All(ValidChoice) && page.Managers.All(ValidChoice)
+        && ValidStaffChoices(page.Reps) && ValidStaffChoices(page.Managers)
         && page.Lines.All(row => row is not null && ValidLine(row.Line) && !string.IsNullOrWhiteSpace(row.RepName)
             && !string.IsNullOrWhiteSpace(row.ManagerName));
 
@@ -220,7 +222,7 @@ public sealed class CoverageApiClient(HttpClient client, IHttpContextAccessor co
         && groups.Select(row => row.RestrictionGroupId).Distinct().Count() == groups.Length;
 
     private static bool ValidReviewOptions(AssignmentReviewOptions options) => options.Reps is not null && options.Targets is not null && options.Assignments is not null
-        && options.Reps.All(ValidChoice) && options.Targets.All(row => row is not null && row.Target is not null
+        && ValidStaffChoices(options.Reps) && options.Targets.All(row => row is not null && row.Target is not null
             && Enum.IsDefined(row.Target.Level) && row.Target.UnitId != Guid.Empty && !string.IsNullOrWhiteSpace(row.Name)
             && !string.IsNullOrWhiteSpace(row.Label) && (row.Holder is null || row.Holder.AssignmentId != Guid.Empty && ValidChoice(row.Holder.Rep)))
         && options.Targets.Select(row => row.Target).Distinct().Count() == options.Targets.Count

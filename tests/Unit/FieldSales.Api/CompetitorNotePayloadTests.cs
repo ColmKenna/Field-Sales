@@ -76,5 +76,75 @@ public sealed class CompetitorNotePayloadTests
         Assert.Null(result);
     }
 
+    [Theory]
+    [InlineData("none-valid", true)]
+    [InlineData("products-valid", true)]
+    [InlineData("range-valid", true)]
+    [InlineData("category-valid", true)]
+    [InlineData("empty-id", false)]
+    [InlineData("null-text", false)]
+    [InlineData("none-with-products", false)]
+    [InlineData("none-with-range", false)]
+    [InlineData("none-with-category", false)]
+    [InlineData("products-null", false)]
+    [InlineData("products-empty", false)]
+    [InlineData("products-with-range", false)]
+    [InlineData("products-with-category", false)]
+    [InlineData("products-null-item", false)]
+    [InlineData("products-empty-id", false)]
+    [InlineData("products-blank-code", false)]
+    [InlineData("products-blank-name", false)]
+    [InlineData("products-duplicate", false)]
+    [InlineData("range-null", false)]
+    [InlineData("range-empty-id", false)]
+    [InlineData("range-blank-name", false)]
+    [InlineData("range-with-products", false)]
+    [InlineData("range-with-category", false)]
+    [InlineData("category-null", false)]
+    [InlineData("category-empty-id", false)]
+    [InlineData("category-blank-name", false)]
+    [InlineData("category-with-products", false)]
+    [InlineData("category-with-range", false)]
+    [InlineData("unknown-link-type", false)]
+    public void Should_ValidateStructure_When_CheckingCompetitorNoteIsWellFormed(string kind, bool expected)
+    {
+        CompetitorLinkedGroup autumn = new(new("6b2a9e11-0000-0000-0000-0000000000a1"), "Autumn");
+        CallCompetitorNote note = kind switch
+        {
+            "none-valid" => Note(),
+            "products-valid" => Note(CompetitorLinkType.Products, products: [Spf30]),
+            "range-valid" => Note(CompetitorLinkType.Range, range: autumn),
+            "category-valid" => Note(CompetitorLinkType.Category, category: Suncare),
+            "empty-id" => Note() with { Id = Guid.Empty },
+            "null-text" => Note(text: null!),
+            "none-with-products" => Note(products: [Spf30]),
+            "none-with-range" => Note(range: autumn),
+            "none-with-category" => Note(category: Suncare),
+            "products-null" => Note(CompetitorLinkType.Products),
+            "products-empty" => Note(CompetitorLinkType.Products, products: []),
+            "products-with-range" => Note(CompetitorLinkType.Products, products: [Spf30], range: autumn),
+            "products-with-category" => Note(CompetitorLinkType.Products, products: [Spf30], category: Suncare),
+            "products-null-item" => Note(CompetitorLinkType.Products, products: [null!]),
+            "products-empty-id" => Note(CompetitorLinkType.Products, products: [Spf30 with { ProductId = Guid.Empty }]),
+            "products-blank-code" => Note(CompetitorLinkType.Products, products: [Spf30 with { ProductCode = " " }]),
+            "products-blank-name" => Note(CompetitorLinkType.Products, products: [Spf30 with { ProductName = " " }]),
+            "products-duplicate" => Note(CompetitorLinkType.Products, products: [Spf30, Spf30]),
+            "range-null" => Note(CompetitorLinkType.Range),
+            "range-empty-id" => Note(CompetitorLinkType.Range, range: autumn with { Id = Guid.Empty }),
+            "range-blank-name" => Note(CompetitorLinkType.Range, range: autumn with { Name = " " }),
+            "range-with-products" => Note(CompetitorLinkType.Range, products: [Spf30], range: autumn),
+            "range-with-category" => Note(CompetitorLinkType.Range, range: autumn, category: Suncare),
+            "category-null" => Note(CompetitorLinkType.Category),
+            "category-empty-id" => Note(CompetitorLinkType.Category, category: Suncare with { Id = Guid.Empty }),
+            "category-blank-name" => Note(CompetitorLinkType.Category, category: Suncare with { Name = " " }),
+            "category-with-products" => Note(CompetitorLinkType.Category, products: [Spf30], category: Suncare),
+            "category-with-range" => Note(CompetitorLinkType.Category, range: autumn, category: Suncare),
+            "unknown-link-type" => Note((CompetitorLinkType)999),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+
+        Assert.Equal(expected, note.IsWellFormed);
+    }
+
     private static string Json(TabletCall call) => JsonSerializer.Serialize(call, CallJsonContext.Default.TabletCall);
 }

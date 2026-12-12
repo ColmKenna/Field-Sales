@@ -94,6 +94,34 @@ public sealed class PermissionRemovalReviewTests
             reps, null, isCohort: kind != "multiple-in-single-review"));
     }
 
+    [Theory]
+    [InlineData("blank-actor")] [InlineData("empty-group")] [InlineData("blank-group")]
+    [InlineData("null-reps")] [InlineData("null-rep")] [InlineData("blank-rep-subject")] [InlineData("blank-rep-name")]
+    [InlineData("over-limit-reason")] [InlineData("control-reason")] [InlineData("untrimmed-reason")]
+    public void Should_RejectTamperedState_When_ProtectedRemovalPayloadViolatesInvariants(string kind)
+    {
+        var rep = new PermissionRemovalRep("colm", "Colm", Guid.NewGuid());
+        var state = new PermissionRemovalState("niamh", Guid.NewGuid(), "Pharmacy-only medicines", false,
+            [rep], "Review complete", _clock.Now.AddMinutes(30));
+        state = kind switch
+        {
+            "blank-actor" => state with { ActorSubject = " " },
+            "empty-group" => state with { GroupId = Guid.Empty },
+            "blank-group" => state with { GroupName = " " },
+            "null-reps" => state with { Reps = null! },
+            "null-rep" => state with { Reps = [null!] },
+            "blank-rep-subject" => state with { Reps = [rep with { Subject = " " }] },
+            "blank-rep-name" => state with { Reps = [rep with { Name = " " }] },
+            "over-limit-reason" => state with { Reason = new string('r', 1001) },
+            "control-reason" => state with { Reason = "Bad\nreason" },
+            "untrimmed-reason" => state with { Reason = " untrimmed " },
+            _ => throw new ArgumentOutOfRangeException(nameof(kind))
+        };
+        string proof = _keys.CreateProtector("FieldSales.Web.PermissionRemoval.v1")
+            .Protect(System.Text.Json.JsonSerializer.Serialize(state));
+        Assert.Null(new PermissionRemovalReviews(_keys, _clock).Read(proof, "niamh"));
+    }
+
     private sealed class TestClock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = new(2026, 10, 19, 12, 0, 0, TimeSpan.Zero);
