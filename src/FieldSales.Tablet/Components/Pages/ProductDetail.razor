@@ -14,6 +14,7 @@
     else
     {
         <h1>@detail.Product.Code · @detail.Product.Name</h1>
+        @Availability(TabletAvailability.For(detail.Product))
         <p class="breadcrumb">@string.Join(" › ", detail.Breadcrumb)</p>
         <p>Unit: @detail.Product.Unit</p>
         <h2>Attributes</h2>

@@ -68,8 +68,9 @@
                     @foreach (ProductSearchResult product in results.Results)
                     {
                         <li @key="product.Id">
-                            <button type="button" class="product-result" @onclick="() => Select(product)">
+                            <button type="button" class="product-result" disabled="@(!product.Availability.IsOrderable)" @onclick="() => Select(product)">
                                 <strong>@product.Name</strong>
+                                @Availability(product.Availability)
                                 <span>@product.Code · @product.Breadcrumb</span>
                                 <span class="product-price">@(product.Price is decimal price ? Money(price) + PerUnit(product.Unit) : "No price yet")</span>
                             </button>
@@ -114,6 +115,10 @@
                             <span class="line-total">@Money(line.Price.Amount * line.Quantity)</span>
                             @if (index is not null && !index.Contains(line.ProductId))
                             { <span class="captured-line-notice">@OrderStore.NoLongerAvailable</span> }
+                            else if (Standing is OrderStanding.InProgress or OrderStanding.ReadyToSend)
+                            {
+                                @Availability(index?.Find(line.ProductId)?.Availability, captured: true)
+                            }
                             @if (sentSummary?.Lines.GetValueOrDefault(line.Id) is { } despatched)
                             { <span class="line-despatch" data-line-despatch="@despatched">@despatched</span> }
                             @if (Marker(line) is { } marker)
@@ -121,7 +126,7 @@
                             @if (editingLine == line.Id) { @ChangeLine(line) }
                             else if (CanChangeLines && confirm is null)
                             {
-                                @if (index?.Find(line.ProductId) is { } product && prices.BreakPrompt(product, line.Quantity, line) is { } prompt)
+                                @if (index?.Find(line.ProductId) is { Availability.IsOrderable: true } product && prices.BreakPrompt(product, line.Quantity, line) is { } prompt)
                                 {
                                     <p class="break-prompt">@prompt</p>
                                 }
@@ -303,7 +308,12 @@
             </div>
         }
         @{ decimal quantity = ParseQuantity(editText); }
-        @if (index?.Find(line.ProductId) is { } product && product.Unit == line.Unit
+        @{ bool unavailable = index?.Find(line.ProductId)?.Availability.IsOrderable == false; }
+        @if (unavailable)
+        {
+            <p class="captured-line-notice">You can reduce the quantity or remove the line.</p>
+        }
+        else if (index?.Find(line.ProductId) is { } product && product.Unit == line.Unit
             && EditRules(line) is { } editRules && editRules.ValidateOrder(quantity).IsValid)
         {
             @if (prices.PriceAfterQuantityChange(line, product.ListPrice ?? product.Price, quantity) is { } quote)
@@ -316,7 +326,7 @@
             }
         }
         <div class="order-actions">
-            <button type="button" class="primary" disabled="@busy" @onclick="() => SaveChangeAsync(line)">Save</button>
+            <button type="button" class="primary" disabled="@(busy || (unavailable && quantity > line.Quantity))" @onclick="() => SaveChangeAsync(line)">Save</button>
             <button type="button" class="secondary" disabled="@busy" @onclick="CancelChange">Cancel</button>
         </div>
         @if (lineError is not null) { <p id="edit-error" class="problem" role="alert">@lineError</p> }
@@ -351,12 +361,13 @@
     private RenderFragment PadRow(ProductSearchResult product) => @<li class="pad-product" @key="product.Id">
         <div class="pad-product-text">
             <strong>@product.Name</strong>
+            @Availability(product.Availability)
             <span>@product.Code · @product.Breadcrumb</span>
             <span class="product-price">@(product.Price is decimal price ? Money(price) + PerUnit(product.Unit) : "No price yet")</span>
         </div>
         <div class="pad-product-quantity">
             @if (OnOrder(product.Id) is decimal quantity) { <span class="pad-on-order">@Quantity(quantity, product.Unit) on order</span> }
-            <button type="button" class="secondary pad-add" aria-label="@($"Add {product.Name}")" disabled="@(product.Price is null)"
+            <button type="button" class="secondary pad-add" aria-label="@($"Add {product.Name}")" disabled="@(product.Price is null || !product.Availability.IsOrderable)"
                     @onclick="() => Select(product)">Add</button>
         </div>
         @if (selected?.Id == product.Id) { @AddLine }
@@ -418,12 +429,13 @@
                     <li class="low-item" @key="item.Entry.ProductId" data-low-item="@($"{item.Entry.ProductName}: {item.StateText}")">
                         <div class="low-item-text">
                             <strong>@item.Entry.ProductName</strong>
+                            @Availability(index?.Find(item.Entry.ProductId)?.Availability)
                             <span class="low-detail">@item.Detail</span>
                         </div>
                         <span class="@(item.State == LowItemState.NotAdded ? "low-state low-open" : "low-state")">@item.StateText</span>
                         @if (item.CanAdd && index?.Find(item.Entry.ProductId) is { } product)
                         {
-                            <button type="button" class="secondary" aria-label="@($"Add {item.Entry.ProductName} to order")" disabled="@busy"
+                            <button type="button" class="secondary" aria-label="@($"Add {item.Entry.ProductName} to order")" disabled="@(busy || !product.Availability.IsOrderable)"
                                     @onclick="() => OpenLow(item, product)">Add</button>
                         }
                         else if (item.CanAdd) { <span class="captured-line-notice">@OrderStore.NoLongerAvailable</span> }
@@ -465,7 +477,7 @@
     // The popover opens empty from every route (T7.7); it closes on add, back to the Low tab (US-008 S14).
     private void OpenLow(LowItem item, ProductSearchResult product)
     {
-        if (busy) return;
+        if (busy || !product.Availability.IsOrderable) return;
         lowProduct = product; lowEntry = item.Entry; lowRecorded = item.WhatWasRecorded; lowError = null;
     }
 
@@ -477,7 +489,7 @@
 
     private async Task AddLowAsync(decimal quantity)
     {
-        if (busy || rep is null || lowProduct is not { } product) return;
+        if (busy || rep is null || lowProduct is not { Availability.IsOrderable: true } product) return;
         busy = true;
         lowError = null;
         string repSubject = rep;
@@ -607,7 +619,11 @@
         catch (JSException) { }
     }
 
-    private void Select(ProductSearchResult product) { selected = product; quantityText = ""; addError = null; }
+    private void Select(ProductSearchResult product)
+    {
+        if (!product.Availability.IsOrderable) return;
+        selected = product; quantityText = ""; addError = null;
+    }
 
     private void QuantityChanged(ChangeEventArgs args) { quantityText = args.Value?.ToString() ?? ""; addError = null; }
 
@@ -657,7 +673,7 @@
 
     private async Task AddAsync()
     {
-        if (busy || rep is null || selected is not { Price: not null } product) return;
+        if (busy || rep is null || selected is not { Price: not null, Availability.IsOrderable: true } product) return;
         if (product.Unit != "Each" && !ValidMeasure) return;
         busy = true;
         addError = null;
@@ -724,6 +740,8 @@
         decimal current = ParseQuantity(editText);
         if (!rules.ValidateOrder(current).IsValid) return null;
         decimal next = current + (increase ? rules.Step.Amount : -rules.Step.Amount);
+        if (increase && order?.Lines.FirstOrDefault(line => line.Id == editingLine) is { } edited
+            && next > edited.Quantity && index?.Find(edited.ProductId)?.Availability.IsOrderable == false) return null;
         return rules.ValidateOrder(next).IsValid ? next : null;
     }
 

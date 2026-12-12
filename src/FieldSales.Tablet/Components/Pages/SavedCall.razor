@@ -34,7 +34,11 @@
                 <ul class="saved-call-lines">
                     @foreach (CallStockEntry entry in entries)
                     {
-                        <li @key="entry.ProductId" data-call-line="@Line(entry)"><strong>@entry.ProductName</strong><span>@Recorded(entry)</span></li>
+                        <li @key="entry.ProductId" data-call-line="@Line(entry)">
+                            <strong>@entry.ProductName</strong>
+                            @Availability(products?.Find(entry.ProductId)?.Availability)
+                            <span>@Recorded(entry)</span>
+                        </li>
                     }
                 </ul>
             </section>
@@ -72,11 +76,12 @@
     [Parameter] public Guid CallId { get; set; }
 
     private CallView? view;
+    private ProductSearchIndex? products;
     private string? shopName;
     private string? problem;
     private bool corrected;
 
-    protected override void Clear() { view = null; shopName = null; problem = null; corrected = false; }
+    protected override void Clear() { view = null; products = null; shopName = null; problem = null; corrected = false; }
 
     protected override async Task ReadAsync(string repSubject, Func<bool> isCurrent)
     {
@@ -84,14 +89,16 @@
         try
         {
             CallView? read = null;
+            ProductSearchIndex? current = null;
             string? name = null;
             await Task.Run(() =>
             {
                 read = Tablet.ReadCallView(repSubject, id);
+                if (read?.Call.StockEntries is { Count: > 0 }) current = Tablet.ReadProductIndex(repSubject);
                 name = Tablet.ReadLocation(repSubject, shop)?.Location.Name;
             });
             if (!isCurrent()) return;
-            view = read; shopName = name;
+            view = read; products = current; shopName = name;
             corrected = Tablet.CallDrafts.TakeCorrected(repSubject, Tablet.SessionVersion, id);
             if (read is null) problem = CallStore.NotOnTablet;
             else if (read.Call.LocationId != shop) problem = "This call is for a different shop.";
