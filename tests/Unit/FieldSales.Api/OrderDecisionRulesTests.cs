@@ -109,7 +109,7 @@ public sealed class OrderDecisionRulesTests
         order.Release(TwoPm.AddMinutes(10));
 
         Assert.Equal((OrderLifecycleStatus.Accepted, TwoPm.AddMinutes(10), "Credit stop"), (order.Status, order.AcceptedUtc!.Value, order.HoldNote));
-        Assert.Equal(order.Id, OrderReleaseRequest.For(order, Body(order)).OrderId);
+        Assert.Equal(order.Id, OrderReleaseRequest.For(order, OrderReleaseRequest.Captured(order, Body(order)).Lines).OrderId);
     }
 
     [Fact] // L2

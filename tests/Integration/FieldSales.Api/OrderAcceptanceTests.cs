@@ -92,26 +92,6 @@ public sealed class OrderAcceptanceTests(SqlServerFixture sql)
             release.Lines.Select(line => (line.LineId, line.ProductId, line.ProductCode, line.Quantity, line.Unit)));
     }
 
-    // WI-080 characterisation C2: before T-8.4.1 the cut-off releases every captured line, even one whose product head office
-    // retired after the rep captured it. WI-080 increment 3 replaces this with the removal scenarios.
-    [Fact]
-    public async Task Should_ReleaseEveryCapturedLine_When_AProductWasRetiredAfterCapture()
-    {
-        await using OrderingDbContext db = await OrderingTestSupport.MigratedAsync(sql, Owner);
-        await using CatalogueDbContext catalogue = await OrderingTestSupport.CatalogueAsync(sql, Owner);
-        FakeTimeProvider clock = new(Utc("2026-12-10T12:00:00Z"));
-        Guid id = Guid.NewGuid();
-        TabletOrder captured = await OrderingTestSupport.OnProductsAsync(catalogue, OrderingTestSupport.Order(id, (12m, "Each"), (6m, "Each")));
-        await OrderingTestSupport.ReceiveAsync(db, id, clock, acceptance: true, order: captured);
-        await OrderingTestSupport.SetAvailabilityAsync(catalogue, captured.Lines[1].ProductId, ProductAvailabilityState.Unavailable);
-        clock.SetUtcNow(Utc("2026-12-10T16:00:00Z"));
-
-        OrderAcceptanceRun run = await OrderingTestSupport.AcceptDueAsync(db, clock);
-
-        Assert.Equal(new OrderAcceptanceRun(0, 1, 0, 0), run);
-        Assert.Equal(captured.Lines.Select(line => line.Id), await OrderingTestSupport.ReleasedLineIdsAsync(db, id));
-    }
-
     [Fact] // A2
     public async Task Should_AcceptEachOrderOnce_When_RunsOverlapOrRepeat()
     {
@@ -228,7 +208,8 @@ public sealed class OrderAcceptanceTests(SqlServerFixture sql)
         clock.SetUtcNow(Utc("2026-12-10T16:05:00Z"));
         await OrderingTestSupport.ReceiveAsync(db, friday, clock, acceptance: true);
         clock.SetUtcNow(Utc("2026-12-10T16:20:00Z"));
-        await using ServiceProvider services = JobServices(db, clock);
+        await using CatalogueDbContext catalogue = await OrderingTestSupport.CatalogueAsync(sql, Owner);
+        await using ServiceProvider services = JobServices(db, catalogue, clock);
         OrderAcceptanceWorker worker = Worker(services, clock, enabled: true);
 
         await worker.StartAsync(CancellationToken.None);
@@ -251,7 +232,8 @@ public sealed class OrderAcceptanceTests(SqlServerFixture sql)
         Guid id = Guid.NewGuid();
         await OrderingTestSupport.ReceiveAsync(db, id, clock, acceptance: true);
         clock.SetUtcNow(Utc("2026-12-10T16:20:00Z"));
-        await using ServiceProvider services = JobServices(db, clock);
+        await using CatalogueDbContext catalogue = await OrderingTestSupport.CatalogueAsync(sql, Owner);
+        await using ServiceProvider services = JobServices(db, catalogue, clock);
         OrderAcceptanceWorker worker = Worker(services, clock, enabled: false);
 
         await worker.StartAsync(CancellationToken.None);
@@ -262,19 +244,22 @@ public sealed class OrderAcceptanceTests(SqlServerFixture sql)
         await worker.StopAsync(CancellationToken.None);
     }
 
-    // The job's own services, as the API registers them, on the test's catalog and clock.
-    private static ServiceProvider JobServices(OrderingDbContext db, TimeProvider clock)
+    // The job's own services, as the API registers them, on the test's catalogs and clock.
+    private static ServiceProvider JobServices(OrderingDbContext db, CatalogueDbContext catalogue, TimeProvider clock)
     {
-        string connection = db.Database.GetConnectionString()!;
+        string connection = db.Database.GetConnectionString()!, catalogueConnection = catalogue.Database.GetConnectionString()!;
         ServiceCollection services = new();
         services.AddLogging();
         services.AddDbContext<OrderingDbContext>(options => options.UseSqlServer(connection));
+        services.AddDbContext<CatalogueDbContext>(options => options.UseSqlServer(catalogueConnection));
         services.AddSingleton(OrderingTestSupport.Company);
         services.AddSingleton(clock);
         services.AddOptions<OrderAnnotationOptions>();
         services.AddScoped<IOrderAnnotator, NewLocationAnnotator>();
         services.AddScoped<IOrderAnnotator, RepFlaggedAnnotator>();
         services.AddScoped<OrderAnnotations>();
+        services.AddScoped<IOrderProductAvailability, CatalogueOrderProductAvailability>();
+        services.AddScoped<OrderAcceptanceRecords>();
         services.AddScoped<OrderAcceptance>();
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }

@@ -1,0 +1,49 @@
+using FieldSales.Api.Ordering;
+using FieldSales.Catalogue.Contracts;
+using FieldSales.Ordering.Contracts;
+using static FieldSales.Catalogue.Contracts.ProductAvailabilityState;
+
+namespace FieldSales.Api.Tests;
+
+/// <summary>WI-080 (T-8.4.1) D1 and D5: which captured lines are removed at acceptance, and what is recorded for one.</summary>
+[Trait("Category", "Unit")]
+public sealed class OrderRemovedLineTests
+{
+    private static readonly DateTimeOffset CutOff = new(2026, 12, 10, 16, 0, 0, TimeSpan.Zero);
+
+    public static TheoryData<ProductAvailabilityFacts, NotOrderableReason?> Cases => new()
+    {
+        { new(Unavailable), NotOrderableReason.Retired },
+        { new(Active, Ranges: RangeStanding.EveryRangeArchived), NotOrderableReason.NoActiveRange },
+        { new(TemporarilyUnavailable, new DateOnly(2026, 12, 20)), null },
+        { new(TemporarilyUnavailable), null },
+        { new(RunOut, RunOutRemaining: 0), null },
+        { new(RunOut, RunOutRemaining: 4), null },
+        { new(Discontinuing), null },
+        { new(Active), null }
+    };
+
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void Should_RemoveOnlyALineWhoseProductIsGoneForGood_When_TheOrderIsAccepted(ProductAvailabilityFacts facts, NotOrderableReason? reason) =>
+        Assert.Equal(reason, OrderRemovedLine.ReasonToRemove(facts));
+
+    [Fact]
+    public void Should_RecordTheReasonInWordsAndNotYetTold_When_ALineIsRemoved()
+    {
+        Guid order = Guid.NewGuid();
+        OrderLine line = Line();
+
+        OrderRemovedLine retired = OrderRemovedLine.Of(order, line, NotOrderableReason.Retired, CutOff.ToOffset(TimeSpan.FromHours(1)));
+        OrderRemovedLine unranged = OrderRemovedLine.Of(order, line, NotOrderableReason.NoActiveRange, CutOff);
+
+        Assert.Equal((order, line.Id, line.ProductId, NotOrderableReason.Retired, "no longer available", CutOff, TimeSpan.Zero, (DateTimeOffset?)null),
+            (retired.OrderId, retired.LineId, retired.ProductId, retired.Reason, retired.ReasonText, retired.RemovedUtc, retired.RemovedUtc.Offset,
+                retired.ToldUtc));
+        Assert.Equal("no longer in an active range", unranged.ReasonText);
+        Assert.Throws<ArgumentOutOfRangeException>(() => OrderRemovedLine.Of(order, line, NotOrderableReason.TemporarilyUnavailable, CutOff));
+    }
+
+    private static OrderLine Line() => new(Guid.NewGuid(), Guid.NewGuid(), "SUN-30", "SPF30 Sun Lotion 200ml", 12m, "Each",
+        new OrderLinePrice(8.95m, OrderContract.BasePriceKind, OrderContract.BasePriceLabel, []), new OrderSnapshotRef("1.2", CutOff));
+}

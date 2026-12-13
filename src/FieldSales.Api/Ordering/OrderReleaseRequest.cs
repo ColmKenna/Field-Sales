@@ -31,19 +31,28 @@ public sealed class OrderReleaseRequest
     public string? WarehouseReference { get; private set; }
     public DateTimeOffset? RejectedUtc { get; private set; }
 
-    /// <summary>The release of a whole accepted order, built from the order exactly as it was received.</summary>
-    public static OrderReleaseRequest For(ReceivedOrder order, string receivedBody)
+    /// <summary>The order exactly as the rep sent it, checked to be <paramref name="order"/> with at least one line.</summary>
+    public static TabletOrder Captured(ReceivedOrder order, string receivedBody)
     {
-        if (order.Status != OrderLifecycleStatus.Accepted || order.AcceptedUtc is not { } acceptedUtc)
-            throw new InvalidOperationException("Only an accepted order is released to the warehouse.");
         TabletOrder captured = JsonSerializer.Deserialize(receivedBody, OrderJsonContext.Default.TabletOrder)
             ?? throw new InvalidOperationException($"Order {order.Id} has no readable received body.");
         if (captured.Id != order.Id || captured.Lines is not { Count: > 0 })
             throw new InvalidOperationException($"Order {order.Id}'s received body doesn't describe it.");
+        return captured;
+    }
+
+    /// <summary>The release of an accepted order's <paramref name="lines"/>, as captured: every line except those removed when it
+    /// was accepted (T-8.4.1). An order with no line left to supply has no release.</summary>
+    public static OrderReleaseRequest For(ReceivedOrder order, IReadOnlyList<OrderLine> lines)
+    {
+        if (order.Status != OrderLifecycleStatus.Accepted || order.AcceptedUtc is not { } acceptedUtc)
+            throw new InvalidOperationException("Only an accepted order is released to the warehouse.");
+        if (lines is not { Count: > 0 })
+            throw new InvalidOperationException($"Order {order.Id} has no line left to release.");
 
         Guid releaseId = Guid.NewGuid();
         WarehouseRelease release = new(releaseId, order.Id, order.LocationId, order.OrderedById, order.TakenOn,
-            [.. captured.Lines.Select(line => new WarehouseReleaseLine(line.Id, line.ProductId, line.ProductCode, line.Quantity, line.Unit))]);
+            [.. lines.Select(line => new WarehouseReleaseLine(line.Id, line.ProductId, line.ProductCode, line.Quantity, line.Unit))]);
         return new()
         {
             Id = releaseId, OrderId = order.Id, Body = JsonSerializer.Serialize(release, WarehouseJsonContext.Default.WarehouseRelease),

@@ -1,4 +1,3 @@
-using System.Text.Json;
 using FieldSales.Ordering.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,7 +13,7 @@ public enum OrderDecisionOutcome { Made, Missing, NotAllowed, Changed }
 /// order's status is a concurrency token, so a decision and the acceptance job can't both move the same Pending order: the
 /// second save fails, and a hold that succeeded can never be followed by an acceptance at the cut-off.
 /// </remarks>
-public sealed class OrderDecisions(OrderingDbContext db, OrderAnnotations annotations, TimeProvider clock, ILogger<OrderDecisions> logger)
+public sealed class OrderDecisions(OrderingDbContext db, OrderAcceptanceRecords records, TimeProvider clock, ILogger<OrderDecisions> logger)
 {
     public Task<OrderDecisionOutcome> HoldAsync(Guid id, string note, string actor, CancellationToken ct) =>
         DecideAsync(id, OrderLifecycleStatus.Pending, actor, (order, now) => order.Hold(note, actor, now), ct);
@@ -52,10 +51,9 @@ public sealed class OrderDecisions(OrderingDbContext db, OrderAnnotations annota
             if (order.Status == OrderLifecycleStatus.Accepted)
             {
                 string body = await db.ReceivedWork.AsNoTracking().Where(work => work.Id == id).Select(work => work.Body).SingleAsync(ct);
-                db.ReleaseRequests.Add(OrderReleaseRequest.For(order, body));
-                // A release is an acceptance, so it records the order's notes too (T-7.4.1, WI-073 Q5).
-                db.OrderAnnotations.AddRange(await annotations.AnnotateAsync(
-                    new OrderAnnotationContext(order, JsonSerializer.Deserialize(body, OrderJsonContext.Default.TabletOrder)!), now, ct));
+                // A release is an acceptance, so it records what the cut-off would: removed lines, the release and the order's
+                // notes (T-7.4.1, WI-073 Q5, WI-080 D4).
+                await records.AddAsync(order, body, now, ct);
             }
             try
             {

@@ -110,18 +110,31 @@ public sealed class OrderReleaseRequestTests
     }
 
     [Fact]
-    public void Should_ThrowInvalidOperationException_When_CreatingReleaseFromUnacceptedOrderOrMismatchedBody()
+    public void Should_ThrowInvalidOperationException_When_CreatingReleaseFromUnacceptedOrderOrWithNoLines()
     {
         (ReceivedOrder pending, TabletOrder captured) = CreateOrderPair();
-        Assert.Throws<InvalidOperationException>(() => OrderReleaseRequest.For(pending, JsonSerializer.Serialize(captured, OrderContract.JsonOptions)));
+        Assert.Throws<InvalidOperationException>(() => OrderReleaseRequest.For(pending, captured.Lines));
 
         pending.Accept(CutOff);
+
+        Assert.Throws<InvalidOperationException>(() => OrderReleaseRequest.For(pending, []));
+        Assert.Equal(captured.Lines.Select(line => line.Id),
+            JsonSerializer.Deserialize(OrderReleaseRequest.For(pending, captured.Lines).Body, WarehouseJsonContext.Default.WarehouseRelease)!
+                .Lines.Select(line => line.LineId));
+    }
+
+    [Fact]
+    public void Should_ThrowInvalidOperationException_When_TheReceivedBodyDoesNotDescribeTheOrder()
+    {
+        (ReceivedOrder order, TabletOrder captured) = CreateOrderPair();
         TabletOrder mismatched = captured with { Id = Guid.NewGuid() };
         TabletOrder emptyLines = captured with { Lines = [] };
 
-        Assert.Throws<InvalidOperationException>(() => OrderReleaseRequest.For(pending, JsonSerializer.Serialize(mismatched, OrderContract.JsonOptions)));
-        Assert.Throws<InvalidOperationException>(() => OrderReleaseRequest.For(pending, JsonSerializer.Serialize(emptyLines, OrderContract.JsonOptions)));
-        Assert.Throws<InvalidOperationException>(() => OrderReleaseRequest.For(pending, "null"));
+        Assert.Throws<InvalidOperationException>(() => OrderReleaseRequest.Captured(order, JsonSerializer.Serialize(mismatched, OrderContract.JsonOptions)));
+        Assert.Throws<InvalidOperationException>(() => OrderReleaseRequest.Captured(order, JsonSerializer.Serialize(emptyLines, OrderContract.JsonOptions)));
+        Assert.Throws<InvalidOperationException>(() => OrderReleaseRequest.Captured(order, "null"));
+        Assert.Equal(captured.Lines.Select(line => line.Id),
+            OrderReleaseRequest.Captured(order, JsonSerializer.Serialize(captured, OrderContract.JsonOptions)).Lines.Select(line => line.Id));
     }
 
     private static (ReceivedOrder Order, TabletOrder Captured) CreateOrderPair()
@@ -139,6 +152,6 @@ public sealed class OrderReleaseRequestTests
     {
         (ReceivedOrder order, TabletOrder captured) = CreateOrderPair();
         order.Accept(CutOff);
-        return OrderReleaseRequest.For(order, JsonSerializer.Serialize(captured, OrderContract.JsonOptions));
+        return OrderReleaseRequest.For(order, captured.Lines);
     }
 }

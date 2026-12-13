@@ -41,7 +41,7 @@ public sealed class OrderAcceptanceRulesTests
 
     [Fact]
     public void Should_RefuseARelease_When_TheOrderIsNotAccepted() =>
-        Assert.Throws<InvalidOperationException>(() => OrderReleaseRequest.For(Pending(CutOff), "{}"));
+        Assert.Throws<InvalidOperationException>(() => OrderReleaseRequest.For(Pending(CutOff), []));
 
     private static ReceivedOrder Pending(DateTimeOffset? due)
     {

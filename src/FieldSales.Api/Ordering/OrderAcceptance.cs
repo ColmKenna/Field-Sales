@@ -1,5 +1,3 @@
-using System.Text.Json;
-using FieldSales.Ordering.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Api.Ordering;
@@ -12,10 +10,10 @@ public sealed record OrderAcceptanceRun(int Scheduled, int Accepted, int Already
 /// Each order is accepted in its own transaction with its lifecycle step and its warehouse release, so one order that
 /// can't be accepted stays Pending and never holds up the rest. A run after an outage accepts the overdue orders, keeping
 /// both their cut-off and the time they were actually accepted. Runs may overlap: an order is accepted only from Pending,
-/// and an order has one acceptance step and one release, so a second run finds it already accepted. The order's annotations are
-/// saved with its acceptance (T-7.4.1); an annotation never stops an acceptance.
+/// and an order has one acceptance step and one release, so a second run finds it already accepted. What else is recorded with an
+/// acceptance (removed lines, the release and the order's notes) is <see cref="OrderAcceptanceRecords"/>.
 /// </remarks>
-public sealed class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cutOffs, OrderAnnotations annotations, TimeProvider clock,
+public sealed class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cutOffs, OrderAcceptanceRecords records, TimeProvider clock,
     ILogger<OrderAcceptance> logger)
 {
     public async Task<OrderAcceptanceRun> RunAsync(CancellationToken ct)
@@ -61,23 +59,23 @@ public sealed class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cu
         int last = await db.OrderLifecycleEvents.Where(step => step.OrderId == id).MaxAsync(step => (int?)step.Sequence, ct) ?? 0;
 
         order.Accept(now);
-        OrderReleaseRequest release = OrderReleaseRequest.For(order, body);
         db.OrderLifecycleEvents.Add(OrderLifecycleEvent.Accepted(order, last));
-        db.ReleaseRequests.Add(release);
-        // T-7.4.1: the notes that apply are recorded with the acceptance and never worked out again.
-        db.OrderAnnotations.AddRange(await annotations.AnnotateAsync(
-            new OrderAnnotationContext(order, JsonSerializer.Deserialize(body, OrderJsonContext.Default.TabletOrder)!), now, ct));
+        OrderReleaseRequest? release = await records.AddAsync(order, body, now, ct);
         try
         {
-            // One SaveChanges is one transaction: the acceptance, its step and its release are kept together or not at all.
+            // One SaveChanges is one transaction: the acceptance, its step and its records are kept together or not at all.
             await db.SaveChangesAsync(ct);
         }
         catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || SqlServerErrors.IsUniqueViolation(error))
         {
             return false; // Another run accepted it first.
         }
-        logger.LogInformation("Order {OrderId} accepted at {AcceptedUtc} for its {CutOffUtc} cut-off; release {ReleaseId} is waiting to be sent.",
-            id, order.AcceptedUtc, order.DueUtc, release.Id);
+        if (release is null)
+            logger.LogInformation("Order {OrderId} accepted at {AcceptedUtc} for its {CutOffUtc} cut-off with every line removed; nothing is sent.",
+                id, order.AcceptedUtc, order.DueUtc);
+        else
+            logger.LogInformation("Order {OrderId} accepted at {AcceptedUtc} for its {CutOffUtc} cut-off; release {ReleaseId} is waiting to be sent.",
+                id, order.AcceptedUtc, order.DueUtc, release.Id);
         return true;
     }
 }

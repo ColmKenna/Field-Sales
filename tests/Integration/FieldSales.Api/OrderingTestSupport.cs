@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FieldSales.Api.Catalogue;
 using FieldSales.Api.Ordering;
+using FieldSales.Catalogue.Contracts;
 using FieldSales.Ordering.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -58,13 +59,22 @@ internal static class OrderingTestSupport
     }
 
     /// <summary>One acceptance run at the clock's time, against the company schedule, in its own context as the job's
-    /// scope would be.</summary>
-    public static async Task<OrderAcceptanceRun> AcceptDueAsync(OrderingDbContext db, TimeProvider clock, int newLocationOrders = 3)
+    /// scope would be. Availability comes from <paramref name="availability"/>, or the catalogue knows none of the products.</summary>
+    public static async Task<OrderAcceptanceRun> AcceptDueAsync(OrderingDbContext db, TimeProvider clock, int newLocationOrders = 3,
+        IOrderProductAvailability? availability = null)
     {
         await using OrderingDbContext own = Another(db);
-        return await new OrderAcceptance(own, Company, Annotations(own, newLocationOrders), clock, NullLogger<OrderAcceptance>.Instance)
+        return await new OrderAcceptance(own, Company, Records(own, availability, newLocationOrders), clock, NullLogger<OrderAcceptance>.Instance)
             .RunAsync(CancellationToken.None);
     }
+
+    /// <summary>Head office's decisions over <paramref name="own"/>, with availability as for <see cref="AcceptDueAsync"/>.</summary>
+    public static OrderDecisions Decisions(OrderingDbContext own, TimeProvider clock, IOrderProductAvailability? availability = null) =>
+        new(own, Records(own, availability), clock, NullLogger<OrderDecisions>.Instance);
+
+    /// <summary>What is recorded with an acceptance over <paramref name="db"/> (T-8.4.1).</summary>
+    public static OrderAcceptanceRecords Records(OrderingDbContext db, IOrderProductAvailability? availability = null, int newLocationOrders = 3) =>
+        new(db, availability ?? new UnknownProducts(), Annotations(db, newLocationOrders), NullLogger<OrderAcceptanceRecords>.Instance);
 
     /// <summary>The shipped annotators over <paramref name="db"/>, as the API registers them (T-7.4.1).</summary>
     public static OrderAnnotations Annotations(OrderingDbContext db, int newLocationOrders = 3) =>
@@ -81,12 +91,13 @@ internal static class OrderingTestSupport
     }
 
     /// <summary>Saves an Active product in <paramref name="catalogue"/> for each line of <paramref name="order"/> and returns the
-    /// order with its lines on those products.</summary>
+    /// order with its lines on those products. Names and codes are made unique, so several orders can share one catalogue.</summary>
     public static async Task<TabletOrder> OnProductsAsync(CatalogueDbContext catalogue, TabletOrder order)
     {
-        Category suncare = new CategoryTree([]).Add("Suncare");
+        string batch = Guid.NewGuid().ToString("N")[..8];
+        Category suncare = new CategoryTree([]).Add($"Suncare {batch}");
         Product[] products = [.. order.Lines.Select(line =>
-            Product.Create(line.ProductCode, line.ProductName, suncare.Id, line.Price.Amount, new DateOnly(2026, 9, 1)))];
+            Product.Create($"{line.ProductCode}-{batch}", line.ProductName, suncare.Id, line.Price.Amount, new DateOnly(2026, 9, 1)))];
         catalogue.Categories.Add(suncare);
         catalogue.Products.AddRange(products);
         await catalogue.SaveChangesAsync();
@@ -97,10 +108,32 @@ internal static class OrderingTestSupport
     public static Task SetAvailabilityAsync(CatalogueDbContext catalogue, Guid product, ProductAvailabilityState state) =>
         catalogue.Products.Where(item => item.Id == product).ExecuteUpdateAsync(set => set.SetProperty(item => item.AvailabilityState, state));
 
+    /// <summary>The API's catalogue reader on <paramref name="catalogue"/>'s catalog. Each read has its own context, as each
+    /// acceptance scope has, so overlapping runs can share it.</summary>
+    public static IOrderProductAvailability Availability(CatalogueDbContext catalogue) =>
+        new OwnContextAvailability(catalogue.Database.GetConnectionString()!);
+
     /// <summary>The captured line ids the order's warehouse release carries.</summary>
     public static async Task<Guid[]> ReleasedLineIdsAsync(OrderingDbContext db, Guid order)
     {
         string body = await db.ReleaseRequests.AsNoTracking().Where(request => request.OrderId == order).Select(request => request.Body).SingleAsync();
         return [.. JsonSerializer.Deserialize(body, WarehouseJsonContext.Default.WarehouseRelease)!.Lines.Select(line => line.LineId)];
+    }
+
+    /// <summary>A catalogue that knows none of the products, so every line is kept (WI-080 D9). Orders whose products' availability
+    /// doesn't matter to the test are accepted against it.</summary>
+    private sealed class UnknownProducts : IOrderProductAvailability
+    {
+        public Task<IReadOnlyDictionary<Guid, ProductAvailabilityFacts>> ReadAsync(IReadOnlyCollection<Guid> products, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, ProductAvailabilityFacts>>(new Dictionary<Guid, ProductAvailabilityFacts>());
+    }
+
+    private sealed class OwnContextAvailability(string connectionString) : IOrderProductAvailability
+    {
+        public async Task<IReadOnlyDictionary<Guid, ProductAvailabilityFacts>> ReadAsync(IReadOnlyCollection<Guid> products, CancellationToken ct)
+        {
+            await using CatalogueDbContext catalogue = new(new DbContextOptionsBuilder<CatalogueDbContext>().UseSqlServer(connectionString).Options);
+            return await new CatalogueOrderProductAvailability(catalogue).ReadAsync(products, ct);
+        }
     }
 }
