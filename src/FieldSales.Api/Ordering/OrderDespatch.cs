@@ -6,8 +6,8 @@ namespace FieldSales.Api.Ordering;
 /// value here and record despatches through the same rules, without changing the model (T-7.3.1, "feed-ready").</summary>
 public enum OrderDespatchSource { HeadOffice }
 
-/// <summary>How much of an Accepted order has gone: nothing yet, some of it, or every line in full. Derived from the order's
-/// despatches, never stored.</summary>
+/// <summary>How much of an Accepted order has gone: nothing yet, some of it, or every line still to supply in full. Derived from
+/// the order's despatches, never stored.</summary>
 public enum OrderFulfilmentState { NotSent, PartlySent, AllSent }
 
 /// <summary>What the warehouse sent against an order on one day: a dated record of quantities per line (T-7.3.1). An order may
@@ -72,8 +72,9 @@ public sealed record LineFulfilment(OrderLine Line, IReadOnlyList<SentQuantity> 
 /// <summary>A despatch head office (or later a feed) wants to record: the day it went and what was sent for each line.</summary>
 public sealed record DespatchEntry(DateOnly DespatchedOn, IReadOnlyList<(Guid LineId, decimal Quantity)> Lines);
 
-/// <summary>An Accepted order's lines with what has been sent against each, and the rules for recording another despatch
-/// (T-7.3.1, HO-US-004).</summary>
+/// <summary>An Accepted order's lines still to supply with what has been sent against each, and the rules for recording another
+/// despatch (T-7.3.1, HO-US-004). A line removed at acceptance isn't one of them (WI-080 D10), so the rest can reach All sent.
+/// </summary>
 public sealed class OrderFulfilment
 {
     /// <summary>The most decimal places a typed quantity may have (WI-072 Q7). Sending a line's whole outstanding quantity is
@@ -95,7 +96,9 @@ public sealed class OrderFulfilment
     /// line a new id, so this only guards against a malformed order.</summary>
     public bool HasDistinctLines { get; }
 
-    public OrderFulfilmentState State => Lines.All(line => line.Outstanding <= 0) ? OrderFulfilmentState.AllSent
+    /// <summary>An order with no line left to supply (every one was removed at acceptance, WI-080 D2) has sent nothing, so it is
+    /// Not sent rather than All sent.</summary>
+    public OrderFulfilmentState State => Lines.Count > 0 && Lines.All(line => line.Outstanding <= 0) ? OrderFulfilmentState.AllSent
         : Lines.Any(line => line.TotalSent > 0) ? OrderFulfilmentState.PartlySent
         : OrderFulfilmentState.NotSent;
 

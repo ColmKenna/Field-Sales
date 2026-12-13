@@ -48,4 +48,9 @@ public sealed class OrderRemovedLine
             RemovedUtc = removedUtc.ToUniversalTime()
         };
     }
+
+    /// <summary>The captured lines still to be supplied, in captured order: every one but those <paramref name="removed"/> at
+    /// acceptance. "Total accepted", despatch and what is outstanding count only these (WI-080 D10).</summary>
+    public static IReadOnlyList<OrderLine> Supplied(IReadOnlyList<OrderLine> captured, IReadOnlySet<Guid> removed) =>
+        removed.Count == 0 ? captured : [.. captured.Where(line => !removed.Contains(line.Id))];
 }

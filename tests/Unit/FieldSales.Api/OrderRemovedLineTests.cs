@@ -44,6 +44,16 @@ public sealed class OrderRemovedLineTests
         Assert.Throws<ArgumentOutOfRangeException>(() => OrderRemovedLine.Of(order, line, NotOrderableReason.TemporarilyUnavailable, CutOff));
     }
 
+    [Fact] // D10
+    public void Should_KeepEveryLineButTheRemovedOnesInCapturedOrder_When_WorkingOutWhatIsStillToSupply()
+    {
+        OrderLine[] captured = [Line(), Line(), Line()];
+
+        Assert.Equal([captured[0], captured[2]], OrderRemovedLine.Supplied(captured, new HashSet<Guid> { captured[1].Id }));
+        Assert.Same(captured, OrderRemovedLine.Supplied(captured, new HashSet<Guid>()));
+        Assert.Empty(OrderRemovedLine.Supplied(captured, captured.Select(line => line.Id).ToHashSet()));
+    }
+
     private static OrderLine Line() => new(Guid.NewGuid(), Guid.NewGuid(), "SUN-30", "SPF30 Sun Lotion 200ml", 12m, "Each",
         new OrderLinePrice(8.95m, OrderContract.BasePriceKind, OrderContract.BasePriceLabel, []), new OrderSnapshotRef("1.2", CutOff));
 }

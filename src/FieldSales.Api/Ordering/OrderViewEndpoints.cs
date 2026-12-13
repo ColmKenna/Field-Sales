@@ -160,8 +160,8 @@ public static partial class OrderViewEndpoints
     }
 
     /// <summary>The order record (H-02): who captured it, when it was received and accepted, the notes recorded at its acceptance
-    /// (T-7.4.1), its lines as captured and both totals. Removed lines arrive with E8, so until then the accepted total is the
-    /// captured one.</summary>
+    /// (T-7.4.1), its lines as captured and both totals. A line removed at acceptance because its product can no longer be supplied
+    /// (T-8.4.1) counts in neither the accepted total nor what the warehouse owes.</summary>
     private static async Task<IResult> ReadAsync(Guid id, OrderingDbContext db, DirectoryDbContext directory, HttpContext http,
         IStaffDirectory staff, ILogger<OrderListItem> logger, CancellationToken cancellationToken)
     {
@@ -183,21 +183,35 @@ public static partial class OrderViewEndpoints
         OrderDecisionRecord? Decision(string? text, string? subject, DateTimeOffset? at) =>
             text is not null && subject is not null && at is { } time ? new(text, Name(subject), time) : null;
 
-        // What the warehouse has sent against an Accepted order's lines (T-7.3.1).
-        OrderFulfilment? fulfilment = order.Status == OrderLifecycleStatus.Accepted
-            ? OrderFulfilment.From(Lines(order.Body), await db.Despatches.AsNoTracking().Include(despatch => despatch.Lines)
+        bool accepted = order.Status == OrderLifecycleStatus.Accepted;
+        IReadOnlyList<OrderLine> captured = Lines(order.Body);
+        // Lines are only ever removed when the order is accepted.
+        HashSet<Guid> removed = accepted
+            ? [.. await db.OrderRemovedLines.AsNoTracking().Where(line => line.OrderId == id).Select(line => line.LineId)
+                .ToArrayAsync(cancellationToken)]
+            : [];
+        IReadOnlyList<OrderLine> supplied = OrderRemovedLine.Supplied(captured, removed);
+        // What the warehouse has sent against an Accepted order's lines still to supply (T-7.3.1).
+        OrderFulfilment? fulfilment = accepted
+            ? OrderFulfilment.From(supplied, await db.Despatches.AsNoTracking().Include(despatch => despatch.Lines)
                 .Where(despatch => despatch.OrderId == id).ToArrayAsync(cancellationToken))
             : null;
-        OrderRecordLine[] lines = [.. Lines(order.Body).Select((line, index) => new OrderRecordLine(line.ProductCode, line.ProductName,
-            line.Quantity, line.Unit, line.Price.Amount, line.Price.Label, Amount(line),
-            fulfilment is null ? null : Sent(fulfilment.Lines[index]), fulfilment?.Lines[index].Outstanding))];
-        decimal total = lines.Sum(line => line.Amount);
+        List<OrderRecordLine> lines = [];
+        int next = 0;
+        foreach (OrderLine line in captured)
+        {
+            // The figures follow the lines still to supply in captured order, matched by position because an order received
+            // before line ids were checked can repeat one. A removed line has none.
+            LineFulfilment? figures = fulfilment is null || removed.Contains(line.Id) ? null : fulfilment.Lines[next++];
+            lines.Add(new OrderRecordLine(line.ProductCode, line.ProductName, line.Quantity, line.Unit, line.Price.Amount, line.Price.Label,
+                Amount(line), figures is null ? null : Sent(figures), figures?.Outstanding));
+        }
         // The notes recorded at acceptance, most consequential first (T-7.4.1, H2.7).
         string[] notes = await db.OrderAnnotations.AsNoTracking().Where(note => note.OrderId == id).OrderBy(note => note.Position)
             .Select(note => note.Text).ToArrayAsync(cancellationToken);
         return Results.Ok(new OrderRecord(id, OrderViewContract.Reference(id), LocationName(locations, order.LocationId),
             Name(order.CapturingRep), order.TakenOn, order.ReceivedUtc, order.Status.ToString(),
-            order.DueUtc, order.AcceptedUtc, notes, lines, total, order.Status == OrderLifecycleStatus.Accepted ? total : null,
+            order.DueUtc, order.AcceptedUtc, notes, lines, Total(captured), accepted ? Total(supplied) : null,
             Decision(order.HoldNote, order.HeldBy, order.HeldUtc),
             Decision(order.RejectionReason, order.RejectedBy, order.RejectedUtc),
             fulfilment is { AnythingOutstanding: true, HasDistinctLines: true }

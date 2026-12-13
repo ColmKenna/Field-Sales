@@ -55,7 +55,8 @@ public sealed record DespatchFormLine(Guid LineId, string ProductCode, string Pr
     IReadOnlyList<OrderLineSent> Sent, decimal Outstanding);
 
 /// <summary>What H-03 needs to record a despatch: the order, whether it can take one now (it is Accepted), the business day
-/// today, which the date defaults to, the day it was accepted, the earliest date allowed, and its lines.</summary>
+/// today, which the date defaults to, the day it was accepted, the earliest date allowed, and its lines still to supply. A line
+/// removed at acceptance isn't one (T-8.4.1).</summary>
 public sealed record DespatchForm(Guid Id, string Reference, string Location, string Status, string? Fulfilment, DateOnly Today,
     DateOnly? AcceptedOn, IReadOnlyList<DespatchFormLine> Lines);
 
@@ -102,15 +103,16 @@ public sealed record HeldOrderList(int Page, int Total, IReadOnlyList<HeldOrderI
 /// <summary>A line as captured: quantity in <see cref="Unit"/> at <see cref="Price"/>, which came from
 /// <see cref="PriceLabel"/>.</summary>
 /// <remarks>Once the order is Accepted, <see cref="Sent"/> lists what the warehouse has sent against the line in date order and
-/// <see cref="Outstanding"/> what is left (T-7.3.1); both are empty before then.</remarks>
+/// <see cref="Outstanding"/> what is left (T-7.3.1); both are empty before then, and for a line removed at acceptance (T-8.4.1).
+/// </remarks>
 public sealed record OrderRecordLine(string ProductCode, string ProductName, decimal Quantity, string Unit, decimal Price,
     string PriceLabel, decimal Amount, IReadOnlyList<OrderLineSent>? Sent = null, decimal? Outstanding = null);
 
 /// <summary>An order as head office reads it on H-02: who captured it and when, what happened to it, its notes as sentences,
-/// its lines as captured and both totals. <see cref="TotalAccepted"/> is empty until the order is accepted. <see cref="Hold"/> and
-/// <see cref="Rejection"/> are head office's hand decisions, kept once made; <see cref="Actions"/> names the decisions the order's
-/// status allows now (T-7.2.1). <see cref="Fulfilment"/> says how much of an Accepted order has gone (T-7.3.1), and is empty for
-/// any other.</summary>
+/// its lines as captured and both totals. <see cref="TotalAccepted"/> is empty until the order is accepted, and leaves out any line
+/// removed at acceptance (T-8.4.1). <see cref="Hold"/> and <see cref="Rejection"/> are head office's hand decisions, kept once
+/// made; <see cref="Actions"/> names the decisions the order's status allows now (T-7.2.1). <see cref="Fulfilment"/> says how
+/// much of an Accepted order has gone (T-7.3.1), and is empty for any other.</summary>
 public sealed record OrderRecord(Guid Id, string Reference, string Location, string CapturedBy, DateOnly TakenOn,
     DateTimeOffset ReceivedUtc, string Status, DateTimeOffset? DueUtc, DateTimeOffset? AcceptedUtc, IReadOnlyList<string> Notes,
     IReadOnlyList<OrderRecordLine> Lines, decimal TotalAsCaptured, decimal? TotalAccepted, OrderDecisionRecord? Hold = null,
