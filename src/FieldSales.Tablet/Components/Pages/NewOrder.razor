@@ -252,10 +252,10 @@
     private CallDraft? Draft => rep is not null && CallFor is { } call
         ? Tablet.CallDrafts.ReadCall(rep, Tablet.SessionVersion, LocationId, call) : null;
 
-    /// <summary>Each Low item's state, worked out from the Call and the order as it is now (D5).</summary>
-    private LowList Low => Draft is { } draft ? draft.Low(order)
-        : savedCall is { } call && call.Id == CallFor ? LowItems.Of(call.StockEntries ?? [], order, [])
-        : CallFor is null && carried is { } gaps ? LowItems.Carried(gaps, order) : LowList.None;
+    /// <summary>Each Low item's state, worked out from the Call, the order as it is now, and today's availability (D5, T-8.3.2).</summary>
+    private LowList Low => Draft is { } draft ? draft.Low(order, index)
+        : savedCall is { } call && call.Id == CallFor ? LowItems.Of(call.StockEntries ?? [], order, [], index)
+        : CallFor is null && carried is { } gaps ? LowItems.Carried(gaps, order, index) : LowList.None;
 
     private bool HasCall => Draft is not null || (savedCall is { } call && call.Id == CallFor);
 
@@ -429,13 +429,13 @@
                     <li class="low-item" @key="item.Entry.ProductId" data-low-item="@($"{item.Entry.ProductName}: {item.StateText}")">
                         <div class="low-item-text">
                             <strong>@item.Entry.ProductName</strong>
-                            @Availability(index?.Find(item.Entry.ProductId)?.Availability)
+                            @Availability(index?.Find(item.Entry.ProductId)?.Availability, captured: item.State == LowItemState.Added)
                             <span class="low-detail">@item.Detail</span>
                         </div>
-                        <span class="@(item.State == LowItemState.NotAdded ? "low-state low-open" : "low-state")">@item.StateText</span>
+                        <span class="@(item.State is LowItemState.NotAdded or LowItemState.CantAdd ? "low-state low-open" : "low-state")">@item.StateText</span>
                         @if (item.CanAdd && index?.Find(item.Entry.ProductId) is { } product)
                         {
-                            <button type="button" class="secondary" aria-label="@($"Add {item.Entry.ProductName} to order")" disabled="@(busy || !product.Availability.IsOrderable)"
+                            <button type="button" class="secondary" aria-label="@($"Add {item.Entry.ProductName} to order")" disabled="@busy"
                                     @onclick="() => OpenLow(item, product)">Add</button>
                         }
                         else if (item.CanAdd) { <span class="captured-line-notice">@OrderStore.NoLongerAvailable</span> }
