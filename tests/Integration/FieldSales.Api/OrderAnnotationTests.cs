@@ -2,7 +2,6 @@ using FieldSales.Api.Ordering;
 using FieldSales.Ordering.Contracts;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
 namespace FieldSales.Api.Tests;
@@ -219,7 +218,7 @@ public sealed class OrderAnnotationTests(SqlServerFixture sql)
         Func<OrderDecisions, Task<OrderDecisionOutcome>> decide)
     {
         await using OrderingDbContext own = OrderingTestSupport.Another(db);
-        return await decide(new OrderDecisions(own, OrderingTestSupport.Annotations(own), clock, NullLogger<OrderDecisions>.Instance));
+        return await decide(OrderingTestSupport.Decisions(own, clock));
     }
 
     private static Task<string[]> NotesAsync(OrderingDbContext db, Guid id) =>

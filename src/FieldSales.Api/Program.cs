@@ -59,6 +59,9 @@ builder.Services.AddOptions<OrderAnnotationOptions>().Bind(builder.Configuration
 builder.Services.AddScoped<IOrderAnnotator, NewLocationAnnotator>();
 builder.Services.AddScoped<IOrderAnnotator, RepFlaggedAnnotator>();
 builder.Services.AddScoped<OrderAnnotations>();
+// T-8.4.1: accepting an order removes lines whose products are gone for good, reading availability from the catalogue.
+builder.Services.AddScoped<IOrderProductAvailability, CatalogueOrderProductAvailability>();
+builder.Services.AddScoped<OrderAcceptanceRecords>();
 builder.Services.AddHostedService<OrderAcceptanceWorker>();
 builder.Services.AddScoped<WarehouseReleaseSender>();
 builder.Services.AddHostedService<WarehouseReleaseWorker>();

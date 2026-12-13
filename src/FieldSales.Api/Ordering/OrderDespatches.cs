@@ -13,8 +13,8 @@ public sealed record OrderDespatchResult(OrderDespatchOutcome Outcome, IReadOnly
     public static OrderDespatchResult Of(OrderDespatchOutcome outcome) => new(outcome, new Dictionary<string, string>());
 }
 
-/// <summary>An order as despatch recording reads it: its status, the business day it was accepted, today, its lines with what has
-/// been sent against each, and the number of the last despatch that was read with them (0 for none).</summary>
+/// <summary>An order as despatch recording reads it: its status, the business day it was accepted, today, its lines still to supply
+/// with what has been sent against each, and the number of the last despatch that was read with them (0 for none).</summary>
 public sealed record OrderDespatchState(OrderLifecycleStatus Status, DateOnly? AcceptedOn, DateOnly Today, OrderFulfilment Fulfilment,
     int LastNumber);
 
@@ -36,8 +36,11 @@ public sealed class OrderDespatches(OrderingDbContext db, OrderCutOffSchedule sc
         if (order is null) return null;
         OrderDespatch[] despatches = await db.Despatches.AsNoTracking().Include(despatch => despatch.Lines)
             .Where(despatch => despatch.OrderId == id).ToArrayAsync(ct);
+        // A line removed at acceptance is never sent, so it is neither offered nor outstanding (WI-080 D10).
+        HashSet<Guid> removed = [.. await db.OrderRemovedLines.AsNoTracking().Where(line => line.OrderId == id)
+            .Select(line => line.LineId).ToArrayAsync(ct)];
         return new OrderDespatchState(order.Status, order.AcceptedUtc is { } accepted ? BusinessDay(accepted) : null,
-            BusinessDay(clock.GetUtcNow()), OrderFulfilment.From(Lines(order.Body), despatches),
+            BusinessDay(clock.GetUtcNow()), OrderFulfilment.From(OrderRemovedLine.Supplied(Lines(order.Body), removed), despatches),
             despatches.Length == 0 ? 0 : despatches.Max(despatch => despatch.Number));
     }
 

@@ -273,6 +273,46 @@ namespace FieldSales.Api.Ordering.Migrations
                         });
                 });
 
+            modelBuilder.Entity("FieldSales.Api.Ordering.OrderRemovedLine", b =>
+                {
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("LineId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<string>("ReasonText")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTimeOffset>("RemovedUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("ToldUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("OrderId", "LineId");
+
+                    b.ToTable("OrderRemovedLines", null, t =>
+                        {
+                            t.HasTrigger("TR_OrderRemovedLines_Record");
+
+                            t.HasCheckConstraint("CK_OrderRemovedLines_Line", "[LineId] <> '00000000-0000-0000-0000-000000000000' AND [ProductId] <> '00000000-0000-0000-0000-000000000000'\nAND [Reason] IN ('Retired', 'NoActiveRange') AND LEN([ReasonText]) > 0 AND DATEPART(TZOFFSET, [RemovedUtc]) = 0\nAND ([ToldUtc] IS NULL OR DATEPART(TZOFFSET, [ToldUtc]) = 0)");
+                        });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
+                });
+
             modelBuilder.Entity("FieldSales.Api.Ordering.ReceivedCall", b =>
                 {
                     b.Property<Guid>("Id")
@@ -581,6 +621,15 @@ namespace FieldSales.Api.Ordering.Migrations
                     b.HasOne("FieldSales.Api.Ordering.ReceivedOrder", null)
                         .WithOne()
                         .HasForeignKey("FieldSales.Api.Ordering.OrderReleaseRequest", "OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FieldSales.Api.Ordering.OrderRemovedLine", b =>
+                {
+                    b.HasOne("FieldSales.Api.Ordering.ReceivedOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

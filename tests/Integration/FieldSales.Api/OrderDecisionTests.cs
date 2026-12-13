@@ -1,6 +1,5 @@
 using FieldSales.Api.Ordering;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 
 namespace FieldSales.Api.Tests;
@@ -157,7 +156,7 @@ public sealed class OrderDecisionTests(SqlServerFixture sql)
         Func<OrderDecisions, Task<OrderDecisionOutcome>> decide)
     {
         await using OrderingDbContext own = OrderingTestSupport.Another(db);
-        return await decide(new OrderDecisions(own, OrderingTestSupport.Annotations(own), clock, NullLogger<OrderDecisions>.Instance));
+        return await decide(OrderingTestSupport.Decisions(own, clock));
     }
 
     private static async Task<OrderLifecycleStatus> StatusAsync(OrderingDbContext db, Guid id) =>

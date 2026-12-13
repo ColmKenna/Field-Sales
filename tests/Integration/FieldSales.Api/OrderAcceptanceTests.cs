@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using FieldSales.Api.Catalogue;
 using FieldSales.Api.Ordering;
 using FieldSales.Ordering.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -207,7 +208,8 @@ public sealed class OrderAcceptanceTests(SqlServerFixture sql)
         clock.SetUtcNow(Utc("2026-12-10T16:05:00Z"));
         await OrderingTestSupport.ReceiveAsync(db, friday, clock, acceptance: true);
         clock.SetUtcNow(Utc("2026-12-10T16:20:00Z"));
-        await using ServiceProvider services = JobServices(db, clock);
+        await using CatalogueDbContext catalogue = await OrderingTestSupport.CatalogueAsync(sql, Owner);
+        await using ServiceProvider services = JobServices(db, catalogue, clock);
         OrderAcceptanceWorker worker = Worker(services, clock, enabled: true);
 
         await worker.StartAsync(CancellationToken.None);
@@ -230,7 +232,8 @@ public sealed class OrderAcceptanceTests(SqlServerFixture sql)
         Guid id = Guid.NewGuid();
         await OrderingTestSupport.ReceiveAsync(db, id, clock, acceptance: true);
         clock.SetUtcNow(Utc("2026-12-10T16:20:00Z"));
-        await using ServiceProvider services = JobServices(db, clock);
+        await using CatalogueDbContext catalogue = await OrderingTestSupport.CatalogueAsync(sql, Owner);
+        await using ServiceProvider services = JobServices(db, catalogue, clock);
         OrderAcceptanceWorker worker = Worker(services, clock, enabled: false);
 
         await worker.StartAsync(CancellationToken.None);
@@ -241,19 +244,22 @@ public sealed class OrderAcceptanceTests(SqlServerFixture sql)
         await worker.StopAsync(CancellationToken.None);
     }
 
-    // The job's own services, as the API registers them, on the test's catalog and clock.
-    private static ServiceProvider JobServices(OrderingDbContext db, TimeProvider clock)
+    // The job's own services, as the API registers them, on the test's catalogs and clock.
+    private static ServiceProvider JobServices(OrderingDbContext db, CatalogueDbContext catalogue, TimeProvider clock)
     {
-        string connection = db.Database.GetConnectionString()!;
+        string connection = db.Database.GetConnectionString()!, catalogueConnection = catalogue.Database.GetConnectionString()!;
         ServiceCollection services = new();
         services.AddLogging();
         services.AddDbContext<OrderingDbContext>(options => options.UseSqlServer(connection));
+        services.AddDbContext<CatalogueDbContext>(options => options.UseSqlServer(catalogueConnection));
         services.AddSingleton(OrderingTestSupport.Company);
         services.AddSingleton(clock);
         services.AddOptions<OrderAnnotationOptions>();
         services.AddScoped<IOrderAnnotator, NewLocationAnnotator>();
         services.AddScoped<IOrderAnnotator, RepFlaggedAnnotator>();
         services.AddScoped<OrderAnnotations>();
+        services.AddScoped<IOrderProductAvailability, CatalogueOrderProductAvailability>();
+        services.AddScoped<OrderAcceptanceRecords>();
         services.AddScoped<OrderAcceptance>();
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }

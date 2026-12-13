@@ -26,7 +26,10 @@ public sealed class DespatchModel(CatalogueApiClient api) : PageModel
     /// <summary>Why nothing can be recorded, when that is so.</summary>
     public string? CannotRecord => Form.Status != OrderViewContract.Accepted
         ? "Only an accepted order can have a despatch recorded."
-        : CanRecord ? null : "Everything on this order has been sent.";
+        : CanRecord ? null
+        // An accepted order lists only the lines still to supply, so none means each was removed at acceptance (WI-080 D2).
+        : Form.Lines.Count == 0 ? "Nothing is left to send: every line on this order was removed when it was accepted."
+        : "Everything on this order has been sent.";
 
     public sealed class LineInput
     {

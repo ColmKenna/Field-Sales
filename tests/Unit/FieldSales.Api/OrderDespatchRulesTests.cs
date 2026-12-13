@@ -49,6 +49,15 @@ public sealed class OrderDespatchRulesTests
         Assert.Equal((true, true, false), (none.AnythingOutstanding, partly.AnythingOutstanding, all.AnythingOutstanding));
     }
 
+    [Fact] // WI-080 D2: every line was removed at acceptance
+    public void Should_ReadNotSentWithNothingOutstanding_When_NoLineIsLeftToSupply()
+    {
+        OrderFulfilment nothing = OrderFulfilment.From([], []);
+
+        Assert.Equal((OrderFulfilmentState.NotSent, OrderViewContract.NotSent, false),
+            (nothing.State, nothing.StateName, nothing.AnythingOutstanding));
+    }
+
     [Fact] // S4
     public void Should_RefuseWithOnlyNOutstanding_When_AQuantityExceedsTheLinesOutstanding()
     {

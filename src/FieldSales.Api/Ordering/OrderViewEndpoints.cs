@@ -160,8 +160,8 @@ public static partial class OrderViewEndpoints
     }
 
     /// <summary>The order record (H-02): who captured it, when it was received and accepted, the notes recorded at its acceptance
-    /// (T-7.4.1), its lines as captured and both totals. Removed lines arrive with E8, so until then the accepted total is the
-    /// captured one.</summary>
+    /// (T-7.4.1), its lines as captured and both totals. A line removed at acceptance because its product can no longer be supplied
+    /// (T-8.4.1) comes with its reason and counts in neither the accepted total nor what the warehouse owes.</summary>
     private static async Task<IResult> ReadAsync(Guid id, OrderingDbContext db, DirectoryDbContext directory, HttpContext http,
         IStaffDirectory staff, ILogger<OrderListItem> logger, CancellationToken cancellationToken)
     {
@@ -183,21 +183,42 @@ public static partial class OrderViewEndpoints
         OrderDecisionRecord? Decision(string? text, string? subject, DateTimeOffset? at) =>
             text is not null && subject is not null && at is { } time ? new(text, Name(subject), time) : null;
 
-        // What the warehouse has sent against an Accepted order's lines (T-7.3.1).
-        OrderFulfilment? fulfilment = order.Status == OrderLifecycleStatus.Accepted
-            ? OrderFulfilment.From(Lines(order.Body), await db.Despatches.AsNoTracking().Include(despatch => despatch.Lines)
+        bool accepted = order.Status == OrderLifecycleStatus.Accepted;
+        IReadOnlyList<OrderLine> captured = Lines(order.Body);
+        // Lines are only ever removed when the order is accepted. Each removed line's reason, in words, by line id.
+        Dictionary<Guid, string> removed = accepted
+            ? await db.OrderRemovedLines.AsNoTracking().Where(line => line.OrderId == id)
+                .Select(line => new { line.LineId, line.ReasonText })
+                .ToDictionaryAsync(line => line.LineId, line => line.ReasonText, cancellationToken)
+            : new Dictionary<Guid, string>();
+        IReadOnlyList<OrderLine> supplied = OrderRemovedLine.Supplied(captured, removed.Keys.ToHashSet());
+        // What the warehouse has sent against an Accepted order's lines still to supply (T-7.3.1).
+        OrderFulfilment? fulfilment = accepted
+            ? OrderFulfilment.From(supplied, await db.Despatches.AsNoTracking().Include(despatch => despatch.Lines)
                 .Where(despatch => despatch.OrderId == id).ToArrayAsync(cancellationToken))
             : null;
-        OrderRecordLine[] lines = [.. Lines(order.Body).Select((line, index) => new OrderRecordLine(line.ProductCode, line.ProductName,
-            line.Quantity, line.Unit, line.Price.Amount, line.Price.Label, Amount(line),
-            fulfilment is null ? null : Sent(fulfilment.Lines[index]), fulfilment?.Lines[index].Outstanding))];
-        decimal total = lines.Sum(line => line.Amount);
-        // The notes recorded at acceptance, most consequential first (T-7.4.1, H2.7).
-        string[] notes = await db.OrderAnnotations.AsNoTracking().Where(note => note.OrderId == id).OrderBy(note => note.Position)
-            .Select(note => note.Text).ToArrayAsync(cancellationToken);
+        List<OrderRecordLine> lines = [];
+        int next = 0;
+        foreach (OrderLine line in captured)
+        {
+            // The figures follow the lines still to supply in captured order, matched by position because an order received
+            // before line ids were checked can repeat one. A removed line has none.
+            string? removedReason = removed.GetValueOrDefault(line.Id);
+            LineFulfilment? figures = fulfilment is null || removedReason is not null ? null : fulfilment.Lines[next++];
+            lines.Add(new OrderRecordLine(line.ProductCode, line.ProductName, line.Quantity, line.Unit, line.Price.Amount, line.Price.Label,
+                Amount(line), figures is null ? null : Sent(figures), figures?.Outstanding, removedReason));
+        }
+        // The notes recorded at acceptance, most consequential first (T-7.4.1, H2.7). The note on removed lines names the rep, so
+        // it is written now and placed at its rank among them (WI-080 D7); recorded notes are positioned by rank.
+        var recorded = await db.OrderAnnotations.AsNoTracking().Where(note => note.OrderId == id).OrderBy(note => note.Position)
+            .Select(note => new { note.Rank, note.Text }).ToArrayAsync(cancellationToken);
+        List<string> notes = [.. recorded.Select(note => note.Text)];
+        if (removed.Count > 0)
+            notes.Insert(recorded.Count(note => note.Rank <= OrderAnnotationRank.UnavailableLine),
+                OrderRemovedLine.Note(removed.Count, Name(order.CapturingRep)));
         return Results.Ok(new OrderRecord(id, OrderViewContract.Reference(id), LocationName(locations, order.LocationId),
             Name(order.CapturingRep), order.TakenOn, order.ReceivedUtc, order.Status.ToString(),
-            order.DueUtc, order.AcceptedUtc, notes, lines, total, order.Status == OrderLifecycleStatus.Accepted ? total : null,
+            order.DueUtc, order.AcceptedUtc, notes, lines, Total(captured), accepted ? Total(supplied) : null,
             Decision(order.HoldNote, order.HeldBy, order.HeldUtc),
             Decision(order.RejectionReason, order.RejectedBy, order.RejectedUtc),
             fulfilment is { AnythingOutstanding: true, HasDistinctLines: true }

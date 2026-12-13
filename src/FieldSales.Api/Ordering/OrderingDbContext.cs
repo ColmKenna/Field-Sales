@@ -18,6 +18,9 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
     public const string OrderDespatchLinesAppendOnlyTrigger = "TR_OrderDespatchLines_AppendOnly";
     /// <summary>Refuses any change to or removal of an order annotation with error 51073 (created by its migration).</summary>
     public const string OrderAnnotationsAppendOnlyTrigger = "TR_OrderAnnotations_AppendOnly";
+    /// <summary>Refuses removing a removed-line record, or changing anything but its ToldUtc, with error 51074 (created by its
+    /// migration).</summary>
+    public const string OrderRemovedLinesRecordTrigger = "TR_OrderRemovedLines_Record";
 
     public DbSet<ReceivedWork> ReceivedWork => Set<ReceivedWork>();
     public DbSet<ReceivedOrder> Orders => Set<ReceivedOrder>();
@@ -27,6 +30,7 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
     public DbSet<OrderDespatch> Despatches => Set<OrderDespatch>();
     public DbSet<OrderDespatchLine> DespatchLines => Set<OrderDespatchLine>();
     public DbSet<OrderAnnotation> OrderAnnotations => Set<OrderAnnotation>();
+    public DbSet<OrderRemovedLine> OrderRemovedLines => Set<OrderRemovedLine>();
     public DbSet<ReceivedCall> Calls => Set<ReceivedCall>();
     public DbSet<ReceivedCallStockEntry> CallStockEntries => Set<ReceivedCallStockEntry>();
     public DbSet<ReceivedCallCompetitorNote> CallCompetitorNotes => Set<ReceivedCallCompetitorNote>();
@@ -186,6 +190,23 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
         annotations.Property(note => note.Kind).HasMaxLength(OrderAnnotation.MaximumKindLength).IsUnicode(false);
         annotations.Property(note => note.Text).HasMaxLength(OrderAnnotation.MaximumTextLength);
         annotations.HasOne<ReceivedOrder>().WithMany().HasForeignKey(note => note.OrderId).OnDelete(DeleteBehavior.Restrict);
+
+        // T-8.4.1: the captured lines removed at acceptance with their reason. A row is kept as recorded; only whether the rep has
+        // told the customer (ToldUtc, WI-081) changes.
+        var removedLines = modelBuilder.Entity<OrderRemovedLine>();
+        removedLines.ToTable("OrderRemovedLines", table =>
+        {
+            table.HasCheckConstraint("CK_OrderRemovedLines_Line", """
+                [LineId] <> '00000000-0000-0000-0000-000000000000' AND [ProductId] <> '00000000-0000-0000-0000-000000000000'
+                AND [Reason] IN ('Retired', 'NoActiveRange') AND LEN([ReasonText]) > 0 AND DATEPART(TZOFFSET, [RemovedUtc]) = 0
+                AND ([ToldUtc] IS NULL OR DATEPART(TZOFFSET, [ToldUtc]) = 0)
+                """.ReplaceLineEndings("\n"));
+            table.HasTrigger(OrderRemovedLinesRecordTrigger);
+        });
+        removedLines.HasKey(line => new { line.OrderId, line.LineId });
+        removedLines.Property(line => line.Reason).HasConversion<string>().HasMaxLength(20).IsUnicode(false);
+        removedLines.Property(line => line.ReasonText).HasMaxLength(OrderRemovedLine.MaximumReasonTextLength);
+        removedLines.HasOne<ReceivedOrder>().WithMany().HasForeignKey(line => line.OrderId).OnDelete(DeleteBehavior.Restrict);
 
         var calls = modelBuilder.Entity<ReceivedCall>();
         calls.ToTable("ReceivedCalls", table => table.HasCheckConstraint("CK_ReceivedCalls_Received", """
