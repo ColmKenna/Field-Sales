@@ -1,4 +1,6 @@
+using FieldSales.Api.Catalogue;
 using FieldSales.Api.Ordering;
+using FieldSales.Ordering.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -150,6 +152,28 @@ public sealed class OrderDecisionTests(SqlServerFixture sql)
         clock.SetUtcNow(Utc("2026-12-10T16:00:00Z"));
         Assert.Equal(new OrderAcceptanceRun(0, 1, 0, 0), await OrderingTestSupport.AcceptDueAsync(db, clock));
         Assert.Equal(2, await db.ReleaseRequests.CountAsync());
+    }
+
+    // WI-080 characterisation C4: before T-8.4.1 releasing a held order sends every captured line, even one whose product head
+    // office retired while it was held. WI-080 increment 3 replaces this with scenario 5 (D4).
+    [Fact]
+    public async Task Should_ReleaseEveryCapturedLine_When_AHeldOrdersProductWasRetired()
+    {
+        await using OrderingDbContext db = await OrderingTestSupport.MigratedAsync(sql, Owner);
+        await using CatalogueDbContext catalogue = await OrderingTestSupport.CatalogueAsync(sql, Owner);
+        FakeTimeProvider clock = new(Utc("2026-12-10T12:00:00Z"));
+        Guid id = Guid.NewGuid();
+        TabletOrder captured = await OrderingTestSupport.OnProductsAsync(catalogue, OrderingTestSupport.Order(id, (12m, "Each"), (6m, "Each")));
+        await OrderingTestSupport.ReceiveAsync(db, id, clock, acceptance: true, order: captured);
+        clock.SetUtcNow(Utc("2026-12-10T14:00:00Z"));
+        await DecideAsync(db, clock, decisions => decisions.HoldAsync(id, Note, "niamh", default));
+        await OrderingTestSupport.SetAvailabilityAsync(catalogue, captured.Lines[0].ProductId, ProductAvailabilityState.Unavailable);
+
+        clock.SetUtcNow(Utc("2026-12-10T14:30:00Z"));
+        OrderDecisionOutcome released = await DecideAsync(db, clock, decisions => decisions.ReleaseAsync(id, "orla", default));
+
+        Assert.Equal(OrderDecisionOutcome.Made, released);
+        Assert.Equal(captured.Lines.Select(line => line.Id), await OrderingTestSupport.ReleasedLineIdsAsync(db, id));
     }
 
     // In its own context, as each API request has.

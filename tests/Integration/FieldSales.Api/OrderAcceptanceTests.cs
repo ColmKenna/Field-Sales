@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using FieldSales.Api.Catalogue;
 using FieldSales.Api.Ordering;
 using FieldSales.Ordering.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -89,6 +90,26 @@ public sealed class OrderAcceptanceTests(SqlServerFixture sql)
             (release.ReleaseId, release.OrderId, release.DeliveryLocationId, release.OrderedById, release.TakenOn));
         Assert.Equal(captured.Lines.Select(line => (line.Id, line.ProductId, line.ProductCode, line.Quantity, line.Unit)),
             release.Lines.Select(line => (line.LineId, line.ProductId, line.ProductCode, line.Quantity, line.Unit)));
+    }
+
+    // WI-080 characterisation C2: before T-8.4.1 the cut-off releases every captured line, even one whose product head office
+    // retired after the rep captured it. WI-080 increment 3 replaces this with the removal scenarios.
+    [Fact]
+    public async Task Should_ReleaseEveryCapturedLine_When_AProductWasRetiredAfterCapture()
+    {
+        await using OrderingDbContext db = await OrderingTestSupport.MigratedAsync(sql, Owner);
+        await using CatalogueDbContext catalogue = await OrderingTestSupport.CatalogueAsync(sql, Owner);
+        FakeTimeProvider clock = new(Utc("2026-12-10T12:00:00Z"));
+        Guid id = Guid.NewGuid();
+        TabletOrder captured = await OrderingTestSupport.OnProductsAsync(catalogue, OrderingTestSupport.Order(id, (12m, "Each"), (6m, "Each")));
+        await OrderingTestSupport.ReceiveAsync(db, id, clock, acceptance: true, order: captured);
+        await OrderingTestSupport.SetAvailabilityAsync(catalogue, captured.Lines[1].ProductId, ProductAvailabilityState.Unavailable);
+        clock.SetUtcNow(Utc("2026-12-10T16:00:00Z"));
+
+        OrderAcceptanceRun run = await OrderingTestSupport.AcceptDueAsync(db, clock);
+
+        Assert.Equal(new OrderAcceptanceRun(0, 1, 0, 0), run);
+        Assert.Equal(captured.Lines.Select(line => line.Id), await OrderingTestSupport.ReleasedLineIdsAsync(db, id));
     }
 
     [Fact] // A2

@@ -711,3 +711,29 @@ undecided).
 ## WI-032 completion and startup speed (2026-10-27, developer)
 
 - WI-032 accepted and marked `done`. The cold-open speed is deferred: "If I find the speed an issue later I will tackle it then." No further startup work is planned in this card.
+
+## WI-080 unavailable lines at the cut-off (2026-12-13, developer, plan approval)
+
+The developer replied **Approved** to the WI-080 plan: decisions D1–D10 as recommended and the draft scenario list
+(characterisation C1–C4, scenarios 1–14). Applies to WI-080 (T-8.4.1) and the items it feeds (WI-081, WI-082, WI-156).
+
+- **D1, MI-46 (closed):** a Temporarily Unavailable line is kept and released in full at the cut-off (US-008b S6
+  "still process"). The warehouse short-ships and the shortfall comes back as a partial despatch. Only reasons that
+  mean the product is gone for good remove a line: Retired now, No active range when E9 lands. An exhausted Run-out is
+  Oversold and is routed (WI-096), not removed.
+- **D2:** when every line is removed the order is still accepted (never rejected: H2.9, BR-NEW-006). No warehouse
+  release is created and no despatch is offered.
+- **D3:** a release never contains a removed line.
+- **D4:** a held order's lines are judged at Release (H2.9 applies the automatic dispositions then). Nothing is removed
+  while an order is Pending.
+- **D5:** one row per removed line: order, line id, product id, reason kind, reason words, removed time and `ToldUtc`
+  (null = the rep has not told the customer; WI-081 sets and clears it). Quantity and value are read from the captured
+  line. The table refuses deletes and refuses changes to anything except `ToldUtc`.
+- **D6:** reason words "no longer available" (Retired) and "no longer in an active range" (E9). H-02 line:
+  "(x) Not supplied — no longer available. Removed automatically.", with no price or amount.
+- **D7:** H-02 note "1 line could not be supplied and was removed — <rep> prompted to tell the customer" ("2 lines …
+  were removed"), composed when H-02 is read from the removal rows and the capturing rep's name, ranked 20
+  (Unavailable line) among the stored notes. The acceptance job has no user token, so it cannot resolve the name.
+- **D8:** if availability cannot be read, the order stays Pending and the next run retries (fail closed).
+- **D9:** a product the catalogue does not know keeps its line, and a warning is logged.
+- **D10:** despatch recording and the sent/outstanding figures ignore removed lines, so an order can reach All sent.

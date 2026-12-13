@@ -1,4 +1,5 @@
 using System.Text.Json;
+using FieldSales.Api.Catalogue;
 using FieldSales.Api.Ordering;
 using FieldSales.Ordering.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -70,4 +71,36 @@ internal static class OrderingTestSupport
         new([new NewLocationAnnotator(db, Options.Create(new OrderAnnotationOptions { NewLocationOrders = newLocationOrders })),
             new RepFlaggedAnnotator()],
             NullLogger<OrderAnnotations>.Instance);
+
+    /// <summary>A fresh Catalogue catalog, for orders whose products' availability matters (WI-080).</summary>
+    public static async Task<CatalogueDbContext> CatalogueAsync(SqlServerFixture sql, string owner)
+    {
+        CatalogueDbContext catalogue = new(new DbContextOptionsBuilder<CatalogueDbContext>().UseSqlServer(sql.CreateConnectionString(owner)).Options);
+        await catalogue.Database.MigrateAsync();
+        return catalogue;
+    }
+
+    /// <summary>Saves an Active product in <paramref name="catalogue"/> for each line of <paramref name="order"/> and returns the
+    /// order with its lines on those products.</summary>
+    public static async Task<TabletOrder> OnProductsAsync(CatalogueDbContext catalogue, TabletOrder order)
+    {
+        Category suncare = new CategoryTree([]).Add("Suncare");
+        Product[] products = [.. order.Lines.Select(line =>
+            Product.Create(line.ProductCode, line.ProductName, suncare.Id, line.Price.Amount, new DateOnly(2026, 9, 1)))];
+        catalogue.Categories.Add(suncare);
+        catalogue.Products.AddRange(products);
+        await catalogue.SaveChangesAsync();
+        return order with { Lines = [.. order.Lines.Zip(products, (line, product) => line with { ProductId = product.Id })] };
+    }
+
+    /// <summary>Head office changes the product's availability, for instance retiring it (WI-076, WI-077).</summary>
+    public static Task SetAvailabilityAsync(CatalogueDbContext catalogue, Guid product, ProductAvailabilityState state) =>
+        catalogue.Products.Where(item => item.Id == product).ExecuteUpdateAsync(set => set.SetProperty(item => item.AvailabilityState, state));
+
+    /// <summary>The captured line ids the order's warehouse release carries.</summary>
+    public static async Task<Guid[]> ReleasedLineIdsAsync(OrderingDbContext db, Guid order)
+    {
+        string body = await db.ReleaseRequests.AsNoTracking().Where(request => request.OrderId == order).Select(request => request.Body).SingleAsync();
+        return [.. JsonSerializer.Deserialize(body, WarehouseJsonContext.Default.WarehouseRelease)!.Lines.Select(line => line.LineId)];
+    }
 }
