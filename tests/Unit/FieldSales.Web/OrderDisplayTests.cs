@@ -4,6 +4,7 @@ using FieldSales.Web.Pages.HeadOffice.Orders;
 namespace FieldSales.Web.Tests;
 
 // WI-071 (T-7.2.2): how long an order has been held, as H-06 reads it. WI-072 (T-7.3.1): what has gone of a line, as H-02 reads it.
+// WI-080 (T-8.4.1): a line removed at acceptance, as H-02 reads it.
 [Trait("Category", "Unit")]
 public sealed class OrderDisplayTests
 {
@@ -17,6 +18,10 @@ public sealed class OrderDisplayTests
     [InlineData(0, "1m")]
     public void Should_ReadHowLongTheOrderHasBeenHeld_When_ShownOnH06(int minutes, string expected) =>
         Assert.Equal(expected, OrderDisplay.HeldFor(TimeSpan.FromMinutes(minutes)));
+    [Fact] // WI-080 D6
+    public void Should_SayTheLineWasNotSuppliedAndWhy_When_ALineWasRemovedAtAcceptance() =>
+        Assert.Equal("Not supplied — no longer available. Removed automatically.", OrderDisplay.NotSupplied("no longer available"));
+
     [Fact] // S2 and S3
     public void Should_StackDespatchesWithMiddleDots_When_ALineWasSentTwice()
     {

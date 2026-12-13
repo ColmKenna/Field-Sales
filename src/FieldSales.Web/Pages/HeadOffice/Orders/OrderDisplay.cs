@@ -46,6 +46,10 @@ public static class OrderDisplay
         return outstanding > 0 ? $"{history}, {Number(outstanding)} outstanding" : history;
     }
 
+    /// <summary>A line removed at acceptance, in place of its price and amount (WI-080 D6): "Not supplied — no longer available.
+    /// Removed automatically."</summary>
+    public static string NotSupplied(string reason) => $"Not supplied — {reason}. Removed automatically.";
+
     /// <summary>Each despatch of a line in date order: "24 sent 12 Oct · 12 sent 19 Oct".</summary>
     public static string SentHistory(IReadOnlyList<OrderLineSent> sent) =>
         string.Join(" · ", sent.Select(entry => $"{Number(entry.Quantity)} sent {entry.On.ToString("d MMM", CultureInfo.InvariantCulture)}"));

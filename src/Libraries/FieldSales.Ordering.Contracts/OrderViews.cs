@@ -103,10 +103,12 @@ public sealed record HeldOrderList(int Page, int Total, IReadOnlyList<HeldOrderI
 /// <summary>A line as captured: quantity in <see cref="Unit"/> at <see cref="Price"/>, which came from
 /// <see cref="PriceLabel"/>.</summary>
 /// <remarks>Once the order is Accepted, <see cref="Sent"/> lists what the warehouse has sent against the line in date order and
-/// <see cref="Outstanding"/> what is left (T-7.3.1); both are empty before then, and for a line removed at acceptance (T-8.4.1).
-/// </remarks>
+/// <see cref="Outstanding"/> what is left (T-7.3.1); both are empty before then. <see cref="RemovedReason"/> says, in words, why a
+/// line was removed at acceptance ("no longer available", T-8.4.1); such a line has no despatch figures, and its
+/// <see cref="Amount"/> counts only in the captured total.</remarks>
 public sealed record OrderRecordLine(string ProductCode, string ProductName, decimal Quantity, string Unit, decimal Price,
-    string PriceLabel, decimal Amount, IReadOnlyList<OrderLineSent>? Sent = null, decimal? Outstanding = null);
+    string PriceLabel, decimal Amount, IReadOnlyList<OrderLineSent>? Sent = null, decimal? Outstanding = null,
+    string? RemovedReason = null);
 
 /// <summary>An order as head office reads it on H-02: who captured it and when, what happened to it, its notes as sentences,
 /// its lines as captured and both totals. <see cref="TotalAccepted"/> is empty until the order is accepted, and leaves out any line

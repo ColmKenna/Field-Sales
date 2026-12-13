@@ -233,6 +233,7 @@ public sealed partial class OrderViewPageTests
                     return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(Record(id)) };
             if (HeldReply(request) is { } held) return held;
             if (NotesReply(request) is { } annotated) return annotated;
+            if (RemovedLinesReply(request) is { } removed) return removed;
             if (await DespatchReplyAsync(request, cancellationToken) is { } despatch) return despatch;
             if (await DecideAsync(request, cancellationToken) is { } decided) return decided;
             throw new InvalidOperationException($"Unexpected request: {request.Method} {request.RequestUri}");

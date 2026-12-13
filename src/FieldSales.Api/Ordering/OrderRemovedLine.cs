@@ -53,4 +53,11 @@ public sealed class OrderRemovedLine
     /// acceptance. "Total accepted", despatch and what is outstanding count only these (WI-080 D10).</summary>
     public static IReadOnlyList<OrderLine> Supplied(IReadOnlyList<OrderLine> captured, IReadOnlySet<Guid> removed) =>
         removed.Count == 0 ? captured : [.. captured.Where(line => !removed.Contains(line.Id))];
+
+    /// <summary>The note H-02 reads on an order with <paramref name="removed"/> lines taken off, naming the capturing
+    /// <paramref name="rep"/> (WI-080 D7). It is written when the order is read, because the acceptance job runs without a
+    /// signed-in user and so can't look up the rep's name.</summary>
+    public static string Note(int removed, string rep) => removed == 1
+        ? $"1 line could not be supplied and was removed — {rep} prompted to tell the customer"
+        : $"{removed} lines could not be supplied and were removed — {rep} prompted to tell the customer";
 }

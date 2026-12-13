@@ -10,7 +10,8 @@ namespace FieldSales.Web.Pages.HeadOffice.Orders;
 /// order and when, its notes as sentences (H2.7), its lines as captured and both totals labelled (H2.3). Before the cut-off it
 /// offers head office's hand decisions (WI-070, H2.9): Hold and Reject while Pending, Release and Reject while Held; none once
 /// the order is accepted or rejected. An Accepted order's lines show what the warehouse has sent and what is outstanding, with a
-/// link to record a despatch while anything is (WI-072, T-7.3.1). Nothing on it edits an order's lines.</summary>
+/// link to record a despatch while anything is (WI-072, T-7.3.1). A line removed at acceptance reads "Not supplied" with its
+/// reason in place of its price and amount (WI-080, T-8.4.1). Nothing on it edits an order's lines.</summary>
 public sealed class DetailModel(CatalogueApiClient api) : PageModel
 {
     public OrderRecord Order { get; private set; } = null!;

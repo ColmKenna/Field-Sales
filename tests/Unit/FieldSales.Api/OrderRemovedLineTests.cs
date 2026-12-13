@@ -54,6 +54,15 @@ public sealed class OrderRemovedLineTests
         Assert.Empty(OrderRemovedLine.Supplied(captured, captured.Select(line => line.Id).ToHashSet()));
     }
 
+    [Fact] // D7
+    public void Should_SayHowManyLinesWereRemovedAndWhoWasPrompted_When_WritingTheNote()
+    {
+        Assert.Equal("1 line could not be supplied and was removed — Colm Kenna prompted to tell the customer",
+            OrderRemovedLine.Note(1, "Colm Kenna"));
+        Assert.Equal("2 lines could not be supplied and were removed — Colm Kenna prompted to tell the customer",
+            OrderRemovedLine.Note(2, "Colm Kenna"));
+    }
+
     private static OrderLine Line() => new(Guid.NewGuid(), Guid.NewGuid(), "SUN-30", "SPF30 Sun Lotion 200ml", 12m, "Each",
         new OrderLinePrice(8.95m, OrderContract.BasePriceKind, OrderContract.BasePriceLabel, []), new OrderSnapshotRef("1.2", CutOff));
 }
