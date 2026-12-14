@@ -47,6 +47,8 @@ public enum UploadStop
 /// uploads but leaves the download to be tried.
 /// Each order is claimed just before it goes (T-5.2.1), and the claim holds until an answer settles it, so the rep can't
 /// change or delete work the server may already hold; an item changed after the queue was read is left for its new state.
+/// Told records (T-8.5.1) go once the work has, in the order they were made. They aren't Unsent work, so they aren't counted:
+/// one that doesn't go waits for the next Sync, and a refused one is kept on the tablet and never sent again.
 /// </remarks>
 public sealed class WorkUploader(RepWorkspace workspace, HttpClient http, TimeProvider clock)
 {
@@ -85,7 +87,56 @@ public sealed class WorkUploader(RepWorkspace workspace, HttpClient http, TimePr
             unsent.MarkSent(item.Id, clock.GetUtcNow());
             sent++;
         }
-        return new(queue.Count - skipped, sent, NeedsAttention: attention);
+        return new(queue.Count - skipped, sent, await UploadToldAsync(unsent, token, ct), attention);
+    }
+
+    // Only a refused sign-in or permission is reported, since it stops the download too. Any other failure leaves the told
+    // record for the next Sync without changing what the rep is told about their work.
+    private async Task<UploadStop> UploadToldAsync(UnsentStore unsent, string token, CancellationToken ct)
+    {
+        foreach (StoredTold row in unsent.ReadTold())
+        {
+            if (row.SentUtc is not null || row.Refusal is not null) continue;
+            TabletTold told = row.Record;
+            using HttpRequestMessage request = Put(TabletUploadContract.ToldRecordPath(told.Id),
+                JsonSerializer.Serialize(told, ToldJsonContext.Default.TabletTold), token);
+            HttpResponseMessage response;
+            try { response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct); }
+            catch (Exception exception) when (!ct.IsCancellationRequested
+                && exception is HttpRequestException { StatusCode: null } or TaskCanceledException or IOException) { return UploadStop.None; }
+            using (response)
+            {
+                using CancellationTokenSource bodyTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                bodyTimeout.CancelAfter(http.Timeout);
+                try
+                {
+                    switch (response.StatusCode)
+                    {
+                        case HttpStatusCode.OK or HttpStatusCode.Created:
+                            if (!await IsReceiptForAsync(response, told.Id, bodyTimeout.Token)) return UploadStop.None;
+                            DateTimeOffset now = clock.GetUtcNow();
+                            unsent.MarkToldSent(told.Id, now, NotSuppliedOrders.UndoOf(told, now));
+                            break;
+                        case HttpStatusCode.Unauthorized: return UploadStop.SignInRequired;
+                        case HttpStatusCode.Forbidden: return UploadStop.NotPermitted;
+                        case HttpStatusCode.BadRequest or HttpStatusCode.Conflict or HttpStatusCode.RequestEntityTooLarge:
+                            UploadRejection rejection = await ReadRejectionAsync(response, bodyTimeout.Token);
+                            unsent.MarkToldRefused(told.Id, rejection.RawReason, rejection.RejectedUtc);
+                            break;
+                        default: return UploadStop.None;
+                    }
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return UploadStop.None; }
+            }
+        }
+        return UploadStop.None;
+    }
+
+    private static HttpRequestMessage Put(string path, string json, string token)
+    {
+        HttpRequestMessage request = new(HttpMethod.Put, path) { Content = new StringContent(json, Encoding.UTF8, TabletUploadContract.MediaType) };
+        request.Headers.Authorization = new("Bearer", token);
+        return request;
     }
 
     private async Task<bool> ClaimAsync(UnsentStore unsent, UnsentItem item, CancellationToken ct)
@@ -107,12 +158,8 @@ public sealed class WorkUploader(RepWorkspace workspace, HttpClient http, TimePr
         CancellationToken ct)
     {
         string path = item.Kind == UnsentKind.Call ? TabletUploadContract.CallPath(item.Id) : TabletUploadContract.OrderPath(item.Id);
-        using HttpRequestMessage request = new(HttpMethod.Put, path)
-        {
-            // Exactly what was saved, so a re-send is byte-for-byte the same item.
-            Content = new StringContent(item.Json, Encoding.UTF8, TabletUploadContract.MediaType)
-        };
-        request.Headers.Authorization = new("Bearer", token);
+        // Exactly what was saved, so a re-send is byte-for-byte the same item.
+        using HttpRequestMessage request = Put(path, item.Json, token);
         HttpResponseMessage response;
         try { response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct); }
         // No route, refused or timed out: the connection is gone, so nothing more is sent this Sync.
