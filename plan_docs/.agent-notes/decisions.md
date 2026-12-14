@@ -764,3 +764,14 @@ C1–C2, scenarios 1–18). Applies to WI-081 (T-8.5.1) and WI-082 (T-8.6.1).
   supplied (N)", one card per order ("Quinn's Centra · Order Tue 22 Sep"), untold lines "✕ <product> — <reason>", Told
   them; a just-told card stays greyed with "Told 14:20" and Undo until the rep leaves the list.
 - **D10:** an order older than the snapshot's 30-day sent-order window drops out of the count.
+
+## WI-081 delivery (2026-12-14, agent, under "Continue all tasks")
+
+- **Integration (assumed):** WI-081 stops at a green, committed and pushed branch. No PR is opened and nothing is merged.
+  The card's prompt says the developer decides integration; local `main` keeps the unpushed WI-080 merge.
+- **Told upload failures:** only a refused sign-in or permission stops the Sync. Any other failure leaves the told record
+  for the next Sync, and the Sync report is unchanged. A 400, 409 or 413 refusal is kept on the record and never re-sent.
+- **Undo during upload:** if the rep undoes a record while it is uploading, the tablet saves an Undo once the server
+  confirms the record.
+- **Coming back to the app:** refreshing the list drops a card the rep has just told, rather than keeping it greyed.
+- **Android build:** not run on this machine (wasm-tools workload missing, NETSDK1147).
