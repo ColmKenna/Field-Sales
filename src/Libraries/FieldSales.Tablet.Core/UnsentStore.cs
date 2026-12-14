@@ -34,10 +34,11 @@ public sealed record SentItem(UnsentItem Item, DateTimeOffset SentUtc);
 /// <summary>The rep's Unsent work, in its own database. Snapshot replacement may read Location
 /// references to retain shop details, but never rewrites this database.</summary>
 /// <remarks>Format 2 adds confirmed items. Format 3 adds technical refusals separately from captured payloads. Format 4 adds
-/// upload claims (T-5.2.1). Confirmation moves work to Sent in one transaction and also removes its fault and claim.</remarks>
+/// upload claims (T-5.2.1). Format 5 adds the rep's told records (T-8.5.1), apart from captured work so they never count as Unsent.
+/// Confirmation moves work to Sent in one transaction and also removes its fault and claim.</remarks>
 public sealed partial class UnsentStore(RepWorkspace workspace)
 {
-    private const int SchemaVersion = 4;
+    private const int SchemaVersion = 5;
     private const string SentTable = """
         CREATE TABLE sent(id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('Call','Order','ScheduleChange')),
             saved_utc TEXT NOT NULL, sent_utc TEXT NOT NULL, json TEXT NOT NULL);
@@ -45,7 +46,7 @@ public sealed partial class UnsentStore(RepWorkspace workspace)
     private const string Schema = """
         CREATE TABLE work(id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('Call','Order','ScheduleChange')),
             saved_utc TEXT NOT NULL, json TEXT NOT NULL);
-        """ + SentTable + FaultTable + ClaimTable;
+        """ + SentTable + FaultTable + ClaimTable + ToldTable;
 
     private const string SelectWork = """
         SELECT w.id, w.kind, w.saved_utc, w.json, f.fault, f.raw_reason, f.http_status, f.rejected_utc
@@ -64,13 +65,19 @@ public sealed partial class UnsentStore(RepWorkspace workspace)
                 SqliteEngine.EnsureSchema(connection, 2, "", upgradeFromPrevious: SentTable);
             if ((long)version.ExecuteScalar()! == 2)
                 SqliteEngine.EnsureSchema(connection, 3, "", upgradeFromPrevious: FaultTable);
-            SqliteEngine.EnsureSchema(connection, SchemaVersion, Schema, upgradeFromPrevious: ClaimTable);
+            if ((long)version.ExecuteScalar()! == 3)
+                SqliteEngine.EnsureSchema(connection, 4, "", upgradeFromPrevious: ClaimTable);
+            SqliteEngine.EnsureSchema(connection, SchemaVersion, Schema, upgradeFromPrevious: ToldTable);
             return connection;
         }
         catch { connection.Dispose(); throw; }
     }
 
-    public void Save(UnsentItem item)
+    public void Save(UnsentItem item) => Save(item, []);
+
+    /// <summary>Saves the item with the told records it makes (T-8.5.1 S14: a Call tells its shop) in one transaction, so neither is
+    /// kept without the other.</summary>
+    internal void Save(UnsentItem item, IReadOnlyList<TabletTold> told)
     {
         using (JsonDocument body = JsonDocument.Parse(item.Json))
             if (body.RootElement.ValueKind != JsonValueKind.Object) throw new ArgumentException("Saved work must be a JSON object.", nameof(item));
@@ -81,15 +88,17 @@ public sealed partial class UnsentStore(RepWorkspace workspace)
         try
         {
             LocationRetention.BeforeSave(workspace, item);
-            SaveCore(item);
+            SaveCore(item, told);
         }
         finally { gate.Release(); }
     }
 
-    private void SaveCore(UnsentItem item)
+    private void SaveCore(UnsentItem item, IReadOnlyList<TabletTold> told)
     {
         using SqliteConnection connection = Open();
+        using SqliteTransaction transaction = connection.BeginTransaction();
         using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO work(id, kind, saved_utc, json) VALUES($id, $kind, $saved, $json)
                 ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, saved_utc=excluded.saved_utc, json=excluded.json
@@ -99,6 +108,8 @@ public sealed partial class UnsentStore(RepWorkspace workspace)
         command.Parameters.AddWithValue("$saved", item.SavedUtc.ToString("O", CultureInfo.InvariantCulture));
         command.Parameters.AddWithValue("$json", item.Json);
         command.ExecuteNonQuery();
+        foreach (TabletTold record in told) InsertTold(connection, transaction, record, item.SavedUtc);
+        transaction.Commit();
     }
 
     public IReadOnlyList<UnsentItem> Read()

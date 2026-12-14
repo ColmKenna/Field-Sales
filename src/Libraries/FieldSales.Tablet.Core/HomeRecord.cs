@@ -36,9 +36,12 @@ public sealed class HomeRecordReader(RepWorkspace workspace, TimeProvider clock)
         IReadOnlyList<HomeStoredWork> work = new UnsentStore(workspace).ReadHomeWork();
         int total = work.Count(row => row.SentUtc is null);
         int attention = work.Count(row => row.SentUtc is null && row.Item.Rejection is not null);
-        HomeCounter[] counters = [new("unsent", "Unsent", total, "/sync", attention == 0 ? null
-            : attention == 1 ? "1 needs attention" : $"{attention} need attention")];
         SnapshotStore? snapshot = File.Exists(workspace.SnapshotPath) ? new(workspace, clock) : null;
+        // T-8.5.1 (S8, S11): orders with lines the rep hasn't told the shop about, shown only while there are some.
+        int notSupplied = NotSuppliedOrders.Untold(snapshot?.ReadRemovedLines() ?? [], new UnsentStore(workspace).ReadTold()).Count;
+        HomeCounter unsent = new("unsent", "Unsent", total, "/sync", attention == 0 ? null
+            : attention == 1 ? "1 needs attention" : $"{attention} need attention");
+        HomeCounter[] counters = notSupplied == 0 ? [unsent] : [unsent, new("not-supplied", "Not supplied", notSupplied, "/not-supplied")];
         Dictionary<Guid, HomeLocation> identities = snapshot?.ReadLocations().ToDictionary(row => row.Id) ?? [];
         foreach (HomeLocation location in planned) identities.TryAdd(location.Id, location);
         Dictionary<Guid, List<HomeCall>> calls = [];

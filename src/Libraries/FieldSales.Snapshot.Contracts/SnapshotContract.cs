@@ -14,7 +14,7 @@ public static class SnapshotContract
 {
     public const string Schema = "field-sales-snapshot";
     public const int CurrentMajor = 1;
-    public const int CurrentMinor = 8;
+    public const int CurrentMinor = 9;
     public static string CurrentVersion => $"{CurrentMajor}.{CurrentMinor}";
 
     /// <summary>The majors this server can build, newest first.</summary>
@@ -63,7 +63,7 @@ public sealed record SnapshotManifest(string Schema, string Version, string RepS
 public sealed record SnapshotCounts(int Locations, int Categories, int Products, int BasePrices,
     int ProductAttributes = 0, int LastStockCheckLines = 0, int RecentOrderLines = 0, int LastCallLowLines = 0,
     int PriceTiers = 0, int PriceTierTerms = 0, int CustomerTiers = 0, int QuantityBreaks = 0,
-    int SentOrders = 0, int OrderDespatches = 0);
+    int SentOrders = 0, int OrderDespatches = 0, int RemovedLines = 0);
 
 /// <summary>Version 1 of the rep's Morning Snapshot.</summary>
 public sealed record TabletSnapshot(SnapshotManifest Manifest, IReadOnlyList<SnapshotLocation> Locations,
@@ -88,7 +88,9 @@ public sealed record TabletSnapshot(SnapshotManifest Manifest, IReadOnlyList<Sna
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     IReadOnlyList<SnapshotSentOrder>? SentOrders = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    IReadOnlyList<SnapshotOrderDespatch>? OrderDespatches = null);
+    IReadOnlyList<SnapshotOrderDespatch>? OrderDespatches = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    IReadOnlyList<SnapshotRemovedLine>? RemovedLines = null);
 
 /// <summary>An assigned Location. Locations hold no address lines yet, so its address is Town and Eircode.</summary>
 public sealed record SnapshotLocation(Guid Id, string Name, Guid CustomerId, string CustomerName, SnapshotTown Town,
@@ -188,10 +190,19 @@ public static class SnapshotOrderStatuses
 /// <summary>The status of one of the rep's own orders at the build, added in 1.7 (T-7.5.1, WI-075 D1): orders the rep captured,
 /// received in the last few days (a server setting, 30 by default), for the rep's assigned Locations.</summary>
 /// <remarks><see cref="RejectionReason"/> is set only for a Rejected order: head office's reason concerns the order itself. A hold
-/// note is internal and is never carried (HO-US-006).</remarks>
+/// note is internal and is never carried (HO-US-006). <see cref="TakenOn"/>, added in 1.9 (T-8.5.1), names the order on the
+/// tablet's Not supplied list, which may be on a tablet that didn't capture it.</remarks>
 public sealed record SnapshotSentOrder(Guid OrderId, Guid LocationId, string Status,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RejectionReason = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RejectionReason = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? TakenOn = null);
 
 /// <summary>How much of a sent order's line the warehouse despatched on one day, added in 1.7 (T-7.5.1, WI-072): one row per
 /// order, line and day, summed when a line went in more than one despatch that day. Only Accepted orders have despatches.</summary>
 public sealed record SnapshotOrderDespatch(Guid OrderId, Guid LineId, DateOnly DespatchedOn, decimal Quantity);
+
+/// <summary>A line taken off one of the sent orders above when it was accepted, because its product can no longer be supplied,
+/// added in 1.9 (T-8.5.1, WI-081 D6). <see cref="ProductName"/> is the name the line was captured with and <see cref="Reason"/> the
+/// words head office reads ("no longer available"). <see cref="ToldUtc"/> is when the rep confirmed they told the shop, or null
+/// while they haven't; the tablet's own unsent told records override it.</summary>
+public sealed record SnapshotRemovedLine(Guid OrderId, Guid LineId, string ProductName, string Reason, DateTimeOffset RemovedUtc,
+    DateTimeOffset? ToldUtc);

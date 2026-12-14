@@ -51,7 +51,7 @@ public static class Snapshots
         return new(manifest, shops, categories, items, prices, version == "1.0" ? null : [],
             history ? [] : null, history ? [] : null, minor >= 4 ? [] : null,
             pricing ? [] : null, pricing ? [] : null, pricing ? [] : null, pricing ? [] : null,
-            sent ? [] : null, sent ? [] : null);
+            sent ? [] : null, sent ? [] : null, minor >= 9 ? [] : null);
     }
 }
 

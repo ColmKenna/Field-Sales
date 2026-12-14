@@ -43,6 +43,13 @@ button:disabled { opacity: .45; cursor: default; }
 .home-exceptions { display: flex; flex-wrap: wrap; gap: 8px 24px; border-block: 1px solid var(--line); margin: 16px 0 24px; padding: 8px 12px; background: var(--surface); }
 .home-exceptions a, .home-counter-zero { display: inline-flex; align-items: center; min-height: 48px; color: var(--brand); }
 .home-counter-zero { color: var(--muted); }
+/* T-8.5.1: the Not supplied list; a card just marked told stays, greyed, until the rep leaves (S13). */
+.not-supplied-order { margin-bottom: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.not-supplied-order h2 { margin: 0 0 8px; color: var(--ink); font-size: 1.1rem; }
+.not-supplied-order.is-told .not-supplied-lines, .not-supplied-order.is-told h2 { color: var(--muted); }
+.not-supplied-lines { list-style: none; padding: 0; margin: 0 0 8px; }
+.not-supplied-lines li { padding: 4px 0; overflow-wrap: anywhere; }
+.not-supplied-actions { display: flex; align-items: center; justify-content: flex-end; gap: 16px; min-height: 48px; }
 .home-record-section { margin: 24px 0; }
 .home-record-section h2 { color: var(--ink); font-size: 1.25rem; }
 .home-section-count, .home-unplanned { color: var(--muted); font-size: .9rem; }

@@ -737,3 +737,41 @@ The developer replied **Approved** to the WI-080 plan: decisions D1–D10 as rec
 - **D8:** if availability cannot be read, the order stays Pending and the next run retries (fail closed).
 - **D9:** a product the catalogue does not know keeps its line, and a warning is logged.
 - **D10:** despatch recording and the sent/outstanding figures ignore removed lines, so an order can reach All sent.
+
+## WI-081 "not supplied" prompt on the tablet (2026-12-13, developer, plan approval)
+
+The developer approved the WI-081 plan: decisions D1–D10 as recommended and the draft scenario list (characterisation
+C1–C2, scenarios 1–18). Applies to WI-081 (T-8.5.1) and WI-082 (T-8.6.1).
+
+- **D1:** at the developer's request, WI-080 was merged into local `main` (not pushed) and WI-081 branched from it.
+- **D2:** WI-081 delivers the told record, Home's "not supplied" count, the Not supplied list with Told them and Undo, the
+  Call backstop and sync both ways. The T-08 wording and Told them/Undo on T-08 belong to WI-082 (card scenario 10 moves).
+- **D3:** told is recorded per removed line and marked per order. A told record names the lines it covers, which are the
+  lines the tablet knew of, so a later removal is not covered (EC-NEW-007).
+- **D4:** the tablet keeps told records in their own table in the work database (format 5), never in the Unsent count or
+  "N items sent". They upload at Sync after calls and orders. Undo before upload deletes the pending record; Undo after
+  upload sends an undo record naming the one it cancels.
+- **D5:** the API takes `PUT /tablet/uploads/told/{id}`, stored as `ReceivedWork` so a re-send applies once. A told record
+  sets `ToldUtc` on the named lines still untold; an undo clears only the lines its named record set. Named lines that
+  aren't removed, or are already told, are skipped, not refused.
+- **D6:** snapshot 1.9 adds `removedLines` (order, line, product name, reason words, removed time, told time) for the sent
+  orders it already carries, and the order's `TakenOn`. Older apps skip the new fields.
+- **D7:** an order counts while any removed line on it is untold. This tablet's own told records override the snapshot's
+  (newest per line), so an offline Told them is never lost and a download can't overwrite it.
+- **D8:** saving a Call (visit or phone) at a Location records told for every untold removed line the tablet knows there,
+  at the Call's save time. A Call before the removal reached the tablet doesn't count; correcting the Call doesn't undo it.
+- **D9:** Home strip "Not supplied: N", shown only when N > 0 (Unsent keeps "Unsent: 0"). List `/not-supplied`, "Not
+  supplied (N)", one card per order ("Quinn's Centra · Order Tue 22 Sep"), untold lines "✕ <product> — <reason>", Told
+  them; a just-told card stays greyed with "Told 14:20" and Undo until the rep leaves the list.
+- **D10:** an order older than the snapshot's 30-day sent-order window drops out of the count.
+
+## WI-081 delivery (2026-12-14, agent, under "Continue all tasks")
+
+- **Integration (assumed):** WI-081 stops at a green, committed and pushed branch. No PR is opened and nothing is merged.
+  The card's prompt says the developer decides integration; local `main` keeps the unpushed WI-080 merge.
+- **Told upload failures:** only a refused sign-in or permission stops the Sync. Any other failure leaves the told record
+  for the next Sync, and the Sync report is unchanged. A 400, 409 or 413 refusal is kept on the record and never re-sent.
+- **Undo during upload:** if the rep undoes a record while it is uploading, the tablet saves an Undo once the server
+  confirms the record.
+- **Coming back to the app:** refreshing the list drops a card the rep has just told, rather than keeping it greyed.
+- **Android build:** not run on this machine (wasm-tools workload missing, NETSDK1147).

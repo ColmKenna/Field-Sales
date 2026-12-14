@@ -235,6 +235,77 @@ public sealed class TabletWorkPayloadTests
         Assert.NotNull(TabletWorkReceiver.ReadCall(id, Body(untouched with { Channel = CallChannel.InPerson }), out _));
     }
 
+    [Fact] // WI-081 D5
+    public void Should_ReturnTheToldRecord_When_ATellOrAnUndoIsComplete()
+    {
+        TabletTold told = Told(Guid.NewGuid());
+        TabletTold undo = told with { Id = Guid.NewGuid(), Kind = ToldKind.Undo, Undoes = told.Id };
+
+        TabletTold? readTold = TabletWorkReceiver.ReadTold(told.Id, Body(told), out ReceiveResult? refused);
+        Assert.Null(refused);
+        TabletTold? readUndo = TabletWorkReceiver.ReadTold(undo.Id, Body(undo), out refused);
+        Assert.Null(refused);
+        Assert.Equal((told.Id, ToldKind.Told, told.RecordedUtc, (Guid?)null), (readTold!.Id, readTold.Kind, readTold.RecordedUtc, readTold.Undoes));
+        Assert.Equal(told.LineIds, readTold.LineIds);
+        Assert.Equal((undo.Id, ToldKind.Undo, (Guid?)told.Id), (readUndo!.Id, readUndo.Kind, readUndo.Undoes));
+    }
+
+    [Theory] // WI-081 D5
+    [InlineData("not json", UploadFaults.Corrupt)]
+    [InlineData("array", UploadFaults.Corrupt)]
+    [InlineData("other schema", UploadFaults.Unsupported)]
+    [InlineData("newer version", UploadFaults.Unsupported)]
+    [InlineData("id mismatch", UploadFaults.Incomplete)]
+    [InlineData("unknown kind", UploadFaults.Incomplete)]
+    [InlineData("no rep", UploadFaults.Incomplete)]
+    [InlineData("no order", UploadFaults.Incomplete)]
+    [InlineData("no location", UploadFaults.Incomplete)]
+    [InlineData("no time", UploadFaults.Incomplete)]
+    [InlineData("no lines", UploadFaults.Incomplete)]
+    [InlineData("empty line", UploadFaults.Incomplete)]
+    [InlineData("duplicate line", UploadFaults.Incomplete)]
+    [InlineData("empty call", UploadFaults.Incomplete)]
+    [InlineData("undo naming nothing", UploadFaults.Incomplete)]
+    [InlineData("undo naming itself", UploadFaults.Incomplete)]
+    [InlineData("told naming another", UploadFaults.Incomplete)]
+    public void Should_RefuseTheToldRecord_When_TheBodyIsCorruptUnsupportedOrIncomplete(string fault, string expected)
+    {
+        Guid id = Guid.NewGuid();
+        TabletTold told = Told(id);
+        string body = fault switch
+        {
+            "not json" => "{\"id\":",
+            "array" => "[]",
+            "other schema" => Json(told with { Schema = OrderContract.Schema }),
+            "newer version" => Json(told with { Version = ToldContract.CurrentVersion + 1 }),
+            "id mismatch" => Json(told with { Id = Guid.NewGuid() }),
+            "unknown kind" => Json(told with { Kind = (ToldKind)7 }),
+            "no rep" => Json(told with { CapturingRep = "" }),
+            "no order" => Json(told with { OrderId = Guid.Empty }),
+            "no location" => Json(told with { LocationId = Guid.Empty }),
+            "no time" => Json(told with { RecordedUtc = default }),
+            "no lines" => Json(told with { LineIds = [] }),
+            "empty line" => Json(told with { LineIds = [Guid.Empty] }),
+            "duplicate line" => Json(told with { LineIds = [told.LineIds[0], told.LineIds[0]] }),
+            "empty call" => Json(told with { CallId = Guid.Empty }),
+            "undo naming nothing" => Json(told with { Kind = ToldKind.Undo }),
+            "undo naming itself" => Json(told with { Kind = ToldKind.Undo, Undoes = id }),
+            "told naming another" => Json(told with { Undoes = Guid.NewGuid() }),
+            _ => throw new ArgumentOutOfRangeException(nameof(fault))
+        };
+
+        Assert.Null(TabletWorkReceiver.ReadTold(id, Encoding.UTF8.GetBytes(body), out ReceiveResult? refused));
+        Assert.Equal((ReceiveOutcome.Refused, expected), (refused!.Outcome, refused.Fault));
+        Assert.False(string.IsNullOrWhiteSpace(refused.Detail));
+    }
+
+    private static TabletTold Told(Guid id) => new(ToldContract.Schema, ToldContract.CurrentVersion, id, ToldKind.Told, "colm",
+        Guid.NewGuid(), Shop, [Guid.NewGuid()], new DateTimeOffset(2026, 9, 29, 14, 20, 0, TimeSpan.FromHours(1)));
+
+    private static string Json(TabletTold told) => JsonSerializer.Serialize(told, ToldJsonContext.Default.TabletTold);
+
+    private static byte[] Body(TabletTold told) => Encoding.UTF8.GetBytes(Json(told));
+
     private static TabletOrder Order(Guid id)
     {
         OrderLine line = new(Guid.NewGuid(), Product, "VD-1000", "Vitamin D 1000IU 90s", 12m, "Each",

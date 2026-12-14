@@ -19,6 +19,8 @@ public static class TabletSyncEndpoints
             ReceiveAsync(id, http, (subject, body) => receiver.ReceiveOrderAsync(id, subject, body, ct), ct)).RequireAuthorization(Policy);
         app.MapPut(TabletUploadContract.CallsPath + "/{id:guid}", (Guid id, HttpContext http, TabletWorkReceiver receiver, CancellationToken ct) =>
             ReceiveAsync(id, http, (subject, body) => receiver.ReceiveCallAsync(id, subject, body, ct), ct)).RequireAuthorization(Policy);
+        app.MapPut(TabletUploadContract.ToldRecordsPath + "/{id:guid}", (Guid id, HttpContext http, TabletWorkReceiver receiver, CancellationToken ct) =>
+            ReceiveAsync(id, http, (subject, body) => receiver.ReceiveToldAsync(id, subject, body, ct), ct)).RequireAuthorization(Policy);
     }
 
     // The snapshot is always the caller's own; no request field can name another rep.

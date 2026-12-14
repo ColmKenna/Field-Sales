@@ -458,7 +458,7 @@ public sealed class OrderEditTests : IDisposable
         string fingerprint = Unsent().Fingerprint();
         UploadRejection rejection = Unsent().Find(refused)!.Rejection!;
         using (SqliteConnection connection = SqliteEngine.Open(tablet.Workspace().UnsentPath))
-            SqliteEngine.Execute(connection, "DROP TABLE upload_claims; PRAGMA user_version=3;");
+            SqliteEngine.Execute(connection, "DROP TABLE told; DROP TABLE upload_claims; PRAGMA user_version=3;");
 
         Assert.Equal(fingerprint, Unsent().Fingerprint());
         Assert.Equal([sent], Unsent().ReadSent().Select(item => item.Item.Id));
@@ -467,7 +467,7 @@ public sealed class OrderEditTests : IDisposable
         using SqliteConnection check = SqliteEngine.Open(tablet.Workspace().UnsentPath);
         using SqliteCommand version = check.CreateCommand();
         version.CommandText = "PRAGMA user_version";
-        Assert.Equal(4L, (long)version.ExecuteScalar()!);
+        Assert.Equal(5L, (long)version.ExecuteScalar()!); // Through format 4 to the current format 5 (WI-081).
         Assert.True(Orders().MarkReadyToSend(building).Succeeded);
         Assert.True(Unsent().Claim(Unsent().Find(building)!, tablet.Clock.GetUtcNow())); // The new table works after the upgrade.
     }

@@ -3,7 +3,8 @@ using FieldSales.Ordering.Contracts;
 
 namespace FieldSales.Api.Ordering;
 
-public enum ReceivedWorkKind { Order, Call }
+/// <summary>What a tablet sent: an order, a Call, or a told record (T-8.5.1).</summary>
+public enum ReceivedWorkKind { Order, Call, Told }
 
 /// <summary>One item a tablet sent, keyed by the id the tablet gave it at capture, with its body exactly as received.</summary>
 /// <remarks>The first version received is the one kept. A later re-send with a different body is counted here, never

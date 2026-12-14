@@ -38,7 +38,15 @@ public sealed partial class SnapshotStore
     internal static readonly int[] ReadableMajors = [SnapshotContract.CurrentMajor];
     /// <summary>The longest rejection reason head office can give (the server's limit), so a longer one is a damaged snapshot.</summary>
     internal const int MaximumRejectionReasonLength = 200;
-    private const int SchemaVersion = 7;
+    private const int SchemaVersion = 8;
+    // Format 8 (snapshot 1.9, T-8.5.1): the date each sent order was taken, and the lines removed from the accepted ones with
+    // whether the shop was told. Rows keep the snapshot's order (rowid), which is each order's captured order.
+    private const string RemovedLineSchema = """
+        ALTER TABLE sent_orders ADD COLUMN taken_on TEXT;
+        CREATE TABLE removed_lines(generation TEXT NOT NULL REFERENCES generations(id), order_id TEXT NOT NULL, line_id TEXT NOT NULL,
+            product_name TEXT NOT NULL, reason TEXT NOT NULL, removed_utc TEXT NOT NULL, told_utc TEXT,
+            PRIMARY KEY(generation, order_id, line_id));
+        """;
     // Format 7 (snapshot 1.7, T-7.5.1): the status of the rep's own recent orders and what was despatched of each line, per day.
     private const string SentOrderSchema = """
         CREATE TABLE sent_orders(generation TEXT NOT NULL REFERENCES generations(id), order_id TEXT NOT NULL, location_id TEXT NOT NULL,
@@ -98,7 +106,7 @@ public sealed partial class SnapshotStore
             effective_from TEXT NOT NULL, amount TEXT NOT NULL, PRIMARY KEY(generation, product_id, effective_from));
         """;
     // Child tables are emptied before the generation row; the active pointer never names a retired generation.
-    private static readonly string[] ChildTables = ["order_despatches", "sent_orders", "price_tier_terms", "price_tiers", "customer_tiers", "quantity_breaks",
+    private static readonly string[] ChildTables = ["removed_lines", "order_despatches", "sent_orders", "price_tier_terms", "price_tiers", "customer_tiers", "quantity_breaks",
         "recent_order_quantities", "last_call_low_lines", "last_stock_check_lines", "recent_order_lines", "product_attributes", "base_prices",
         "products", "categories", "locations"];
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> Gates = new(StringComparer.Ordinal);
@@ -131,9 +139,10 @@ public sealed partial class SnapshotStore
             if (current == 2) { SqliteEngine.EnsureSchema(connection, 3, "", HistorySchema); current = 3; }
             if (current == 3) { SqliteEngine.EnsureSchema(connection, 4, "", LastCallSchema); current = 4; }
             if (current == 4) { SqliteEngine.EnsureSchema(connection, 5, "", QuantitySchema); current = 5; }
-            if (current == 5) SqliteEngine.EnsureSchema(connection, 6, "", PricingSchema);
-            SqliteEngine.EnsureSchema(connection, SchemaVersion,
-                Schema + AttributeSchema + HistorySchema + LastCallSchema + QuantitySchema + PricingSchema + SentOrderSchema, SentOrderSchema);
+            if (current == 5) { SqliteEngine.EnsureSchema(connection, 6, "", PricingSchema); current = 6; }
+            if (current == 6) SqliteEngine.EnsureSchema(connection, 7, "", SentOrderSchema);
+            SqliteEngine.EnsureSchema(connection, SchemaVersion, Schema + AttributeSchema + HistorySchema + LastCallSchema + QuantitySchema
+                + PricingSchema + SentOrderSchema + RemovedLineSchema, RemovedLineSchema);
         }
         catch { connection.Dispose(); throw; }
         return connection;
@@ -282,7 +291,7 @@ public sealed partial class SnapshotStore
         if (declared != new SnapshotCounts(counts["locations"], counts["categories"], counts["products"], counts["basePrices"],
                 counts["productAttributes"], counts["lastStockCheckLines"], counts["recentOrderLines"], counts["lastCallLowLines"],
                 counts["priceTiers"], counts["priceTierTerms"], counts["customerTiers"], counts["quantityBreaks"],
-                counts["sentOrders"], counts["orderDespatches"]))
+                counts["sentOrders"], counts["orderDespatches"], counts["removedLines"]))
             throw new InvalidDataException("The downloaded snapshot is incomplete: its counts do not match.");
     }
 
@@ -341,6 +350,14 @@ public sealed partial class SnapshotStore
                 """;
             if ((long)references.ExecuteScalar()! != 0)
                 throw new InvalidDataException("A sent order or despatch refers to something outside this snapshot.");
+            // 1.9: a removed line is on an Accepted sent order this snapshot carries.
+            references.CommandText = """
+                SELECT EXISTS(SELECT 1 FROM removed_lines r
+                    LEFT JOIN sent_orders o ON o.generation=r.generation AND o.order_id=r.order_id
+                    WHERE r.generation=$g AND (o.order_id IS NULL OR o.status <> 'Accepted'))
+                """;
+            if ((long)references.ExecuteScalar()! != 0)
+                throw new InvalidDataException("A removed line refers to an order outside this snapshot.");
         }
     }
 
@@ -414,14 +431,16 @@ public sealed partial class SnapshotStore
         counts.Locations < 0 || counts.Categories < 0 || counts.Products < 0 || counts.BasePrices < 0
         || counts.ProductAttributes < 0 || counts.LastStockCheckLines < 0 || counts.RecentOrderLines < 0
         || counts.LastCallLowLines < 0 || counts.PriceTiers < 0 || counts.PriceTierTerms < 0
-        || counts.CustomerTiers < 0 || counts.QuantityBreaks < 0 || counts.SentOrders < 0 || counts.OrderDespatches < 0;
+        || counts.CustomerTiers < 0 || counts.QuantityBreaks < 0 || counts.SentOrders < 0 || counts.OrderDespatches < 0
+        || counts.RemovedLines < 0;
 
     private static bool HasUnsupportedFamilies(SnapshotCounts counts, int minor) =>
         (minor == 0 && counts.ProductAttributes != 0)
         || (minor < 3 && (counts.LastStockCheckLines != 0 || counts.RecentOrderLines != 0))
         || (minor < 4 && counts.LastCallLowLines != 0)
         || (minor < 6 && (counts.PriceTiers != 0 || counts.PriceTierTerms != 0 || counts.CustomerTiers != 0 || counts.QuantityBreaks != 0))
-        || (minor < 7 && (counts.SentOrders != 0 || counts.OrderDespatches != 0));
+        || (minor < 7 && (counts.SentOrders != 0 || counts.OrderDespatches != 0))
+        || (minor < 9 && counts.RemovedLines != 0);
 
     private static void Insert(SqliteConnection connection, SqliteTransaction transaction, string generation, int minor, string family,
         JsonElement entity, Dictionary<Guid, SnapshotMainContactReplacement> contactReplacements,
@@ -438,6 +457,7 @@ public sealed partial class SnapshotStore
             case "lastCallLowLines": InsertLastCallLowLine(insert, entity); return;
             case "sentOrders": InsertSentOrder(insert, entity); return;
             case "orderDespatches": InsertOrderDespatch(insert, entity); return;
+            case "removedLines": InsertRemovedLine(insert, entity); return;
             case "products":
                 SnapshotProduct product = Entity<SnapshotProduct>(entity);
                 CollectAvailability(product, minor, availability);
@@ -610,10 +630,12 @@ public sealed partial class SnapshotStore
                 || sent.RejectionReason.Length > MaximumRejectionReasonLength)))
             throw new InvalidDataException("A sent order row is invalid.");
         insert.CommandText = """
-            INSERT INTO sent_orders(generation, order_id, location_id, status, rejection_reason) VALUES($g, $order, $location, $status, $reason)
+            INSERT INTO sent_orders(generation, order_id, location_id, status, rejection_reason, taken_on)
+            VALUES($g, $order, $location, $status, $reason, $taken)
             """;
         Add(insert, "$order", sent.OrderId.ToString()); Add(insert, "$location", sent.LocationId.ToString()); Add(insert, "$status", sent.Status);
         Add(insert, "$reason", sent.RejectionReason);
+        Add(insert, "$taken", sent.TakenOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         Run(insert, "A sent order row is repeated.");
     }
 
@@ -629,6 +651,23 @@ public sealed partial class SnapshotStore
         Add(insert, "$on", despatch.DespatchedOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         Add(insert, "$quantity", despatch.Quantity.ToString("0.############", CultureInfo.InvariantCulture));
         Run(insert, "An order despatch row is repeated.");
+    }
+
+    private static void InsertRemovedLine(SqliteCommand insert, JsonElement entity)
+    {
+        SnapshotRemovedLine removed = Entity<SnapshotRemovedLine>(entity);
+        if (removed.OrderId == Guid.Empty || removed.LineId == Guid.Empty || string.IsNullOrWhiteSpace(removed.ProductName)
+            || string.IsNullOrWhiteSpace(removed.Reason) || removed.RemovedUtc == default || removed.ToldUtc == default(DateTimeOffset))
+            throw new InvalidDataException("A removed line row is invalid.");
+        insert.CommandText = """
+            INSERT INTO removed_lines(generation, order_id, line_id, product_name, reason, removed_utc, told_utc)
+            VALUES($g, $order, $line, $product, $reason, $removed, $told)
+            """;
+        Add(insert, "$order", removed.OrderId.ToString()); Add(insert, "$line", removed.LineId.ToString());
+        Add(insert, "$product", removed.ProductName); Add(insert, "$reason", removed.Reason);
+        Add(insert, "$removed", removed.RemovedUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
+        Add(insert, "$told", removed.ToldUtc?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
+        Run(insert, "A removed line row is repeated.");
     }
 
     // A row the snapshot repeats breaks a key: that is a damaged snapshot, not a storage fault.

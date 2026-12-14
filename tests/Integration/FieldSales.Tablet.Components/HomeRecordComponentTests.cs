@@ -97,6 +97,27 @@ public sealed class HomeRecordComponentTests
         Assert.DoesNotContain("href=\"/sync\"", html);
     }
 
+    [Fact] // WI-081 C2: the strip as it is before the "not supplied" counter
+    public async Task Should_ShowZeroWithoutALinkAndNonZeroAsALink_When_TheStripRenders()
+    {
+        var waiting = S2() with { Counters = [new("unsent", "Unsent", 3, "/sync", "1 needs attention")], Sections = [] };
+        var nothing = S2() with { Counters = [new("unsent", "Unsent", 0, "/sync")], Sections = [] };
+
+        string active = Strip(await Render(waiting));
+        string quiet = Strip(await Render(nothing));
+
+        Assert.Equal("<a href=\"/sync\">Unsent: 3<span> · 1 needs attention</span></a>", active);
+        Assert.Equal("<span class=\"home-counter-zero\">Unsent: 0</span>", quiet);
+    }
+
+    /// <summary>What the exception strip holds, without the whitespace between its counters.</summary>
+    private static string Strip(string html)
+    {
+        const string Open = "<nav class=\"home-exceptions\" aria-label=\"Day exceptions\">";
+        int start = html.IndexOf(Open, StringComparison.Ordinal) + Open.Length;
+        return html[start..html.IndexOf("</nav>", start, StringComparison.Ordinal)].Trim();
+    }
+
     private static HomeDayRecord S2() => new(new(2026, 9, 22), [new("unsent", "Unsent", 3, "/sync")],
         [new("today", "Today", [new(Murphys, true, [new(Guid.NewGuid(), At, "In person")],
             [new(Guid.NewGuid(), At, OrderStanding.ReadyToSend, 12)])], "No visits scheduled today"),

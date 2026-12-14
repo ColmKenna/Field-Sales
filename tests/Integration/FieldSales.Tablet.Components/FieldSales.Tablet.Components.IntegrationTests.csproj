@@ -33,6 +33,7 @@
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Pages/NewOrder.razor" Link="NewOrder.razor" />
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Pages/RecordCall.razor" Link="RecordCall.razor" />
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Pages/SavedCall.razor" Link="SavedCall.razor" />
+    <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Pages/NotSupplied.razor" Link="NotSupplied.razor" />
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Layout/SignOutControl.razor" Link="SignOutControl.razor" />
     <Using Include="Xunit" />
   </ItemGroup>

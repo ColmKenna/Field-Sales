@@ -48,7 +48,10 @@ public sealed partial class CallStore(RepWorkspace workspace, TimeProvider? cloc
                 DateOnly.FromDateTime(now.DateTime), now, content.Channel!.Value,
                 new(active.Manifest.Version, active.Manifest.BuiltUtc), content.Notes,
                 content.StockEntries is { Count: > 0 } stock ? [.. stock] : null, followUpOf, content.SavedNotes);
-            unsent.Save(new(callId, UnsentKind.Call, time.GetUtcNow(), JsonSerializer.Serialize(call, CallJsonContext.Default.TabletCall)));
+            DateTimeOffset savedUtc = time.GetUtcNow();
+            // S14: a Call at the shop tells it about every line still untold there, in the same save.
+            unsent.Save(new(callId, UnsentKind.Call, savedUtc, JsonSerializer.Serialize(call, CallJsonContext.Default.TabletCall)),
+                new NotSuppliedOrders(workspace, time).ToldByCall(locationId, callId, savedUtc));
             return new(call, null);
         }
         finally { gate.Release(); }

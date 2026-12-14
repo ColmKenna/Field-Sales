@@ -49,6 +49,17 @@ public sealed class OrderRemovedLine
         };
     }
 
+    /// <summary>Records that the rep told the shop at <paramref name="toldUtc"/> (WI-081 D5). A line already told keeps its first
+    /// time.</summary>
+    public void Tell(DateTimeOffset toldUtc) => ToldUtc ??= toldUtc.ToUniversalTime();
+
+    /// <summary>Takes back the told record made at <paramref name="toldUtc"/> (WI-081 D5): the line is untold again only when that
+    /// record is the one that told it, so undoing a record that changed nothing leaves an earlier told time in place.</summary>
+    public void Untell(DateTimeOffset toldUtc)
+    {
+        if (ToldUtc == toldUtc.ToUniversalTime()) ToldUtc = null;
+    }
+
     /// <summary>The captured lines still to be supplied, in captured order: every one but those <paramref name="removed"/> at
     /// acceptance. "Total accepted", despatch and what is outstanding count only these (WI-080 D10).</summary>
     public static IReadOnlyList<OrderLine> Supplied(IReadOnlyList<OrderLine> captured, IReadOnlySet<Guid> removed) =>

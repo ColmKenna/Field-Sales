@@ -22,6 +22,7 @@ namespace FieldSales.Snapshot.Contracts;
 [JsonSerializable(typeof(SnapshotQuantityBreak))]
 [JsonSerializable(typeof(SnapshotSentOrder))]
 [JsonSerializable(typeof(SnapshotOrderDespatch))]
+[JsonSerializable(typeof(SnapshotRemovedLine))]
 [JsonSerializable(typeof(SnapshotContact))]
 [JsonSerializable(typeof(SnapshotMainContactReplacement))]
 public sealed partial class SnapshotJsonContext : JsonSerializerContext;

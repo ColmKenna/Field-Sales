@@ -1,0 +1,113 @@
+@page "/not-supplied"
+@inherits OfflineCataloguePage
+@using FieldSales.Ordering.Contracts
+
+@* T-8.5.1 (REP-US-003 S9, S12, S13; uxdocs T2.5, T2.6): the orders with lines the rep hasn't told the shop about, opened from Home's
+   "Not supplied" count. Told them records every untold line on the order; the card then stays, greyed, with the time and Undo until
+   the rep leaves the list (WI-081 D9). A refresh after the app resumes reads the list again without them. *@
+<section class="not-supplied">
+    <nav class="shop-back" aria-label="Not supplied navigation"><a href="/home">Home</a></nav>
+    <h1>@(Ready && problem is null ? $"Not supplied ({cards.Count(card => card.Told is null)})" : "Not supplied")</h1>
+    @if (!Ready) { <p role="status">Opening the list…</p> }
+    else if (problem is not null) { <p class="problem" role="alert">@problem</p> }
+    else if (cards.Count == 0) { <p>Every shop has been told about the lines that couldn't be supplied.</p> }
+    else
+    {
+        @if (actionProblem is not null) { <p class="problem" role="alert">@actionProblem</p> }
+        @foreach (Card card in cards)
+        {
+            <article class="@(card.Told is null ? "not-supplied-order" : "not-supplied-order is-told")" @key="card.Order.OrderId"
+                     data-order="@card.Order.OrderId">
+                <h2>
+                    @if (card.Order.Href is { } href) { <a href="@href">@card.Order.Title</a> }
+                    else { @card.Order.Title }
+                </h2>
+                <ul class="not-supplied-lines">
+                    @foreach (NotSuppliedLine line in card.Order.Lines)
+                    {
+                        <li @key="line.LineId"><span aria-hidden="true">✕</span> @line.ProductName — @line.Reason</li>
+                    }
+                </ul>
+                <div class="not-supplied-actions">
+                    @if (card.Told is { } told)
+                    {
+                        <span role="status">@Tablet.ToldText(told)</span>
+                        <button type="button" class="secondary" disabled="@changing" @onclick="() => UndoAsync(card)">Undo</button>
+                    }
+                    else
+                    {
+                        <button type="button" class="primary" disabled="@changing" @onclick="() => TellAsync(card)">Told them</button>
+                    }
+                </div>
+            </article>
+        }
+    }
+</section>
+
+@code {
+    private const string NotSaved = "That couldn't be saved. Try again.";
+    private List<Card> cards = [];
+    private string? rep;
+    private string? problem;
+    private string? actionProblem;
+    private bool changing;
+
+    private sealed class Card(NotSuppliedOrder order)
+    {
+        public NotSuppliedOrder Order { get; } = order;
+        public TabletTold? Told { get; set; }
+    }
+
+    protected override void Clear() { cards = []; rep = null; problem = null; actionProblem = null; }
+
+    protected override async Task ReadAsync(string repSubject, Func<bool> isCurrent)
+    {
+        try
+        {
+            IReadOnlyList<NotSuppliedOrder> read = await Task.Run(() => Tablet.ReadNotSupplied(repSubject));
+            if (!isCurrent()) return;
+            rep = repSubject;
+            cards = [.. read.Select(order => new Card(order))];
+        }
+        catch (Exception error) when (error is InvalidDataException or IOException or Microsoft.Data.Sqlite.SqliteException
+            or System.Text.Json.JsonException)
+        {
+            if (isCurrent()) problem = "This list couldn't be opened. Your saved work is still on this tablet.";
+        }
+    }
+
+    private async Task TellAsync(Card card)
+    {
+        TabletTold? told = null;
+        if (!await SaveAsync(repSubject => told = Tablet.TellShop(repSubject, card.Order.OrderId))) return;
+        // Nothing left to tell means a Call at the shop has just told them, so the order no longer belongs in the list.
+        if (told is null) cards.Remove(card);
+        else card.Told = told;
+    }
+
+    private async Task UndoAsync(Card card)
+    {
+        if (card.Told is not { } told) return;
+        bool undone = false;
+        if (await SaveAsync(repSubject => undone = Tablet.UndoTold(repSubject, told)) && undone) card.Told = null;
+    }
+
+    // Storage runs off the render thread; the cards change only after it returns.
+    private async Task<bool> SaveAsync(Action<string> save)
+    {
+        if (rep is not { } repSubject || changing) return false;
+        changing = true;
+        actionProblem = null;
+        try
+        {
+            await Task.Run(() => save(repSubject));
+            return true;
+        }
+        catch (Exception error) when (error is IOException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            actionProblem = NotSaved;
+            return false;
+        }
+        finally { changing = false; }
+    }
+}

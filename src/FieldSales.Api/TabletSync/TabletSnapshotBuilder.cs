@@ -22,7 +22,7 @@ namespace FieldSales.Api.TabletSync;
 /// last Call's gaps (T-5.1.5) are read from received work afterwards and keep only the rep's Locations and the products included
 /// here. The 1.6 pricing families (T-6.4.2) are read in a catalogue transaction of their own and keep only the tiers the served
 /// customers hold and the products included here. The 1.7 sent order statuses (T-7.5.1) are read from the ordering database
-/// last and keep only the rep's own orders at the rep's Locations.
+/// last and keep only the rep's own orders at the rep's Locations; the 1.9 removed lines (T-8.5.1) are read with them.
 /// </remarks>
 public sealed class TabletSnapshotBuilder(DirectoryDbContext directory, CoverageOwnershipReader ownership,
     CatalogueDbContext catalogue, RestrictionPermissionReader permissions, OrderingDbContext ordering,
@@ -43,25 +43,27 @@ public sealed class TabletSnapshotBuilder(DirectoryDbContext directory, Coverage
         SnapshotLastCallLowLine[] lastCallGaps = await ReadLastCallLowLinesAsync(shops, included, ct);
         (SnapshotPriceTier[] tiers, SnapshotPriceTierTerm[] terms, SnapshotCustomerTier[] held, SnapshotQuantityBreak[] breaks) =
             await ReadPricingAsync([.. locations.Select(location => location.CustomerId).Distinct()], included, ct);
-        (SnapshotSentOrder[] sent, SnapshotOrderDespatch[] despatches) = await ReadSentOrdersAsync(repSubject, shops, builtUtc, ct);
+        (SnapshotSentOrder[] sent, SnapshotOrderDespatch[] despatches, SnapshotRemovedLine[] removed) =
+            await ReadSentOrdersAsync(repSubject, shops, builtUtc, ct);
         var manifest = new SnapshotManifest(SnapshotContract.Schema, SnapshotContract.CurrentVersion, repSubject,
             builtUtc, buildDate, new(locations.Length, categories.Length, products.Length, prices.Length, attributes.Length,
                 lastChecks.Length, recentOrders.Length, lastCallGaps.Length, tiers.Length, terms.Length, held.Length, breaks.Length,
-                sent.Length, despatches.Length));
+                sent.Length, despatches.Length, removed.Length));
         return new(manifest, locations, categories, products, prices, attributes, lastChecks, recentOrders, lastCallGaps,
-            tiers, terms, held, breaks, sent, despatches);
+            tiers, terms, held, breaks, sent, despatches, removed);
     }
 
     // T-7.5.1 (WI-075 D1): the status of the rep's own recent orders at their assigned Locations, the reason only for a rejected
-    // one (never a hold note), and what the warehouse despatched of each line, per day.
-    private async Task<(SnapshotSentOrder[], SnapshotOrderDespatch[])> ReadSentOrdersAsync(string repSubject, HashSet<Guid> shops,
-        DateTimeOffset builtUtc, CancellationToken ct)
+    // one (never a hold note), and what the warehouse despatched of each line, per day. T-8.5.1 (WI-081 D6) adds the date each was
+    // taken and the lines removed from the accepted ones.
+    private async Task<(SnapshotSentOrder[], SnapshotOrderDespatch[], SnapshotRemovedLine[])> ReadSentOrdersAsync(string repSubject,
+        HashSet<Guid> shops, DateTimeOffset builtUtc, CancellationToken ct)
     {
         Guid[] locationIds = [.. shops];
         DateTimeOffset since = builtUtc.AddDays(-options.Value.SentOrderDays);
         var orders = await ordering.Orders.AsNoTracking()
             .Where(order => order.CapturingRep == repSubject && order.ReceivedUtc >= since && locationIds.Contains(order.LocationId))
-            .Select(order => new { order.Id, order.LocationId, order.Status, order.RejectionReason })
+            .Select(order => new { order.Id, order.LocationId, order.Status, order.RejectionReason, order.TakenOn })
             .ToArrayAsync(ct);
         Guid[] accepted = [.. orders.Where(order => order.Status == OrderLifecycleStatus.Accepted).Select(order => order.Id)];
         var despatched = await (from line in ordering.DespatchLines.AsNoTracking()
@@ -71,9 +73,33 @@ public sealed class TabletSnapshotBuilder(DirectoryDbContext directory, Coverage
                                 select new { day.Key.OrderId, day.Key.LineId, day.Key.DespatchedOn, Quantity = day.Sum(line => line.Quantity) })
             .ToArrayAsync(ct);
         return ([.. orders.OrderBy(order => order.Id).Select(order => new SnapshotSentOrder(order.Id, order.LocationId, Status(order.Status),
-                order.Status == OrderLifecycleStatus.Rejected ? order.RejectionReason : null))],
+                order.Status == OrderLifecycleStatus.Rejected ? order.RejectionReason : null, order.TakenOn))],
             [.. despatched.OrderBy(row => row.OrderId).ThenBy(row => row.LineId).ThenBy(row => row.DespatchedOn)
-                .Select(row => new SnapshotOrderDespatch(row.OrderId, row.LineId, row.DespatchedOn, row.Quantity))]);
+                .Select(row => new SnapshotOrderDespatch(row.OrderId, row.LineId, row.DespatchedOn, row.Quantity))],
+            await ReadRemovedLinesAsync(accepted, ct));
+    }
+
+    // The lines removed from these accepted orders, each order's in the order they were captured, named as they were captured.
+    private async Task<SnapshotRemovedLine[]> ReadRemovedLinesAsync(Guid[] accepted, CancellationToken ct)
+    {
+        var removed = await ordering.OrderRemovedLines.AsNoTracking().Where(line => accepted.Contains(line.OrderId))
+            .Select(line => new { line.OrderId, line.LineId, line.ReasonText, line.RemovedUtc, line.ToldUtc }).ToArrayAsync(ct);
+        if (removed.Length == 0) return [];
+        Guid[] orderIds = [.. removed.Select(line => line.OrderId).Distinct()];
+        var bodies = await ordering.ReceivedWork.AsNoTracking().Where(item => orderIds.Contains(item.Id))
+            .Select(item => new { item.Id, item.Body }).ToArrayAsync(ct);
+        // An order received before line ids were checked can repeat one; its first line is the one that was removed.
+        Dictionary<(Guid OrderId, Guid LineId), (int Position, string Name)> captured = [];
+        foreach (var body in bodies)
+        {
+            IReadOnlyList<OrderLine> lines = JsonSerializer.Deserialize(body.Body, OrderJsonContext.Default.TabletOrder)!.Lines;
+            for (int position = 0; position < lines.Count; position++)
+                captured.TryAdd((body.Id, lines[position].Id), (position, lines[position].ProductName));
+        }
+        return [.. removed.Select(line => (Line: line, Captured: captured[(line.OrderId, line.LineId)]))
+            .OrderBy(row => row.Line.OrderId).ThenBy(row => row.Captured.Position)
+            .Select(row => new SnapshotRemovedLine(row.Line.OrderId, row.Line.LineId, row.Captured.Name, row.Line.ReasonText,
+                row.Line.RemovedUtc, row.Line.ToldUtc))];
     }
 
     private static string Status(OrderLifecycleStatus status) => status switch

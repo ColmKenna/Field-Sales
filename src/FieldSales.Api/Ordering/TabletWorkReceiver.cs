@@ -26,7 +26,8 @@ public sealed record ReceiveResult(ReceiveOutcome Outcome, string? Fault = null,
 /// Work is judged as captured (BR-NEW-006): only the item's own structure is checked, never the catalogue, the
 /// directory or anything else that may have changed since the rep's snapshot. An item is stored with its id as the
 /// key, so a re-send is answered "already received" and never stored twice, even when two copies arrive at once.
-/// The rep is the signed-in caller; an item naming anyone else is refused.
+/// The rep is the signed-in caller; an item naming anyone else is refused. A told record (T-8.5.1) is the one item checked
+/// against what the server holds: it must name an order the rep captured.
 /// </remarks>
 public sealed class TabletWorkReceiver(OrderingDbContext db, TimeProvider clock, OrderCutOffSchedule cutOffs,
     IOptions<OrderAcceptanceOptions> acceptance)
@@ -37,7 +38,15 @@ public sealed class TabletWorkReceiver(OrderingDbContext db, TimeProvider clock,
         if (order is null) return refused!;
         if (!string.Equals(order.CapturingRep, repSubject, StringComparison.Ordinal))
             return ReceiveResult.Refused(UploadFaults.NotYours, "The order was captured by a different rep.");
-        return await StoreAsync(id, ReceivedWorkKind.Order, repSubject, body, order, ct);
+        return await StoreAsync(id, ReceivedWorkKind.Order, repSubject, body, now =>
+        {
+            // The cut-off is fixed at first receipt, so a later schedule change never moves it (BR-NEW-009).
+            DateTimeOffset? due = acceptance.Value.Enabled ? cutOffs.NextAfter(now) : null;
+            ReceivedOrder pending = ReceivedOrder.Pending(order, now, due);
+            db.Orders.Add(pending);
+            db.OrderLifecycleEvents.Add(OrderLifecycleEvent.Received(pending));
+            return Task.CompletedTask;
+        }, ct);
     }
 
     /// <summary>Stores a recorded Call as received (T-5.3.1). Only its structure is checked; the Location it names may have
@@ -49,30 +58,66 @@ public sealed class TabletWorkReceiver(OrderingDbContext db, TimeProvider clock,
         if (call is null) return refused!;
         if (!string.Equals(call.CapturingRep, repSubject, StringComparison.Ordinal))
             return ReceiveResult.Refused(UploadFaults.NotYours, "The call was recorded by a different rep.");
-        return await StoreAsync(id, ReceivedWorkKind.Call, repSubject, body, null, ct, call);
+        return await StoreAsync(id, ReceivedWorkKind.Call, repSubject, body, now =>
+        {
+            db.Calls.Add(ReceivedCall.From(call, now));
+            return Task.CompletedTask;
+        }, ct);
     }
 
+    /// <summary>Stores the rep's told record and applies it to the order's removed lines (T-8.5.1, WI-081 D5). Only the rep who
+    /// captured the order can tell its shop. Lines it names that weren't removed, or are already told, are left as they are.</summary>
+    public async Task<ReceiveResult> ReceiveToldAsync(Guid id, string repSubject, byte[] body, CancellationToken ct)
+    {
+        TabletTold? told = ReadTold(id, body, out ReceiveResult? refused);
+        if (told is null) return refused!;
+        if (!string.Equals(told.CapturingRep, repSubject, StringComparison.Ordinal))
+            return ReceiveResult.Refused(UploadFaults.NotYours, "The told record was made by a different rep.");
+        var order = await db.Orders.AsNoTracking().Where(order => order.Id == told.OrderId)
+            .Select(order => new { order.CapturingRep, order.LocationId }).SingleOrDefaultAsync(ct);
+        if (order is null) return Incomplete("The told record names an order this server doesn't have.");
+        if (!string.Equals(order.CapturingRep, repSubject, StringComparison.Ordinal))
+            return ReceiveResult.Refused(UploadFaults.NotYours, "The order was captured by a different rep.");
+        if (order.LocationId != told.LocationId) return Incomplete("The told record names a different Location from its order.");
+        return await StoreAsync(id, ReceivedWorkKind.Told, repSubject, body, _ => ApplyToldAsync(told, repSubject, ct), ct);
+    }
+
+    // A told record tells the named lines still untold, at the time the rep told the shop. An undo takes back only the lines the
+    // told record it names told (their told time is that record's), so a line another record told stays told.
+    private async Task ApplyToldAsync(TabletTold told, string repSubject, CancellationToken ct)
+    {
+        TabletTold? source = told.Kind == ToldKind.Told ? told : await ReadStoredToldAsync(told.Undoes!.Value, repSubject, ct);
+        if (source is not { Kind: ToldKind.Told } || source.OrderId != told.OrderId) return;
+        Guid[] lineIds = [.. source.LineIds];
+        List<OrderRemovedLine> lines = await db.OrderRemovedLines
+            .Where(line => line.OrderId == source.OrderId && lineIds.Contains(line.LineId)).ToListAsync(ct);
+        foreach (OrderRemovedLine line in lines)
+            if (told.Kind == ToldKind.Told) line.Tell(source.RecordedUtc);
+            else line.Untell(source.RecordedUtc);
+    }
+
+    private async Task<TabletTold?> ReadStoredToldAsync(Guid id, string repSubject, CancellationToken ct)
+    {
+        string? body = await db.ReceivedWork.AsNoTracking()
+            .Where(item => item.Id == id && item.Kind == ReceivedWorkKind.Told && item.RepSubject == repSubject)
+            .Select(item => item.Body).SingleOrDefaultAsync(ct);
+        return body is null ? null : JsonSerializer.Deserialize(body, ToldJsonContext.Default.TabletTold);
+    }
+
+    // Stores the ledger row and, through `record`, what the item adds to the order lifecycle, unless the item is already held.
     private async Task<ReceiveResult> StoreAsync(Guid id, ReceivedWorkKind kind, string repSubject, byte[] body,
-        TabletOrder? order, CancellationToken ct, TabletCall? call = null)
+        Func<DateTimeOffset, Task> record, CancellationToken ct)
     {
         string hash = Convert.ToHexStringLower(SHA256.HashData(body));
         if (await ExistingAsync(id, kind, repSubject, hash, ct) is { } existing) return existing;
 
         DateTimeOffset now = clock.GetUtcNow();
         db.ReceivedWork.Add(ReceivedWork.Create(id, kind, repSubject, now, hash, Encoding.UTF8.GetString(body)));
-        if (order is not null)
-        {
-            // The cut-off is fixed at first receipt, so a later schedule change never moves it (BR-NEW-009).
-            DateTimeOffset? due = acceptance.Value.Enabled ? cutOffs.NextAfter(now) : null;
-            ReceivedOrder pending = ReceivedOrder.Pending(order, now, due);
-            db.Orders.Add(pending);
-            db.OrderLifecycleEvents.Add(OrderLifecycleEvent.Received(pending));
-        }
-        if (call is not null) db.Calls.Add(ReceivedCall.From(call, now));
+        await record(now);
         try
         {
-            // One SaveChanges is one transaction: the ledger row, its order or Call row, and an order's first lifecycle
-            // event are stored together or not at all.
+            // One SaveChanges is one transaction: the ledger row with its order or Call row and an order's first lifecycle
+            // event, or with the told times a told record changes, are stored together or not at all.
             await db.SaveChangesAsync(ct);
             return ReceiveResult.Received;
         }
@@ -185,6 +230,41 @@ public sealed class TabletWorkReceiver(OrderingDbContext db, TimeProvider clock,
     // T-5.8.1 (WI-057 D8): each note once, carrying exactly the link its type names; its text is judged by CallContent.Problem.
     private static bool AreCompetitorNotes(IReadOnlyList<CallCompetitorNote?> notes) =>
         notes.All(note => note is { IsWellFormed: true }) && notes.Select(note => note!.Id).Distinct().Count() == notes.Count;
+
+    // Structure only: the body must be a told record this server can read, naming the order, its lines and when (WI-081 D5).
+    internal static TabletTold? ReadTold(Guid id, byte[] body, out ReceiveResult? refused)
+    {
+        refused = null;
+        TabletTold? told = null;
+        try
+        {
+            using (JsonDocument document = JsonDocument.Parse(body))
+                if (document.RootElement.ValueKind == JsonValueKind.Object)
+                    told = JsonSerializer.Deserialize(body, ToldJsonContext.Default.TabletTold);
+        }
+        catch (JsonException) { } // Unreadable JSON is refused as corrupt below.
+        refused = told is null ? ReceiveResult.Refused(UploadFaults.Corrupt, "The told record couldn't be read.") : ToldFault(id, told);
+        return refused is null ? told : null;
+    }
+
+    private static ReceiveResult? ToldFault(Guid id, TabletTold told) => told switch
+    {
+        { Schema: not ToldContract.Schema } => ReceiveResult.Refused(UploadFaults.Unsupported, "This isn't a told record."),
+        { Version: < 1 or > ToldContract.CurrentVersion } => ReceiveResult.Refused(UploadFaults.Unsupported, "This told record version isn't supported."),
+        _ when told.Id != id => Incomplete("The told record's id doesn't match where it was sent."),
+        _ when !Enum.IsDefined(told.Kind) => Incomplete("The told record doesn't say whether the shop was told or it was taken back."),
+        _ when string.IsNullOrWhiteSpace(told.CapturingRep) => Incomplete("The told record has no rep."),
+        _ when told.OrderId == Guid.Empty || told.LocationId == Guid.Empty => Incomplete("The told record has no order."),
+        _ when told.RecordedUtc == default => Incomplete("The told record has no time."),
+        _ when told.LineIds is not { Count: > 0 } || told.LineIds.Contains(Guid.Empty)
+            || told.LineIds.Distinct().Count() != told.LineIds.Count => Incomplete("The told record's lines are incomplete."),
+        _ when told.CallId == Guid.Empty => Incomplete("The told record's Call link must name a Call."),
+        { Kind: ToldKind.Undo, Undoes: null } => Incomplete("An undo must name the told record it takes back."),
+        { Kind: ToldKind.Undo } when told.Undoes == Guid.Empty || told.Undoes == told.Id
+            => Incomplete("An undo must name the told record it takes back."),
+        { Kind: ToldKind.Told, Undoes: not null } => Incomplete("Only an undo names another told record."),
+        _ => null
+    };
 
     private static ReceiveResult Incomplete(string detail) => ReceiveResult.Refused(UploadFaults.Incomplete, detail);
 

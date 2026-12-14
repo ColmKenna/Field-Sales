@@ -40,7 +40,7 @@ public sealed class ProductAvailabilityApiTests(TabletSnapshotFixture fixture) :
         using HttpClient client = HeadOffice();
         await SavedAsync(client, product, ProductAvailabilityState.TemporarilyUnavailable, Oct25);
         var temporary = await _app.SyncAsync("colm");
-        Assert.Equal("1.8", temporary.Manifest.Version);
+        Assert.Equal("1.9", temporary.Manifest.Version);
         var lotion = temporary.Products.Single(p => p.Id == product);
         Assert.Equal(ProductAvailabilityState.TemporarilyUnavailable, lotion.AvailabilityState);
         Assert.Equal(Oct25, lotion.ExpectedBack);
