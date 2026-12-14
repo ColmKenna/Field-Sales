@@ -43,7 +43,7 @@ public sealed class LocationContactStatusTests : IDisposable
         db.Open();
         using SqliteCommand schema = db.CreateCommand();
         schema.CommandText = "PRAGMA user_version";
-        Assert.Equal(7L, schema.ExecuteScalar()); // The current SQLite format; contact status needed no migration of its own.
+        Assert.Equal(8L, schema.ExecuteScalar()); // The current SQLite format; contact status needed no migration of its own.
     }
 
     [Fact]

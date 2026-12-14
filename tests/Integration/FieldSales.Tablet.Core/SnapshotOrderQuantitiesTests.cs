@@ -112,7 +112,7 @@ public sealed class SnapshotOrderQuantitiesTests : IDisposable
             connection.Open();
             using SqliteCommand command = connection.CreateCommand();
             // Exact predecessor: format 4 had no order quantities table, nor format 6's pricing tables.
-            command.CommandText = "DROP TABLE recent_order_quantities; DROP TABLE price_tier_terms; DROP TABLE price_tiers; DROP TABLE customer_tiers; DROP TABLE quantity_breaks; DROP TABLE order_despatches; DROP TABLE sent_orders; PRAGMA user_version=4;";
+            command.CommandText = "DROP TABLE recent_order_quantities; DROP TABLE price_tier_terms; DROP TABLE price_tiers; DROP TABLE customer_tiers; DROP TABLE quantity_breaks; DROP TABLE order_despatches; DROP TABLE sent_orders; DROP TABLE removed_lines; PRAGMA user_version=4;";
             command.ExecuteNonQuery();
         }
 
@@ -126,7 +126,7 @@ public sealed class SnapshotOrderQuantitiesTests : IDisposable
             connection.Open();
             using SqliteCommand command = connection.CreateCommand();
             command.CommandText = "PRAGMA user_version";
-            Assert.Equal(7L, command.ExecuteScalar()); // Through formats 5 and 6 to the current format 7.
+            Assert.Equal(8L, command.ExecuteScalar()); // Through formats 5 to 7 to the current format 8.
         }
         TabletSnapshot next = WithQuantities();
         await tablet.SyncAsync(next);

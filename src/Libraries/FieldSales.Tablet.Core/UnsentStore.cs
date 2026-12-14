@@ -34,10 +34,11 @@ public sealed record SentItem(UnsentItem Item, DateTimeOffset SentUtc);
 /// <summary>The rep's Unsent work, in its own database. Snapshot replacement may read Location
 /// references to retain shop details, but never rewrites this database.</summary>
 /// <remarks>Format 2 adds confirmed items. Format 3 adds technical refusals separately from captured payloads. Format 4 adds
-/// upload claims (T-5.2.1). Confirmation moves work to Sent in one transaction and also removes its fault and claim.</remarks>
+/// upload claims (T-5.2.1). Format 5 adds the rep's told records (T-8.5.1), apart from captured work so they never count as Unsent.
+/// Confirmation moves work to Sent in one transaction and also removes its fault and claim.</remarks>
 public sealed partial class UnsentStore(RepWorkspace workspace)
 {
-    private const int SchemaVersion = 4;
+    private const int SchemaVersion = 5;
     private const string SentTable = """
         CREATE TABLE sent(id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('Call','Order','ScheduleChange')),
             saved_utc TEXT NOT NULL, sent_utc TEXT NOT NULL, json TEXT NOT NULL);
@@ -45,7 +46,7 @@ public sealed partial class UnsentStore(RepWorkspace workspace)
     private const string Schema = """
         CREATE TABLE work(id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('Call','Order','ScheduleChange')),
             saved_utc TEXT NOT NULL, json TEXT NOT NULL);
-        """ + SentTable + FaultTable + ClaimTable;
+        """ + SentTable + FaultTable + ClaimTable + ToldTable;
 
     private const string SelectWork = """
         SELECT w.id, w.kind, w.saved_utc, w.json, f.fault, f.raw_reason, f.http_status, f.rejected_utc
@@ -64,7 +65,9 @@ public sealed partial class UnsentStore(RepWorkspace workspace)
                 SqliteEngine.EnsureSchema(connection, 2, "", upgradeFromPrevious: SentTable);
             if ((long)version.ExecuteScalar()! == 2)
                 SqliteEngine.EnsureSchema(connection, 3, "", upgradeFromPrevious: FaultTable);
-            SqliteEngine.EnsureSchema(connection, SchemaVersion, Schema, upgradeFromPrevious: ClaimTable);
+            if ((long)version.ExecuteScalar()! == 3)
+                SqliteEngine.EnsureSchema(connection, 4, "", upgradeFromPrevious: ClaimTable);
+            SqliteEngine.EnsureSchema(connection, SchemaVersion, Schema, upgradeFromPrevious: ToldTable);
             return connection;
         }
         catch { connection.Dispose(); throw; }
