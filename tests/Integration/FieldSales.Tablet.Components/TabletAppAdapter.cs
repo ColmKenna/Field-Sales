@@ -92,6 +92,8 @@ public sealed class TabletApp
     public List<Guid> Undone { get; } = [];
     public Func<string, Guid, TabletTold?>? Tell { get; set; }
     public IReadOnlyList<NotSuppliedOrder> ReadNotSupplied(string rep) => NotSupplied(rep);
+    public Dictionary<Guid, SentRemoval> SentRemovals { get; } = [];
+    public IReadOnlyDictionary<Guid, SentRemoval> ReadSentRemovals(string rep, Guid orderId) => SentRemovals;
     public TabletTold? TellShop(string rep, Guid orderId)
     {
         Told.Add(orderId);
