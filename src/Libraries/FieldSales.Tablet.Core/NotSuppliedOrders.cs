@@ -3,6 +3,9 @@ using FieldSales.Ordering.Contracts;
 
 namespace FieldSales.Tablet.Core;
 
+/// <summary>A sent line removed at processing. A null told label means the shop still needs to know.</summary>
+public sealed record SentRemoval(string Reason, string? Told);
+
 /// <summary>A removed line the rep hasn't told the shop about yet.</summary>
 public sealed record NotSuppliedLine(Guid LineId, string ProductName, string Reason);
 
@@ -55,22 +58,46 @@ public sealed class NotSuppliedOrders(RepWorkspace workspace, TimeProvider clock
     }
 
     /// <summary>"Told 14:20", in the tablet's time zone.</summary>
-    public static string ToldText(TabletTold told, TimeProvider clock) =>
-        $"Told {TimeZoneInfo.ConvertTime(told.RecordedUtc, clock.LocalTimeZone).ToString("HH:mm", CultureInfo.InvariantCulture)}";
+    public static string ToldText(TabletTold told, TimeProvider clock) => ToldText(told.RecordedUtc, clock);
+
+    private static string ToldText(DateTimeOffset at, TimeProvider clock) =>
+        $"Told {TimeZoneInfo.ConvertTime(at, clock.LocalTimeZone).ToString("HH:mm", CultureInfo.InvariantCulture)}";
+
+    /// <summary>T-08 keeps previously told lines visible, including when a later removal needs attention.</summary>
+    public IReadOnlyDictionary<Guid, SentRemoval> ForSentOrder(Guid orderId)
+    {
+        if (ReadRemoved().FirstOrDefault(order => order.OrderId == orderId) is not { } order)
+            return new Dictionary<Guid, SentRemoval>();
+
+        var newest = LatestTimes(new UnsentStore(workspace).ReadTold());
+        return order.Lines.ToDictionary(line => line.LineId, line =>
+        {
+            DateTimeOffset? at = newest.GetValueOrDefault((orderId, line.LineId), line.ToldUtc);
+            return new SentRemoval(line.Reason, at is { } time ? ToldText(time, clock) : null);
+        });
+    }
+
+    // A local Undo explicitly clears the time, even while the snapshot still says told.
+    private static Dictionary<(Guid OrderId, Guid LineId), DateTimeOffset?> LatestTimes(IReadOnlyList<StoredTold> told)
+    {
+        Dictionary<(Guid, Guid), DateTimeOffset?> newest = [];
+        foreach (StoredTold row in told)
+            foreach (Guid line in row.Record.LineIds)
+                newest[(row.Record.OrderId, line)] = row.Record.Kind == ToldKind.Undo ? null : row.Record.RecordedUtc;
+        return newest;
+    }
 
     /// <summary>The orders with at least one untold line: a line is told when the newest of <paramref name="told"/> naming it is a
     /// told record, untold when it is an undo, and as the snapshot says when none names it.</summary>
     internal static IReadOnlyList<NotSuppliedOrder> Untold(IReadOnlyList<OrderWithRemovedLines> removed, IReadOnlyList<StoredTold> told)
     {
         if (removed.Count == 0) return [];
-        Dictionary<(Guid OrderId, Guid LineId), ToldKind> newest = [];
-        foreach (StoredTold row in told)
-            foreach (Guid line in row.Record.LineIds) newest[(row.Record.OrderId, line)] = row.Record.Kind;
+        var newest = LatestTimes(told);
         List<NotSuppliedOrder> orders = [];
         foreach (OrderWithRemovedLines order in removed)
         {
             NotSuppliedLine[] untold = [.. order.Lines
-                .Where(line => newest.TryGetValue((order.OrderId, line.LineId), out ToldKind kind) ? kind == ToldKind.Undo : line.ToldUtc is null)
+                .Where(line => newest.GetValueOrDefault((order.OrderId, line.LineId), line.ToldUtc) is null)
                 .Select(line => new NotSuppliedLine(line.LineId, line.ProductName, line.Reason))];
             if (untold.Length > 0) orders.Add(new(order.OrderId, order.LocationId, order.LocationName, order.TakenOn, untold));
         }

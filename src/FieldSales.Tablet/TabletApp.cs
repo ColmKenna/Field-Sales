@@ -172,6 +172,9 @@ public sealed class TabletApp : IDisposable
     // T-8.5.1: the orders whose shop the rep hasn't yet told about lines not supplied, and the rep's Told them and Undo.
     public IReadOnlyList<NotSuppliedOrder> ReadNotSupplied(string rep) => new NotSuppliedOrders(device.Workspace(rep), clock).Read();
 
+    public IReadOnlyDictionary<Guid, SentRemoval> ReadSentRemovals(string rep, Guid orderId) =>
+        new NotSuppliedOrders(device.Workspace(rep), clock).ForSentOrder(orderId);
+
     public TabletTold? TellShop(string rep, Guid orderId) => new NotSuppliedOrders(device.Workspace(rep), clock).Tell(orderId);
 
     public bool UndoTold(string rep, TabletTold told) => new NotSuppliedOrders(device.Workspace(rep), clock).Undo(told);
