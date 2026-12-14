@@ -63,6 +63,22 @@ public sealed class OrderRemovedLineTests
             OrderRemovedLine.Note(2, "Colm Kenna"));
     }
 
+    [Fact] // WI-081 D5
+    public void Should_KeepTheFirstToldTimeAndClearOnlyItsOwn_When_ToldAndTakenBack()
+    {
+        OrderRemovedLine line = OrderRemovedLine.Of(Guid.NewGuid(), Line(), NotOrderableReason.Retired, CutOff);
+        DateTimeOffset tapped = CutOff.AddHours(20).ToOffset(TimeSpan.FromHours(1)), called = tapped.AddHours(1);
+
+        line.Tell(tapped);
+        line.Tell(called);
+        Assert.Equal((tapped, TimeSpan.Zero), (line.ToldUtc!.Value, line.ToldUtc.Value.Offset));
+
+        line.Untell(called); // The Call's record told nothing here, so taking it back leaves the tap.
+        Assert.Equal(tapped, line.ToldUtc);
+        line.Untell(tapped);
+        Assert.Null(line.ToldUtc);
+    }
+
     private static OrderLine Line() => new(Guid.NewGuid(), Guid.NewGuid(), "SUN-30", "SPF30 Sun Lotion 200ml", 12m, "Each",
         new OrderLinePrice(8.95m, OrderContract.BasePriceKind, OrderContract.BasePriceLabel, []), new OrderSnapshotRef("1.2", CutOff));
 }

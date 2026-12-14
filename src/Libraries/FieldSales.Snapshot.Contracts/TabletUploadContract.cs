@@ -15,6 +15,9 @@ public static class TabletUploadContract
 {
     public const string OrdersPath = "/tablet/uploads/orders";
     public const string CallsPath = "/tablet/uploads/calls";
+    /// <summary>Where the rep's told records go (T-8.5.1): after calls and orders, so a told record never arrives before the Call
+    /// that made it.</summary>
+    public const string ToldRecordsPath = "/tablet/uploads/told";
     public const string MediaType = "application/json";
 
     /// <summary>The largest item body the server reads. A larger item is refused unread.</summary>
@@ -22,6 +25,7 @@ public static class TabletUploadContract
 
     public static string OrderPath(Guid id) => $"{OrdersPath}/{id:D}";
     public static string CallPath(Guid id) => $"{CallsPath}/{id:D}";
+    public static string ToldRecordPath(Guid id) => $"{ToldRecordsPath}/{id:D}";
 
     public static JsonSerializerOptions JsonOptions => UploadJsonContext.Default.Options;
 }

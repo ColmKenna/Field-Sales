@@ -18,6 +18,7 @@ namespace FieldSales.Api.Tests;
 public sealed class TabletSentOrderSnapshotTests(TabletSnapshotFixture fixture) : IClassFixture<TabletSnapshotFixture>, IAsyncLifetime
 {
     private static readonly OrderSnapshotRef Morning = new("1.6", new DateTimeOffset(2026, 9, 28, 6, 30, 0, TimeSpan.Zero));
+    private static readonly DateOnly TakenOn = new(2026, 9, 28);
     private readonly TabletSnapshotApplication _app = fixture.Application;
     private bool _initialized;
 
@@ -40,11 +41,12 @@ public sealed class TabletSentOrderSnapshotTests(TabletSnapshotFixture fixture) 
 
         TabletSnapshot snapshot = await _app.SyncAsync("colm");
 
-        Assert.Equal("1.8", snapshot.Manifest.Version);
+        Assert.Equal("1.9", snapshot.Manifest.Version);
         Assert.Equal(new SnapshotSentOrder[]
         {
-            new(pending.Id, murphys, SnapshotOrderStatuses.Pending), new(held.Id, murphys, SnapshotOrderStatuses.Held),
-            new(rejected.Id, murphys, SnapshotOrderStatuses.Rejected, "Account on hold"), new(accepted.Id, murphys, SnapshotOrderStatuses.Accepted)
+            new(pending.Id, murphys, SnapshotOrderStatuses.Pending, TakenOn: TakenOn), new(held.Id, murphys, SnapshotOrderStatuses.Held, TakenOn: TakenOn),
+            new(rejected.Id, murphys, SnapshotOrderStatuses.Rejected, "Account on hold", TakenOn),
+            new(accepted.Id, murphys, SnapshotOrderStatuses.Accepted, TakenOn: TakenOn)
         }.OrderBy(order => order.OrderId), snapshot.SentOrders!);
         Assert.Equal(new SnapshotOrderDespatch[]
         {
@@ -63,7 +65,7 @@ public sealed class TabletSentOrderSnapshotTests(TabletSnapshotFixture fixture) 
 
         TabletSnapshot snapshot = await _app.SyncAsync("colm");
 
-        Assert.Equal(new SnapshotSentOrder(held.Id, murphys, SnapshotOrderStatuses.Held), Assert.Single(snapshot.SentOrders!));
+        Assert.Equal(new SnapshotSentOrder(held.Id, murphys, SnapshotOrderStatuses.Held, TakenOn: TakenOn), Assert.Single(snapshot.SentOrders!));
         Assert.DoesNotContain("Mary", JsonSerializer.Serialize(snapshot, SnapshotContract.JsonOptions));
     }
 
@@ -102,7 +104,7 @@ public sealed class TabletSentOrderSnapshotTests(TabletSnapshotFixture fixture) 
             "CODE", "Name", quantity, "Each", new OrderLinePrice(2.50m, OrderContract.BasePriceKind, OrderContract.BasePriceLabel,
                 [new OrderPriceCandidate(OrderContract.BasePriceKind, OrderContract.BasePriceLabel, 2.50m, true)]), Morning))];
         TabletOrder order = new(OrderContract.Schema, OrderContract.CurrentVersion, id, OrderState.ReadyToSend, location, location,
-            "colm", new DateOnly(2026, 9, 28), null, Morning, lines);
+            "colm", TakenOn, null, Morning, lines);
         await using AsyncServiceScope scope = _app.Api.Services.CreateAsyncScope();
         ReceiveResult result = await scope.ServiceProvider.GetRequiredService<TabletWorkReceiver>().ReceiveOrderAsync(id, "colm",
             Encoding.UTF8.GetBytes(JsonSerializer.Serialize(order, OrderJsonContext.Default.TabletOrder)), CancellationToken.None);
