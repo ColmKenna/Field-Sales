@@ -55,7 +55,7 @@ public sealed class NotSuppliedOrders(RepWorkspace workspace, TimeProvider clock
     }
 
     /// <summary>"Told 14:20", in the tablet's time zone.</summary>
-    public string ToldText(TabletTold told) =>
+    public static string ToldText(TabletTold told, TimeProvider clock) =>
         $"Told {TimeZoneInfo.ConvertTime(told.RecordedUtc, clock.LocalTimeZone).ToString("HH:mm", CultureInfo.InvariantCulture)}";
 
     /// <summary>The orders with at least one untold line: a line is told when the newest of <paramref name="told"/> naming it is a

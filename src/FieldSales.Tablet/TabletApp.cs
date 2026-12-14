@@ -169,6 +169,15 @@ public sealed class TabletApp : IDisposable
 
     public HomeDayRecord ReadHomeRecord(string rep) => new HomeRecordReader(device.Workspace(rep), clock).Read();
 
+    // T-8.5.1: the orders whose shop the rep hasn't yet told about lines not supplied, and the rep's Told them and Undo.
+    public IReadOnlyList<NotSuppliedOrder> ReadNotSupplied(string rep) => new NotSuppliedOrders(device.Workspace(rep), clock).Read();
+
+    public TabletTold? TellShop(string rep, Guid orderId) => new NotSuppliedOrders(device.Workspace(rep), clock).Tell(orderId);
+
+    public bool UndoTold(string rep, TabletTold told) => new NotSuppliedOrders(device.Workspace(rep), clock).Undo(told);
+
+    public string ToldText(TabletTold told) => NotSuppliedOrders.ToldText(told, clock);
+
     public OfflineProductPage ReadProducts(string rep, int page) => new SnapshotStore(device.Workspace(rep), clock).ReadProducts(page);
     public OfflineProductDetail? ReadProduct(string rep, Guid id) => new SnapshotStore(device.Workspace(rep), clock).ReadProduct(id);
 

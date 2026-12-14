@@ -84,6 +84,30 @@ public sealed class TabletApp
             [new("today", "Today", [], "No visits scheduled today"), new("unplanned", "Unplanned today", [])]);
     }
     public void ResumeCleanup(string rep) { }
+    /// <summary>T-8.5.1: the Not supplied list (rep); none by default. Told them and Undo default to recording and taking back a told
+    /// record without storage, timed at <see cref="ToldAt"/>; the told records themselves are covered in Tablet.Core.</summary>
+    public Func<string, IReadOnlyList<NotSuppliedOrder>> NotSupplied { get; set; } = _ => [];
+    public DateTimeOffset ToldAt { get; set; } = new(2026, 10, 1, 13, 20, 0, TimeSpan.Zero);
+    public List<Guid> Told { get; } = [];
+    public List<Guid> Undone { get; } = [];
+    public Func<string, Guid, TabletTold?>? Tell { get; set; }
+    public IReadOnlyList<NotSuppliedOrder> ReadNotSupplied(string rep) => NotSupplied(rep);
+    public TabletTold? TellShop(string rep, Guid orderId)
+    {
+        Told.Add(orderId);
+        return Tell is { } tell ? tell(rep, orderId) : new(ToldContract.Schema, ToldContract.CurrentVersion, Guid.NewGuid(), ToldKind.Told,
+            rep, orderId, Guid.NewGuid(), [Guid.NewGuid()], ToldAt);
+    }
+    public bool UndoTold(string rep, TabletTold told) { Undone.Add(told.OrderId); return true; }
+    public string ToldText(TabletTold told) => NotSuppliedOrders.ToldText(told, Clock);
+    /// <summary>The tablet's clock, in Irish summer time (UTC+1) so told times read the same on any test machine.</summary>
+    public TimeProvider Clock { get; set; } = new SummerTime();
+
+    private sealed class SummerTime : TimeProvider
+    {
+        private static readonly TimeZoneInfo Ireland = TimeZoneInfo.CreateCustomTimeZone("IST", TimeSpan.FromHours(1), "Irish Standard Time", "IST");
+        public override TimeZoneInfo LocalTimeZone => Ireland;
+    }
     public Func<string, ProductSearchIndex> ReadIndex { get; set; } = _ => new ProductSearchIndex(null, []);
     public Func<string, Guid, LocationPrices> ReadPrices { get; set; } = (_, _) => LocationPrices.None;
     public LocationPrices ReadLocationPrices(string rep, Guid locationId) => ReadPrices(rep, locationId);
