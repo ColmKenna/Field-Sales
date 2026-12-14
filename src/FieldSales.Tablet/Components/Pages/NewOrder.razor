@@ -101,6 +101,7 @@
             @if (order is null || order.Lines.Count == 0) { <p>No products yet.</p> }
             else
             {
+                bool actionShown = false;
                 <ul>
                     @foreach (OrderLine line in order.Lines)
                     {
@@ -113,7 +114,19 @@
                             <button type="button" class="secondary price-info" aria-label="@($"Price details for {line.ProductName}")"
                                     @onclick="() => priceSheet = line.Id">(i)</button>
                             <span class="line-total">@Money(line.Price.Amount * line.Quantity)</span>
-                            @if (index is not null && !index.Contains(line.ProductId))
+                            @if (sentRemovals?.GetValueOrDefault(line.Id) is { } removal)
+                            {
+                                bool justTold = visitTold?.LineIds.Contains(line.Id) == true;
+                                string? told = justTold ? Tablet.ToldText(visitTold!) : removal.Told;
+                                <span class="line-despatch" role="status">@($"Not supplied — {removal.Reason}. Removed from the order. {told ?? "Let the customer know."}")</span>
+                                @if (!actionShown && (justTold || told is null))
+                                {
+                                    actionShown = true;
+                                    <button type="button" class="@(justTold ? "secondary" : "primary")" disabled="@busy"
+                                            @onclick="ChangeToldAsync">@(justTold ? "Undo" : "Told them")</button>
+                                }
+                            }
+                            else if (index is not null && !index.Contains(line.ProductId))
                             { <span class="captured-line-notice">@OrderStore.NoLongerAvailable</span> }
                             else if (Standing is OrderStanding.InProgress or OrderStanding.ReadyToSend)
                             {
@@ -189,6 +202,8 @@
     private DateTimeOffset? sentUtc;
     // T-7.5.1: the sent order's last known status, from the downloaded day; null when the last Sync didn't carry it.
     private SentOrderSummary? sentSummary;
+    private IReadOnlyDictionary<Guid, SentRemoval>? sentRemovals;
+    private TabletTold? visitTold;
     private Guid? editingLine;
     private string editText = "";
     private string? lineError;
@@ -466,7 +481,7 @@
     protected override void Clear()
     {
         rep = null; detail = null; index = null; order = null; problem = null; readStanding = OrderStanding.New; sentUtc = null;
-        sentSummary = null;
+        sentSummary = null; sentRemovals = null; visitTold = null;
         savedCall = null; carried = null; orderedQuantities = NoQuantities; ResetEntry();
     }
 
@@ -542,6 +557,38 @@
         editingLine = null; lineError = null; confirm = null; flagDraft = null; flagError = null;
     }
 
+    // Only a notification made during this visit can be undone. Earlier times belong to the saved lines.
+    private async Task ChangeToldAsync()
+    {
+        if (busy || rep is not { } subject || order is not { } current || Standing != OrderStanding.Sent) return;
+        busy = true;
+        readyError = null;
+        try
+        {
+            if (visitTold is { } previous)
+            {
+                if (await Task.Run(() => Tablet.UndoTold(subject, previous)) && order == current)
+                    visitTold = null;
+                return;
+            }
+
+            TabletTold? saved = await Task.Run(() => Tablet.TellShop(subject, current.Id));
+            if (order != current) return;
+            visitTold = saved;
+            // A Call can have told the shop since the order opened.
+            if (saved is null)
+            {
+                var latest = await Task.Run(() => Tablet.ReadSentRemovals(subject, current.Id));
+                if (order == current) sentRemovals = latest;
+            }
+        }
+        catch (Exception error) when (error is IOException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            if (order == current) readyError = "That couldn't be saved. Try again.";
+        }
+        finally { busy = false; }
+    }
+
     protected override async Task ReadAsync(string repSubject, Func<bool> isCurrent)
     {
         Guid shop = LocationId, id = orderId;
@@ -554,6 +601,7 @@
             LocationPrices readPrices = LocationPrices.None;
             OrderView? readView = null;
             SentOrderSummary? readSent = null;
+            IReadOnlyDictionary<Guid, SentRemoval>? removals = null;
             TabletCall? readCall = null;
             CarriedLow? readCarried = null;
             IReadOnlyDictionary<Guid, IReadOnlyList<OrderedQuantity>> readQuantities = NoQuantities;
@@ -567,7 +615,11 @@
                 readIndex = readPrices.Apply(Tablet.ReadProductIndex(repSubject));
                 readView = Tablet.ReadOrderView(repSubject, id);
                 // T-7.5.1: a sent order's last known status, from the downloaded day.
-                if (readView is { Standing: OrderStanding.Sent }) readSent = Tablet.ReadSentOrderSummary(repSubject, readView.Order);
+                if (readView is { Standing: OrderStanding.Sent })
+                {
+                    readSent = Tablet.ReadSentOrderSummary(repSubject, readView.Order);
+                    removals = Tablet.ReadSentRemovals(repSubject, id);
+                }
                 // T-5.1.6: from the downloaded day, so the marker works offline (S18).
                 readQuantities = Tablet.ReadOrderedQuantities(repSubject, shop, readIndex);
                 // T-5.1.4 D4: once the Call is saved, its Low marks come from the saved Call.
@@ -580,6 +632,7 @@
             orderedQuantities = readQuantities;
             order = readView?.Order; readStanding = readView?.Standing ?? OrderStanding.New; sentUtc = readView?.SentUtc;
             sentSummary = readSent;
+            sentRemovals = removals;
             if (order is not null && order.LocationId != shop) problem = "This order is for a different shop.";
         }
         catch (Exception error) when (error is InvalidDataException or IOException or Microsoft.Data.Sqlite.SqliteException)
