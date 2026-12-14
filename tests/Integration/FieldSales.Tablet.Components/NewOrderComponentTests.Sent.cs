@@ -51,6 +51,19 @@ public sealed partial class NewOrderComponentTests
         Assert.Contains("Pending — as of Tue 13 Oct", screen.Renderer.Text(screen.Id));
     }
 
+    [Fact] // WI-082 C6
+    public async Task Should_KeepOrdinaryLinesUnchanged_When_NoLinesWereRemoved()
+    {
+        SavedOrder saved = SentOrder();
+        await using Screen screen = await SentAsync(saved, SnapshotOrderStatuses.Accepted);
+        string text = screen.Renderer.Text(screen.Id);
+
+        Assert.Contains(saved.Order.Lines[0].ProductName, text);
+        Assert.DoesNotContain("Not supplied", text);
+        Assert.DoesNotContain("Told them", screen.Renderer.Buttons(screen.Id));
+        Assert.DoesNotContain("Undo", screen.Renderer.Buttons(screen.Id));
+    }
+
     [Fact] // S4
     public async Task Should_ShowRejectedAndTheReason_When_TheOrderWasRejected()
     {
