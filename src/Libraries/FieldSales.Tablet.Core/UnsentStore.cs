@@ -73,7 +73,11 @@ public sealed partial class UnsentStore(RepWorkspace workspace)
         catch { connection.Dispose(); throw; }
     }
 
-    public void Save(UnsentItem item)
+    public void Save(UnsentItem item) => Save(item, []);
+
+    /// <summary>Saves the item with the told records it makes (T-8.5.1 S14: a Call tells its shop) in one transaction, so neither is
+    /// kept without the other.</summary>
+    internal void Save(UnsentItem item, IReadOnlyList<TabletTold> told)
     {
         using (JsonDocument body = JsonDocument.Parse(item.Json))
             if (body.RootElement.ValueKind != JsonValueKind.Object) throw new ArgumentException("Saved work must be a JSON object.", nameof(item));
@@ -84,15 +88,17 @@ public sealed partial class UnsentStore(RepWorkspace workspace)
         try
         {
             LocationRetention.BeforeSave(workspace, item);
-            SaveCore(item);
+            SaveCore(item, told);
         }
         finally { gate.Release(); }
     }
 
-    private void SaveCore(UnsentItem item)
+    private void SaveCore(UnsentItem item, IReadOnlyList<TabletTold> told)
     {
         using SqliteConnection connection = Open();
+        using SqliteTransaction transaction = connection.BeginTransaction();
         using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO work(id, kind, saved_utc, json) VALUES($id, $kind, $saved, $json)
                 ON CONFLICT(id) DO UPDATE SET kind=excluded.kind, saved_utc=excluded.saved_utc, json=excluded.json
@@ -102,6 +108,8 @@ public sealed partial class UnsentStore(RepWorkspace workspace)
         command.Parameters.AddWithValue("$saved", item.SavedUtc.ToString("O", CultureInfo.InvariantCulture));
         command.Parameters.AddWithValue("$json", item.Json);
         command.ExecuteNonQuery();
+        foreach (TabletTold record in told) InsertTold(connection, transaction, record, item.SavedUtc);
+        transaction.Commit();
     }
 
     public IReadOnlyList<UnsentItem> Read()

@@ -77,6 +77,12 @@ public sealed class NotSuppliedOrders(RepWorkspace workspace, TimeProvider clock
         return orders;
     }
 
+    /// <summary>The told records a Call at this shop makes (S14): one per order there with untold lines, recorded at the Call's save.</summary>
+    internal IReadOnlyList<TabletTold> ToldByCall(Guid locationId, Guid callId, DateTimeOffset savedUtc) =>
+        [.. Untold(ReadRemoved(), new UnsentStore(workspace).ReadTold())
+            .Where(order => order.LocationId == locationId)
+            .Select(order => Told(order, savedUtc, callId))];
+
     internal TabletTold Told(NotSuppliedOrder order, DateTimeOffset at, Guid? callId) =>
         new(ToldContract.Schema, ToldContract.CurrentVersion, Guid.NewGuid(), ToldKind.Told, workspace.RepSubject, order.OrderId,
             order.LocationId, [.. order.Lines.Select(line => line.LineId)], at, callId);
