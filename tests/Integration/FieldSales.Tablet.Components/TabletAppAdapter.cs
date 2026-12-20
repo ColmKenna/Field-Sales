@@ -74,6 +74,8 @@ public sealed class TabletApp
     public Task<SignInAnswer> SignInAsync() => SignIn();
     public HomeView Home { get; set; } = new("Last synced 07:42", []);
     public HomeView ReadHome(string rep) => Home;
+    // The async reads answer at once here, as the fakes behind them do; the production ones run on a worker thread.
+    public Task<HomeView> ReadHomeAsync(string rep, CancellationToken ct = default) => Task.FromResult(ReadHome(rep));
     public Func<string, HomeDayRecord>? ReadDay { get; set; }
     public HomeDayRecord ReadHomeRecord(string rep)
     {
@@ -120,8 +122,11 @@ public sealed class TabletApp
     public Func<string, UnsentSummary> ReadSummary { get; set; } = _ => new UnsentSummary(0, 0, 0);
     public OrderResult MarkOrderReady(string rep, Guid orderId) => MarkWork(rep, orderId);
     public UnsentSummary ReadUnsentSummary(string rep) => ReadSummary(rep);
+    public Task<UnsentSummary> ReadUnsentSummaryAsync(string rep) => Task.FromResult(ReadSummary(rep));
     public Func<string, IReadOnlyList<UnsentView>> ReadViews { get; set; } = _ => [];
     public IReadOnlyList<UnsentView> ReadUnsentViews(string rep) => ReadViews(rep);
+    public Task<IReadOnlyList<UnsentView>> ReadUnsentViewsAsync(string rep, CancellationToken ct = default) =>
+        Task.FromResult(ReadViews(rep));
     public Func<string, Guid, long, bool, bool, Task<bool>> ChangeRejected { get; set; } = (_, _, _, _, _) => Task.FromResult(false);
     public Task<bool> ChangeRejectedWorkAsync(string rep, Guid id, long version, bool delete, bool confirmed) =>
         ChangeRejected(rep, id, version, delete, confirmed);
@@ -129,6 +134,7 @@ public sealed class TabletApp
     public Task<bool> MarkReviewedOrderReadyAsync(string rep, Guid id, long version) => ReviewOrder(rep, id, version);
     public Func<string, int> CountWaiting { get; set; } = _ => 0;
     public int CountWaitingToSend(string rep) => CountWaiting(rep);
+    public Task<int> CountWaitingToSendAsync(string rep) => Task.FromResult(CountWaiting(rep));
     public ProductSearchIndex ReadProductIndex(string rep) => ReadIndex(rep);
     public Func<string, Guid, StockCheckStart> ReadStock { get; set; } = (_, _) => StockCheckStart.Empty;
     public StockCheckStart ReadStockCheckStart(string rep, Guid locationId) => ReadStock(rep, locationId);

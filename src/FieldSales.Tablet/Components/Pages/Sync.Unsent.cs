@@ -22,16 +22,25 @@ public partial class Sync
         _ => "Other saved work"
     };
 
-    private void ReadItems()
+    /// <summary>The Unsent list as read, or why it couldn't be.</summary>
+    private sealed record UnsentList(IReadOnlyList<UnsentView>? Items, string? Problem);
+
+    // Read on a worker thread; ShowItems puts it on screen.
+    private async Task<UnsentList> ReadItemsAsync(string repSubject)
     {
-        items = null; reviewing = null; deleting = null; listProblem = null;
-        if (rep is null) return;
-        unsentVersion = Tablet.SessionVersion;
-        try { items = Tablet.ReadUnsentViews(rep); }
+        try { return new(await Tablet.ReadUnsentViewsAsync(repSubject), null); }
         catch (Exception error) when (error is IOException or InvalidDataException or SqliteException or System.Text.Json.JsonException)
         {
-            listProblem = "Your unsent items couldn't be opened. Your work is still saved on this tablet.";
+            return new(null, "Your unsent items couldn't be opened. Your work is still saved on this tablet.");
         }
+    }
+
+    /// <summary>Shows a list read in session <paramref name="version"/>, closing any open review or delete.</summary>
+    private void ShowItems(UnsentList list, long version)
+    {
+        reviewing = null; deleting = null;
+        unsentVersion = version;
+        (items, listProblem) = (list.Items, list.Problem);
     }
 
     private void OpenReview(UnsentView view)
@@ -44,7 +53,7 @@ public partial class Sync
 
     private async Task ChangeWorkAsync(Guid id, bool delete)
     {
-        if (busy || changing || disposed || rep is null) return;
+        if (busy || starting || changing || disposed || rep is null) return;
         // Buttons carry no authority: the app checks the rep/session, and the store checks the current item state.
         string capturedRep = rep;
         long version = unsentVersion;
@@ -57,8 +66,10 @@ public partial class Sync
             bool changed = inProgress ? await Tablet.MarkReviewedOrderReadyAsync(capturedRep, id, version)
                 : await Tablet.ChangeRejectedWorkAsync(capturedRep, id, version, delete, confirmed: delete);
             if (disposed || version != Tablet.SessionVersion) return;
-            ReadItems();
-            unsent = ReadUnsent(capturedRep);
+            (UnsentSummary? left, UnsentList list) = await ReadQueueAsync(capturedRep);
+            if (disposed || version != Tablet.SessionVersion) return;
+            ShowItems(list, version);
+            unsent = left;
             actionMessage = changed ? (delete ? "Item deleted." : "Ready to Send. It goes at your next Sync.")
                 : "This item couldn't be changed. Open the list again to check it.";
             // A past Sync result no longer describes the queue after a rep action.

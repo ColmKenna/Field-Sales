@@ -38,7 +38,21 @@ public sealed record UnsentView(UnsentItem Item, string LocationName, TabletOrde
 
 public sealed partial class UnsentStore
 {
-    public IReadOnlyList<UnsentView> ReadViews()
+    /// <summary><see cref="ReadViews"/> on a worker thread. It waits for the snapshot store's gate without blocking a thread and
+    /// holds it for the whole read, so every shop name and product it looks up comes from one snapshot.</summary>
+    public async Task<IReadOnlyList<UnsentView>> ReadViewsAsync(CancellationToken ct = default)
+    {
+        if (!File.Exists(workspace.UnsentPath)) return [];
+        SemaphoreSlim gate = SnapshotStore.GateFor(workspace);
+        await gate.WaitAsync(ct);
+        try { return await Task.Run(() => ReadViews(gateHeld: true), ct); }
+        finally { gate.Release(); }
+    }
+
+    // Each shop name is looked up under the snapshot store's gate: taken per shop, or already held by the caller.
+    public IReadOnlyList<UnsentView> ReadViews() => ReadViews(gateHeld: false);
+
+    private IReadOnlyList<UnsentView> ReadViews(bool gateHeld)
     {
         if (!File.Exists(workspace.UnsentPath)) return [];
         SnapshotStore? snapshot = File.Exists(workspace.SnapshotPath) ? new(workspace) : null;
@@ -50,7 +64,8 @@ public sealed partial class UnsentStore
             Guid? locationId = root.TryGetProperty("locationId", out JsonElement shop) && shop.ValueKind == JsonValueKind.String
                 && shop.TryGetGuid(out Guid id) ? id : null;
             string location = locationId is Guid known
-                ? snapshot?.ReadLocation(known)?.Location.Name ?? "Shop details unavailable" : "Shop details unavailable";
+                ? (gateHeld ? snapshot?.ReadLocationHeld(known) : snapshot?.ReadLocation(known))?.Location.Name ?? "Shop details unavailable"
+                : "Shop details unavailable";
             string? channel = item.Kind == UnsentKind.Call && root.TryGetProperty("channel", out JsonElement value)
                 && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
             // A recorded Call names its channel as the rep reads it; an older body keeps whatever it held.

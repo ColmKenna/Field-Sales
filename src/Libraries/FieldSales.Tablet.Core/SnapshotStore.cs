@@ -177,6 +177,15 @@ public sealed partial class SnapshotStore
         return locations;
     }
 
+    /// <summary>The active snapshot and its Locations, read on a worker thread while holding the store's gate, so a screen's
+    /// thread never waits on SQLite and both come from one snapshot even while a Sync is applying the next.</summary>
+    public async Task<(ActiveSnapshot? Active, IReadOnlyList<HomeLocation> Locations)> ReadActiveLocationsAsync(CancellationToken ct = default)
+    {
+        await Gate.WaitAsync(ct);
+        try { return await Task.Run(() => (ReadActive(), ReadLocations()), ct); }
+        finally { Gate.Release(); }
+    }
+
     /// <summary>Counts rows per generation and state, for verification and diagnostics.</summary>
     internal IReadOnlyList<(string Generation, string State, long Rows)> Generations()
     {
