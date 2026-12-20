@@ -200,25 +200,25 @@ public sealed class TabletSnapshotBuilder(DirectoryDbContext directory, Coverage
     private async Task<SnapshotRecentOrderLine[]> ReadRecentOrdersAsync(HashSet<Guid> shops, HashSet<Guid> included,
         CancellationToken ct)
     {
-        Guid[] locationIds = [.. shops];
+        if (shops.Count == 0) return [];
         int count = options.Value.SuggestedListOrderCount;
-        // An order is recent when fewer than `count` Accepted orders at its Location are newer (by date taken, then
-        // received), which SQL Server answers per Location from the (LocationId, Status, TakenOn) index.
-        IQueryable<ReceivedOrder> accepted = ordering.Orders.AsNoTracking().Where(order => order.Status == OrderLifecycleStatus.Accepted);
-        Guid[] orderIds = await accepted
-            .Where(order => locationIds.Contains(order.LocationId))
-            .Where(order => accepted.Count(newer => newer.LocationId == order.LocationId
-                && (newer.TakenOn > order.TakenOn
-                    || (newer.TakenOn == order.TakenOn && (newer.ReceivedUtc > order.ReceivedUtc
-                        || (newer.ReceivedUtc == order.ReceivedUtc && newer.Id.CompareTo(order.Id) > 0))))) < count)
-            .Select(order => order.Id)
-            .ToArrayAsync(ct);
+        string locations = JsonSerializer.Serialize(shops);
+        string accepted = nameof(OrderLifecycleStatus.Accepted);
+        // Each Location's `count` newest Accepted orders (by date taken, then received, then id), read with their received bodies.
+        // TOP per Location seeks the (LocationId, Status, TakenOn, ReceivedUtc) index backwards, so the work stays bounded by the
+        // Suggested List's order count however many orders a Location has.
+        RecentOrder[] received = await ordering.Database.SqlQuery<RecentOrder>($"""
+            SELECT [o].[Id], [o].[TakenOn], [o].[ReceivedUtc], [w].[Body]
+            FROM OPENJSON({locations}) WITH ([LocationId] uniqueidentifier '$') AS [l]
+            CROSS APPLY (
+                SELECT TOP ({count}) [x].[Id], [x].[TakenOn], [x].[ReceivedUtc]
+                FROM [Orders] AS [x]
+                WHERE [x].[LocationId] = [l].[LocationId] AND [x].[Status] = {accepted}
+                ORDER BY [x].[TakenOn] DESC, [x].[ReceivedUtc] DESC, [x].[Id] DESC) AS [o]
+            INNER JOIN [ReceivedWork] AS [w] ON [w].[Id] = [o].[Id]
+            """).ToArrayAsync(ct);
         // An order's lines stay in its received body, as accepted from the tablet. Newest first (by date taken, then received), so
         // each product's quantities (1.5, T-5.1.6) list the most recent order first.
-        var received = await (from order in ordering.Orders.AsNoTracking()
-                              where orderIds.Contains(order.Id)
-                              join item in ordering.ReceivedWork on order.Id equals item.Id
-                              select new { order.Id, order.TakenOn, order.ReceivedUtc, item.Body }).ToArrayAsync(ct);
         var lines = received.OrderByDescending(order => order.TakenOn).ThenByDescending(order => order.ReceivedUtc)
             .ThenByDescending(order => order.Id)
             .Select(order => JsonSerializer.Deserialize(order.Body, OrderJsonContext.Default.TabletOrder)!)
@@ -230,6 +230,14 @@ public sealed class TabletSnapshotBuilder(DirectoryDbContext directory, Coverage
             .Select(product => new SnapshotRecentOrderLine(product.Key.LocationId, product.Key.ProductId,
                 [.. product.Select(line => line.Quantity)]))
             .OrderBy(line => line.LocationId).ThenBy(line => line.ProductId)];
+    }
+
+    private sealed class RecentOrder
+    {
+        public Guid Id { get; init; }
+        public DateOnly TakenOn { get; init; }
+        public DateTimeOffset ReceivedUtc { get; init; }
+        public string Body { get; init; } = "";
     }
 
     private Task<SnapshotLocation[]> ReadLocationsAsync(string repSubject, CancellationToken ct) =>

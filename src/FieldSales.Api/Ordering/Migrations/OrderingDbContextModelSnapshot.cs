@@ -514,7 +514,7 @@ namespace FieldSales.Api.Ordering.Migrations
 
                     b.HasIndex("Status", "ReceivedUtc");
 
-                    b.HasIndex("LocationId", "Status", "TakenOn");
+                    b.HasIndex("LocationId", "Status", "TakenOn", "ReceivedUtc");
 
                     b.ToTable("Orders", null, t =>
                         {
