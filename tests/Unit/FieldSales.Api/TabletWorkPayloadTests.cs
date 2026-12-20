@@ -1,6 +1,8 @@
+using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using FieldSales.Api.Ordering;
+using FieldSales.Api.TabletSync;
 using FieldSales.Calls.Contracts;
 using FieldSales.Ordering.Contracts;
 using FieldSales.Snapshot.Contracts;
@@ -47,7 +49,9 @@ public sealed class TabletWorkPayloadTests
     [InlineData("no lines", UploadFaults.Incomplete)]
     [InlineData("zero quantity", UploadFaults.Incomplete)]
     [InlineData("line without product", UploadFaults.Incomplete)]
+    [InlineData("line without product code", UploadFaults.Incomplete)]
     [InlineData("line without unit", UploadFaults.Incomplete)]
+    [InlineData("line with unknown unit", UploadFaults.Incomplete)]
     [InlineData("negative price", UploadFaults.Incomplete)]
     [InlineData("line without snapshot", UploadFaults.Incomplete)]
     public void Should_RefuseTheOrder_When_TheBodyIsCorruptUnsupportedOrIncomplete(string fault, string expected)
@@ -76,7 +80,9 @@ public sealed class TabletWorkPayloadTests
             "no lines" => Json(order with { Lines = [] }),
             "zero quantity" => Json(order with { Lines = [line with { Quantity = 0m }] }),
             "line without product" => Json(order with { Lines = [line with { ProductId = Guid.Empty }] }),
+            "line without product code" => Json(order with { Lines = [line with { ProductCode = " " }] }),
             "line without unit" => Json(order with { Lines = [line with { Unit = "" }] }),
+            "line with unknown unit" => Json(order with { Lines = [line with { Unit = "Pallet" }] }),
             "negative price" => Json(order with { Lines = [line with { Price = line.Price with { Amount = -0.01m } }] }),
             "line without snapshot" => Json(order with { Lines = [line, line with { Id = Guid.NewGuid(), Snapshot = null! }] }),
             _ => throw new ArgumentOutOfRangeException(nameof(fault))
@@ -305,6 +311,35 @@ public sealed class TabletWorkPayloadTests
     private static string Json(TabletTold told) => JsonSerializer.Serialize(told, ToldJsonContext.Default.TabletTold);
 
     private static byte[] Body(TabletTold told) => Encoding.UTF8.GetBytes(Json(told));
+
+    [Fact]
+    public void Should_DecompressLegacyServedSnapshotFacts_When_ServedProductsPropertyIsAbsent()
+    {
+        Guid productId = Guid.NewGuid();
+        Guid locationId = Guid.NewGuid();
+        Guid customerId = Guid.NewGuid();
+        string legacyJson = $$"""
+            {
+              "buildDate": "2026-10-01",
+              "locations": [{ "id": "{{locationId}}", "customerId": "{{customerId}}" }],
+              "products": ["{{productId}}"],
+              "basePrices": [],
+              "priceTiers": [],
+              "priceTierTerms": [],
+              "customerTiers": [],
+              "quantityBreaks": []
+            }
+            """;
+        using MemoryStream output = new();
+        using (GZipStream gzip = new(output, CompressionLevel.Optimal, leaveOpen: true))
+            gzip.Write(Encoding.UTF8.GetBytes(legacyJson));
+
+        ServedSnapshotFacts facts = ServedSnapshotFacts.Decompress(output.ToArray());
+
+        Assert.Equal(new DateOnly(2026, 10, 1), facts.BuildDate);
+        Assert.Equal([productId], facts.Products);
+        Assert.Null(facts.ServedProducts);
+    }
 
     private static TabletOrder Order(Guid id)
     {

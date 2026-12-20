@@ -49,7 +49,10 @@ public sealed class CapturedWorkCheck(ServedSnapshots served, TabletSnapshotBuil
             SnapshotView[] sources = captured == placed ? [placed] : [captured, placed];
             if (!sources.Any(source => source.Holds(line.ProductId)))
                 return CapturedWorkVerdict.Refused("An order line names a product that wasn't in the rep's snapshot.");
-            if (!sources.Any(source => source.Offers(customerId, line))) unoffered.Add(line.ProductCode);
+            SnapshotView[] matching = [.. sources.Where(source => source.Holds(line.ProductId, line.ProductCode, line.Unit))];
+            if (matching.Length == 0)
+                return CapturedWorkVerdict.Refused("An order line's product code or unit doesn't match the rep's snapshot.");
+            if (!matching.Any(source => source.Offers(customerId, line))) unoffered.Add(line.ProductCode);
         }
         return unoffered.Count == 0 ? CapturedWorkVerdict.Passed : CapturedWorkVerdict.Held(HoldNote(unoffered));
     }
@@ -74,17 +77,39 @@ public sealed class CapturedWorkCheck(ServedSnapshots served, TabletSnapshotBuil
     private sealed class Snapshots(ServedSnapshots served, TabletSnapshotBuilder builder, string repSubject)
     {
         private readonly Dictionary<DateTimeOffset, SnapshotView> read = [];
+        private ServedSnapshotFacts? currentFacts;
         private SnapshotView? current;
 
         public async Task<SnapshotView> ReadAsync(DateTimeOffset builtUtc, CancellationToken ct)
         {
             if (read.TryGetValue(builtUtc, out SnapshotView? known)) return known;
-            SnapshotView view = await served.ReadAsync(repSubject, builtUtc, ct) is { } facts
-                ? new SnapshotView(facts)
-                : current ??= new SnapshotView(ServedSnapshotFacts.From(await builder.BuildAsync(repSubject, ct)));
+            SnapshotView view;
+            if (await served.ReadAsync(repSubject, builtUtc, ct) is { } facts)
+            {
+                if (facts.ServedProducts is null)
+                {
+                    // Legacy served snapshot rows recorded only product GUIDs; look up canonical Code and Unit from the rep's
+                    // current snapshot for products that were in the legacy snapshot, failing closed if missing or mismatched.
+                    ServedSnapshotFacts fallback = await CurrentFactsAsync(ct);
+                    Dictionary<Guid, ServedProduct> currentById = (fallback.ServedProducts ?? []).ToDictionary(product => product.Id);
+                    ServedProduct[] resolved = [.. (facts.Products ?? []).Where(currentById.ContainsKey).Select(id => currentById[id])];
+                    view = new SnapshotView(facts with { ServedProducts = resolved });
+                }
+                else
+                {
+                    view = new SnapshotView(facts);
+                }
+            }
+            else
+            {
+                view = current ??= new SnapshotView(await CurrentFactsAsync(ct));
+            }
             read[builtUtc] = view;
             return view;
         }
+
+        private async Task<ServedSnapshotFacts> CurrentFactsAsync(CancellationToken ct) =>
+            currentFacts ??= ServedSnapshotFacts.From(await builder.BuildAsync(repSubject, ct));
     }
 
     // One snapshot's facts, indexed for the checks.
@@ -92,7 +117,7 @@ public sealed class CapturedWorkCheck(ServedSnapshots served, TabletSnapshotBuil
     {
         private readonly DateOnly day;
         private readonly Dictionary<Guid, Guid> customers;
-        private readonly HashSet<Guid> products;
+        private readonly Dictionary<Guid, ServedProduct> products;
         private readonly ILookup<Guid, decimal> listPrices;
         private readonly Dictionary<Guid, IReadOnlyList<QuantityBreak>> breaks;
         private readonly ILookup<Guid, PriceTier> tiersByCustomer;
@@ -101,7 +126,7 @@ public sealed class CapturedWorkCheck(ServedSnapshots served, TabletSnapshotBuil
         {
             day = facts.BuildDate;
             customers = facts.Locations.ToDictionary(location => location.Id, location => location.CustomerId);
-            products = [.. facts.Products];
+            products = (facts.ServedProducts ?? []).ToDictionary(product => product.Id);
             listPrices = facts.BasePrices.ToLookup(price => price.ProductId, price => price.Amount);
             breaks = facts.QuantityBreaks.GroupBy(entry => entry.ProductId).ToDictionary(group => group.Key,
                 group => (IReadOnlyList<QuantityBreak>)[.. group.Select(entry => new QuantityBreak(entry.FromQuantity, entry.Price))]);
@@ -112,19 +137,25 @@ public sealed class CapturedWorkCheck(ServedSnapshots served, TabletSnapshotBuil
 
         public bool CustomerOf(Guid locationId, out Guid customerId) => customers.TryGetValue(locationId, out customerId);
 
-        public bool Holds(Guid productId) => products.Contains(productId);
+        public bool Holds(Guid productId) => products.ContainsKey(productId);
+
+        public bool Holds(Guid productId, string productCode, string unit) =>
+            products.TryGetValue(productId, out ServedProduct? product)
+            && string.Equals(product.Code, productCode, StringComparison.Ordinal)
+            && string.Equals(product.Unit, unit, StringComparison.Ordinal);
 
         // Whether the engine, given this snapshot's pricing, offers the line's price at its quantity under any list price the
         // snapshot holds for the product, or at a break the quantity reaches. The tablet keeps a captured price when more is
         // added to a line (WI-064 D6), so a lower break than the one now reached still counts.
         public bool Offers(Guid customerId, OrderLine line)
         {
+            if (!products.TryGetValue(line.ProductId, out ServedProduct? product)) return false;
             breaks.TryGetValue(line.ProductId, out IReadOnlyList<QuantityBreak>? productBreaks);
             if (productBreaks?.Any(entry => entry.FromQuantity <= line.Quantity && entry.Price == line.Price.Amount) == true) return true;
             PriceTier[] held = [.. tiersByCustomer[customerId]];
             decimal?[] lists = [null, .. listPrices[line.ProductId].Distinct().Select(amount => (decimal?)amount)];
             return lists.Any(list => PriceResolver.Resolve(
-                    new PricedProduct(line.ProductId, line.Unit, list is decimal amount ? [new DatedPrice(day, amount)] : [], productBreaks),
+                    new PricedProduct(line.ProductId, product.Unit, list is decimal amount ? [new DatedPrice(day, amount)] : [], productBreaks),
                     held, line.Quantity, day)
                 ?.Candidates.Any(candidate => candidate.Amount == line.Price.Amount) == true);
         }
