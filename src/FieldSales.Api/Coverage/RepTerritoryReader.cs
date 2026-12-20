@@ -24,11 +24,48 @@ public sealed class RepTerritoryReader(DirectoryDbContext db, CoverageReadStore 
             await access.RequireRepAccessAsync(actor, rep, ct);
             var manager = await db.RepReportingLines.AsNoTracking().Where(row => row.RepSubject == rep)
                 .Select(row => row.ManagerSubject).SingleOrDefaultAsync(ct);
-            var assignments = await db.TerritoryAssignments.AsNoTracking().ToArrayAsync(ct);
-            var regions = (await db.Regions.AsNoTracking().ToArrayAsync(ct)).ToDictionary(row => row.Id);
-            var counties = (await db.Counties.AsNoTracking().ToArrayAsync(ct)).ToDictionary(row => row.Id);
-            var towns = (await db.Towns.AsNoTracking().ToArrayAsync(ct)).ToDictionary(row => row.Id);
-            var paths = await ownership.Paths().ToArrayAsync(ct);
+            var repAssignments = await db.TerritoryAssignments.AsNoTracking()
+                .Where(row => row.RepSubject == rep).ToArrayAsync(ct);
+            if (repAssignments.Length == 0)
+                return new RepTerritoryPage(Person(rep), manager is null ? null : Person(manager), 0, []);
+
+            var paths = await ownership.PathsUnderRep(rep).ToArrayAsync(ct);
+            var pathAssignments = paths.Length == 0 ? [] : await ownership.AssignmentsOn(paths).ToArrayAsync(ct);
+
+            Guid[] assignedRegionIds = repAssignments.Where(row => row.RegionId != null).Select(row => row.RegionId!.Value).ToArray();
+            Guid[] assignedCountyIds = repAssignments.Where(row => row.CountyId != null).Select(row => row.CountyId!.Value).ToArray();
+            Guid[] assignedTownIds = repAssignments.Where(row => row.TownId != null).Select(row => row.TownId!.Value).ToArray();
+            Guid[] assignedLocationIds = repAssignments.Where(row => row.LocationId != null).Select(row => row.LocationId!.Value).ToArray();
+            Guid[] locationTownIds = assignedLocationIds.Length == 0 ? []
+                : paths.Where(path => assignedLocationIds.Contains(path.LocationId)).Select(path => path.TownId).Distinct().ToArray();
+
+            Guid[] neededTownIds = assignedTownIds.Concat(locationTownIds).Distinct().ToArray();
+            var towns = (neededTownIds.Length == 0 && assignedCountyIds.Length == 0 ? []
+                : await db.Towns.AsNoTracking()
+                    .Where(town => neededTownIds.Contains(town.Id) || assignedCountyIds.Contains(town.CountyId))
+                    .ToArrayAsync(ct)).ToDictionary(row => row.Id);
+
+            Guid[] childTownIds = assignedCountyIds.Length == 0 ? []
+                : towns.Values.Where(town => assignedCountyIds.Contains(town.CountyId)).Select(town => town.Id).ToArray();
+            var childTownAssignments = childTownIds.Length == 0 ? []
+                : await db.TerritoryAssignments.AsNoTracking()
+                    .Where(row => row.TownId != null && childTownIds.Contains(row.TownId.Value))
+                    .ToArrayAsync(ct);
+
+            Guid[] neededCountyIds = assignedCountyIds.Concat(towns.Values.Select(town => town.CountyId)).Distinct().ToArray();
+            var counties = (neededCountyIds.Length == 0 && assignedRegionIds.Length == 0 ? []
+                : await db.Counties.AsNoTracking()
+                    .Where(county => neededCountyIds.Contains(county.Id) || assignedRegionIds.Contains(county.RegionId))
+                    .ToArrayAsync(ct)).ToDictionary(row => row.Id);
+
+            Guid[] neededRegionIds = assignedRegionIds.Concat(counties.Values.Select(county => county.RegionId)).Distinct().ToArray();
+            var regions = (neededRegionIds.Length == 0 ? []
+                : await db.Regions.AsNoTracking()
+                    .Where(region => neededRegionIds.Contains(region.Id))
+                    .ToArrayAsync(ct)).ToDictionary(row => row.Id);
+
+            var assignments = repAssignments.Concat(pathAssignments).Concat(childTownAssignments)
+                .DistinctBy(row => row.Id).ToArray();
             return BuildTerritory(rep, manager, Person, assignments, paths, regions, counties, towns);
         }, ct);
     }
@@ -72,8 +109,13 @@ public sealed class RepTerritoryReader(DirectoryDbContext db, CoverageReadStore 
                     return new TerritoryTown(town.Id, town.Name, archived || town.IsArchived, townLocations.Length,
                         other is not null && other.RepSubject != rep ? person(other.RepSubject) : null, CarveOuts(townLocations));
                 }).ToArray() : [];
+            string[]? regionCounties = target.Level == TerritoryLevel.Region
+                ? counties.Values.Where(county => county.RegionId == target.UnitId)
+                    .OrderBy(county => county.Name, StringComparer.OrdinalIgnoreCase).ThenBy(county => county.Id)
+                    .Select(county => county.Name).ToArray()
+                : null;
             var details = new AssignedTerritoryDetails(new(assignment.Id, rep, target, Convert.ToBase64String(assignment.Version)), name);
-            rows.Add(new(details, context, archived, locations.Length, CarveOuts(locations), children));
+            rows.Add(new(details, context, archived, locations.Length, CarveOuts(locations), children, regionCounties));
         }
         return new RepTerritoryPage(person(rep), manager is null ? null : person(manager),
             owners.Values.Count(owner => owner?.RepSubject == rep), rows.OrderBy(row => row.Assignment.Assignment.Target.Level)

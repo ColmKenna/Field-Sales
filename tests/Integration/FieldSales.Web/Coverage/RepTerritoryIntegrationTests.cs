@@ -234,6 +234,35 @@ public sealed class RepTerritoryIntegrationTests(CoverageReadApplication app) : 
         Assert.Equal((1, 0), await CountsAsync());
     }
 
+    [Fact]
+    public async Task Should_ScopeTerritoryQueriesToRepAndPopulateRegionCounties_When_UnrelatedGeographyExists()
+    {
+        await app.ResetCoverageAsync(); using var api = app.CreateApiClient();
+        var seed = await SeedAsync(api, 3, 2);
+        var wexford = await PlaceAsync(api, "counties", "Wexford", seed.Region.Id);
+        // Unrelated region, county, town, location, and assignment for another rep.
+        var munster = await PlaceAsync(api, "regions", "Munster");
+        var cork = await PlaceAsync(api, "counties", "Cork", munster.Id);
+        var kinsale = await PlaceAsync(api, "towns", "Kinsale", cork.Id);
+        await InsertAsync(seed.CustomerId, kinsale.Id, "Unrelated Cork Shop");
+        await AssignAsync("brian", TerritoryLevel.Region, munster.Id);
+        await AssignAsync("colm", TerritoryLevel.Region, seed.Region.Id);
+
+        app.Reads.Commands.Clear(); app.Reads.CommandTexts.Clear();
+        var page = await ReadAsync(api);
+
+        Assert.Equal(5, page.PrimaryLocations);
+        var regionRow = Assert.Single(page.Assignments);
+        Assert.Equal(new[] { "Wexford", "Wicklow" }, regionRow.Counties);
+        Assert.All(app.Reads.Commands, isolation => Assert.Equal(IsolationLevel.Serializable, isolation));
+        // Every SELECT against geography, locations, or assignments must be filtered with WHERE (no full-table scans).
+        var sqls = app.Reads.CommandTexts.ToArray();
+        Assert.NotEmpty(sqls);
+        Assert.All(sqls, sql => Assert.Contains("WHERE", sql, StringComparison.OrdinalIgnoreCase));
+        // Region assignment does not load unrelated towns at all.
+        Assert.DoesNotContain(sqls, sql => sql.Contains("FROM [Towns]", StringComparison.OrdinalIgnoreCase));
+    }
+
     private void SetManager() => SetRole(BusinessRoles.SalesManager);
     private void SetRole(string role)
     {

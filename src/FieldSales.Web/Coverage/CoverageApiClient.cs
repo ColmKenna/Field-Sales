@@ -24,6 +24,8 @@ public sealed class CoverageApiClient(HttpClient client, IHttpContextAccessor co
         var result = await SendAsync<LocationCoverageHistoryPage>(HttpMethod.Get, $"/coverage/locations/{id}/page/history", null, ct);
         return result.Success && result.Value!.LocationId != id ? new(HttpStatusCode.ServiceUnavailable) : result;
     }
+    public Task<DirectoryResult<StaffChoice[]>> RepsAsync(CancellationToken ct) =>
+        SendAsync<StaffChoice[]>(HttpMethod.Get, "/coverage/reps", null, ct);
     public async Task<DirectoryResult<RepTerritoryPage>> TerritoryAsync(string rep, CancellationToken ct)
     {
         var result = await SendAsync<RepTerritoryPage>(HttpMethod.Get, "/coverage/reps/" + Uri.EscapeDataString(rep) + "/territory", null, ct);
@@ -188,6 +190,7 @@ public sealed class CoverageApiClient(HttpClient client, IHttpContextAccessor co
         LocationCoveragePage location => ValidLocation(location),
         LocationCoverageHistoryPage history => ValidLocationHistory(history),
         RepTerritoryPage territory => ValidTerritory(territory),
+        StaffChoice[] staff => ValidStaffChoices(staff),
         TransferReview review => ValidTransferReview(review),
         TransferSourceOptions sources => ValidTransferSources(sources),
         ReportingLinesPage page => ValidReportingLines(page),
@@ -303,7 +306,9 @@ public sealed class CoverageApiClient(HttpClient client, IHttpContextAccessor co
                 && town.Locations >= 0 && (town.AssignedTo is null || ValidChoice(town.AssignedTo) && town.AssignedTo.Subject != value.Rep.Subject)
                 && ValidCarveOuts(town.CarveOuts, value.Rep.Subject, town.Locations))
             && row.Towns.Select(town => town.Id).Distinct().Count() == row.Towns.Count
-            && (assignment.Target.Level != TerritoryLevel.County || row.Towns.Sum(town => (long)town.Locations) == row.Locations))
+            && (assignment.Target.Level != TerritoryLevel.County || row.Towns.Sum(town => (long)town.Locations) == row.Locations)
+            && (assignment.Target.Level == TerritoryLevel.Region || row.Counties is null or { Count: 0 })
+            && (row.Counties is null || row.Counties.All(name => !string.IsNullOrWhiteSpace(name))))
         && value.Assignments.Select(row => row.Assignment.Assignment.Id).Distinct().Count() == value.Assignments.Count
         && value.PrimaryLocations <= value.Assignments.Sum(row => (long)row.Locations);
     private static bool ValidCarveOuts(IReadOnlyList<TerritoryCarveOut>? rows, string rep, int count) => rows is not null

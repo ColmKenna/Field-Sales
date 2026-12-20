@@ -50,7 +50,7 @@ public sealed class TerritoryAssignmentStore(DirectoryDbContext db, CoverageRead
             var before = inputs.Owners();
             db.TerritoryAssignments.Add(candidate);
             await db.SaveChangesAsync(ct);
-            var after = await ownership.ReadAllAsync(ct);
+            var after = inputs.Owners(inputs.Assignments.Append(candidate));
             history.AppendChanges(before, after, new(actor.GetStaffSubject()!, identities.Values), operation,
                 Cause(candidate.Target), clock.GetUtcNow(), request.Reason);
             await db.SaveChangesAsync(ct);
@@ -81,7 +81,7 @@ public sealed class TerritoryAssignmentStore(DirectoryDbContext db, CoverageRead
             var before = inputs.Owners();
             db.TerritoryAssignments.Remove(assignment);
             await db.SaveChangesAsync(ct);
-            var after = await ownership.ReadAllAsync(ct);
+            var after = inputs.Owners(inputs.Assignments.Where(row => row.Id != assignment.Id));
             int changed = history.AppendChanges(before, after, new(actor.GetStaffSubject()!, identities.Values), operation,
                 Cause(assignment.Target), clock.GetUtcNow(), request.Reason);
             await db.SaveChangesAsync(ct);

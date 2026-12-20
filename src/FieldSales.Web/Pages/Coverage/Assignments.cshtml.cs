@@ -29,7 +29,7 @@ public sealed class AssignmentsModel(CoverageApiClient coverage) : PageModel
     public async Task<IActionResult> OnPostPreviewAsync()
     {
         if (await LoadAsync() is { } denied) return denied;
-        if (!ValidateCommand()) return await LoadAsync() ?? Page();
+        if (!ValidateCommand()) return Page();
         if (Action == "Add")
         {
             var choice = Options.Targets.SingleOrDefault(row => Key(row) == TargetKey);
@@ -52,13 +52,13 @@ public sealed class AssignmentsModel(CoverageApiClient coverage) : PageModel
             else if (result.IsRefusal) ModelState.AddModelError("", result.Error ?? "Reload the assignment before reviewing it.");
             else return result.FailureResult();
         }
-        return await LoadAsync() ?? Page();
+        return Page();
     }
 
     public async Task<IActionResult> OnPostSaveAsync()
     {
         if (await LoadAsync() is { } denied) return denied;
-        if (!ValidateCommand()) return await LoadAsync() ?? Page();
+        if (!ValidateCommand()) return Page();
         var result = Action == "Add" ? await coverage.SaveAddAsync(AddRequest(), HttpContext.RequestAborted)
             : await coverage.SaveRemoveAsync(AssignmentId!.Value, RemoveRequest(), HttpContext.RequestAborted);
         if (result.Success && result.Value?.Saved == true)
@@ -74,7 +74,7 @@ public sealed class AssignmentsModel(CoverageApiClient coverage) : PageModel
         else if (result.IsRefusal)
             ModelState.AddModelError("", result.Error ?? "This change was not saved. Review it again.");
         else return result.FailureResult();
-        return await LoadAsync() ?? Page();
+        return Page();
     }
 
     private void SetPreview(AssignmentImpactDetails value)

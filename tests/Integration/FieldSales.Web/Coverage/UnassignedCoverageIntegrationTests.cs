@@ -38,8 +38,7 @@ public sealed class UnassignedCoverageIntegrationTests(CoverageReadApplication a
         Assert.Equal(5, page.Towns.Sum(town => town.Locations.Count));
         Assert.Equal(new[] { "Laragh", "Rathdrum" }, page.Towns.Select(town => town.Name));
         Assert.All(page.Towns.SelectMany(town => town.Locations), row => Assert.Equal("Walsh Wholesale", row.CustomerName));
-        Assert.Equal(4, app.Reads.Commands.Count);
-        Assert.All(app.Reads.Commands, isolation => Assert.Equal(System.Data.IsolationLevel.Serializable, isolation));
+        Assert.Equal(System.Data.IsolationLevel.Serializable, Assert.Single(app.Reads.Commands));
         Assert.Equal(0, app.Staff.Calls);
         string html = await HtmlAsync(browser, ListUrl); Capture("list", html);
         Assert.DoesNotContain("Covered shop", html); Assert.Contains("Customer: Walsh Wholesale", html);

@@ -93,7 +93,7 @@ public sealed class AssignmentTransferStore(DirectoryDbContext db, CoverageReadS
             if (!proofs.Matches(request.PreviewProof, request.Confirmed, actor.GetStaffSubject()!, command, fingerprint))
                 throw new CoveragePreviewChangedException(preview);
             await SaveAssignmentsAsync(transferred, current, ct);
-            var after = await ownership.ReadAllAsync(ct);
+            var after = inputs.Owners(plan.Assignments);
             var before = inputs.Owners(); var identitySnapshot = new HistoryStaffSnapshot(actor.GetStaffSubject()!, identities.Values);
             var changedAt = clock.GetUtcNow();
             foreach (var change in changes)

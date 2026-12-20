@@ -5,34 +5,44 @@ using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Api.Coverage;
 
-public sealed class UnassignedCoverageReader(DirectoryDbContext db, CoverageOwnershipReader ownership)
+public sealed class UnassignedCoverageReader(DirectoryDbContext db)
 {
     public Task<UnassignedCoveragePage> ReadAsync(ClaimsPrincipal actor, CancellationToken ct)
     {
         CoverageRules.RequireManagerOrHeadOffice(actor);
         return GeographyTransactions.RunAsync(db, async () =>
         {
-            // One serializable snapshot for resolution, labels, counts and action availability.
+            // One serializable SQL-filtered query for unassigned shops, customer names, and active-town status.
             // Unassigned rows need no staff-label lookup and cause no query per shop.
-            var snapshot = await ownership.ReadAllAsync(ct);
-            var customers = await (from location in db.Locations.AsNoTracking()
+            var unassigned = await (
+                from location in db.Locations.AsNoTracking()
                 join customer in db.Customers on location.CustomerId equals customer.Id
-                select new { location.Id, CustomerId = customer.Id, CustomerName = customer.Name }).ToDictionaryAsync(row => row.Id, ct);
-            var activeTowns = await CoverageRules.ActiveTowns(db).Select(town => town.Id).ToArrayAsync(ct);
-            var active = activeTowns.ToHashSet();
-            var towns = snapshot.Locations.Where(path => snapshot.Owners[path.LocationId] is null)
-                .GroupBy(path => path.TownId).Select(group =>
+                join town in db.Towns on location.TownId equals town.Id
+                join county in db.Counties on town.CountyId equals county.Id
+                join region in db.Regions on county.RegionId equals region.Id
+                where !db.TerritoryAssignments.Any(assignment =>
+                    assignment.LocationId == location.Id
+                    || assignment.TownId == town.Id
+                    || assignment.CountyId == county.Id
+                    || assignment.RegionId == region.Id)
+                select new UnassignedRow(
+                    location.Id, location.Name,
+                    customer.Id, customer.Name,
+                    town.Id, town.Name,
+                    county.Name, region.Name,
+                    !town.IsArchived && !county.IsArchived && !region.IsArchived)).ToArrayAsync(ct);
+            var towns = unassigned
+                .GroupBy(row => row.TownId).Select(group =>
                 {
                     var town = group.First();
                     int count = group.Count();
-                    var locations = group.OrderBy(path => path.LocationName, StringComparer.OrdinalIgnoreCase)
-                        .ThenBy(path => customers[path.LocationId].CustomerName, StringComparer.OrdinalIgnoreCase)
-                        .ThenBy(path => path.LocationId).Select(path =>
+                    var locations = group.OrderBy(row => row.LocationName, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(row => row.CustomerName, StringComparer.OrdinalIgnoreCase)
+                        .ThenBy(row => row.LocationId).Select(row =>
                         {
-                            var customer = customers[path.LocationId];
-                            var page = new LocationCoveragePage(path.LocationId, path.LocationName, path.TownId, path.TownName, null, count - 1);
-                            return new UnassignedLocation(customer.CustomerId, customer.CustomerName,
-                                new(page, null, 0, active.Contains(path.TownId), active.Contains(path.TownId), false));
+                            var page = new LocationCoveragePage(row.LocationId, row.LocationName, row.TownId, row.TownName, null, count - 1);
+                            return new UnassignedLocation(row.CustomerId, row.CustomerName,
+                                new(page, null, 0, row.IsActiveTown, row.IsActiveTown, false));
                         }).ToArray();
                     return new UnassignedTown(town.TownId, town.TownName, town.CountyName, town.RegionName, locations);
                 }).OrderBy(town => town.Name, StringComparer.OrdinalIgnoreCase)
@@ -41,4 +51,7 @@ public sealed class UnassignedCoverageReader(DirectoryDbContext db, CoverageOwne
             return new UnassignedCoveragePage(towns);
         }, ct);
     }
+
+    private sealed record UnassignedRow(Guid LocationId, string LocationName, Guid CustomerId, string CustomerName,
+        Guid TownId, string TownName, string CountyName, string RegionName, bool IsActiveTown);
 }

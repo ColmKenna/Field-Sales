@@ -64,7 +64,8 @@ public sealed record TerritoryCarveOut(StaffChoice Rep, int Locations);
 public sealed record TerritoryTown(Guid Id, string Name, bool Archived, int Locations,
     StaffChoice? AssignedTo, IReadOnlyList<TerritoryCarveOut> CarveOuts);
 public sealed record RepTerritoryAssignment(AssignedTerritoryDetails Assignment, string Context, bool Archived,
-    int Locations, IReadOnlyList<TerritoryCarveOut> CarveOuts, IReadOnlyList<TerritoryTown> Towns);
+    int Locations, IReadOnlyList<TerritoryCarveOut> CarveOuts, IReadOnlyList<TerritoryTown> Towns,
+    IReadOnlyList<string>? Counties = null);
 public sealed record RepTerritoryPage(StaffChoice Rep, StaffChoice? Manager, int PrimaryLocations,
     IReadOnlyList<RepTerritoryAssignment> Assignments);
 

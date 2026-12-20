@@ -18,21 +18,21 @@ public sealed class TerritoryModel(CoverageApiClient coverage) : PageModel
     {
         if (string.IsNullOrWhiteSpace(RepSubject))
         {
-            var options = await coverage.OptionsAsync(null, HttpContext.RequestAborted);
-            if (!options.Success) return options.FailureResult();
-            Reps = options.Value!.Reps; return Page();
+            var reps = await coverage.RepsAsync(HttpContext.RequestAborted);
+            if (!reps.Success) return reps.FailureResult();
+            Reps = reps.Value!; return Page();
         }
         var result = await coverage.TerritoryAsync(RepSubject, HttpContext.RequestAborted);
         if (!result.Success) return result.FailureResult();
         Territory = result.Value!;
         string search = Filter?.Trim() ?? "";
         bool Matches(string text) => text.Contains(search, StringComparison.OrdinalIgnoreCase);
-        if (search.Length > 0 && Territory.Assignments.Any(row => row.Assignment.Assignment.Target.Level == TerritoryLevel.Region))
+        if (search.Length > 0)
         {
-            var transfer = await coverage.TransferReviewAsync(RepSubject, HttpContext.RequestAborted);
-            if (!transfer.Success) return transfer.FailureResult();
-            MatchingCounties = transfer.Value!.Assignments.Where(row => row.Selection.Target.Level == TerritoryLevel.Region)
-                .ToDictionary(row => row.Selection.AssignmentId, row => row.Children.Where(child => Matches(child.Name)).Select(child => child.Name).ToArray());
+            MatchingCounties = Territory.Assignments
+                .Where(row => row.Assignment.Assignment.Target.Level == TerritoryLevel.Region && row.Counties is { Count: > 0 })
+                .ToDictionary(row => row.Assignment.Assignment.Id,
+                    row => row.Counties!.Where(Matches).ToArray());
         }
         VisibleAssignments = Territory.Assignments.Select(row => Matches(row.Assignment.Name) || Matches(row.Context)
                 ? row : row with { Towns = row.Towns.Where(town => Matches(town.Name)).ToArray() })

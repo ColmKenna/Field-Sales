@@ -115,6 +115,7 @@ public sealed class CoverageReadApplication(CoverageSqlServerFixture sql) : Geog
     public sealed class ReadProbe : DbCommandInterceptor
     {
         public ConcurrentQueue<IsolationLevel?> Commands { get; } = new();
+        public ConcurrentQueue<string> CommandTexts { get; } = new();
         private (Func<DbCommand, bool> Matches, Func<Task> Action)? hook;
 
         /// <summary>Runs the action once, just before the first read that matches, to simulate a concurrent save.</summary>
@@ -125,6 +126,7 @@ public sealed class CoverageReadApplication(CoverageSqlServerFixture sql) : Geog
             CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
             Commands.Enqueue(command.Transaction?.IsolationLevel);
+            CommandTexts.Enqueue(command.CommandText);
             if (hook is { } pending && pending.Matches(command)) { hook = null; await pending.Action(); }
             return await base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
