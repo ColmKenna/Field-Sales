@@ -20,8 +20,10 @@ internal sealed partial class Stylesheet
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
     }
 
-    /// <summary>Reads <paramref name="relativePath"/> from the repository root (the folder holding FieldSales.slnx).</summary>
-    public static Stylesheet Load(string relativePath) => new(File.ReadAllText(Path.Combine(RepositoryRoot(), relativePath)));
+    /// <summary>Reads stylesheets from the repository root (the folder holding FieldSales.slnx), in the order a layout loads
+    /// them, as one cascade.</summary>
+    public static Stylesheet Load(params string[] relativePaths) =>
+        new(string.Join("\n", relativePaths.Select(path => File.ReadAllText(Path.Combine(RepositoryRoot(), path)))));
 
     public static Stylesheet Parse(string css) => new(css);
 
@@ -52,6 +54,24 @@ internal sealed partial class Stylesheet
             : throw new FormatException($"{selector} {property}: no colour in '{value}'");
     }
 
+    /// <summary>Every rule that sets both an opaque hex text colour and a hex background, as the rule's own pair.</summary>
+    public IEnumerable<(string Selector, string Colour, string Background)> ColourPairs()
+    {
+        foreach ((string selectors, string body) in Rules())
+        {
+            Dictionary<string, string> declared = [];
+            foreach (string declaration in body.Split(';'))
+            {
+                int colon = declaration.IndexOf(':');
+                if (colon > 0) declared[declaration[..colon].Trim()] = Resolve(declaration[(colon + 1)..].Replace("!important", "").Trim());
+            }
+            string? colour = declared.GetValueOrDefault("color");
+            string? background = declared.GetValueOrDefault("background-color") ?? declared.GetValueOrDefault("background");
+            if (colour is null || background is null || !OpaqueHex().IsMatch(colour) || !OpaqueHex().IsMatch(background)) continue;
+            yield return (Normalise(selectors), colour, background);
+        }
+    }
+
     public bool Has(string selector) => Rules().Any(rule => Selectors(rule.Selector).Contains(Normalise(selector)));
 
     private IEnumerable<KeyValuePair<string, string>> Declarations(string selector)
@@ -72,7 +92,20 @@ internal sealed partial class Stylesheet
     private IEnumerable<(string Selector, string Body)> Rules() =>
         Rule().Matches(css).Select(match => (match.Groups["selector"].Value, match.Groups["body"].Value));
 
-    private static HashSet<string> Selectors(string list) => list.Split(',').Select(Normalise).ToHashSet(StringComparer.Ordinal);
+    // Splits a selector list on its own commas, not those inside :where(), :not() or an attribute value.
+    private static HashSet<string> Selectors(string list)
+    {
+        HashSet<string> selectors = new(StringComparer.Ordinal);
+        int depth = 0, start = 0;
+        for (int at = 0; at < list.Length; at++)
+        {
+            if (list[at] is '(' or '[') depth++;
+            else if (list[at] is ')' or ']') depth--;
+            else if (list[at] == ',' && depth == 0) { selectors.Add(Normalise(list[start..at])); start = at + 1; }
+        }
+        selectors.Add(Normalise(list[start..]));
+        return selectors;
+    }
 
     private static string Normalise(string selector) => Whitespace().Replace(selector.Trim(), " ");
 
@@ -85,6 +118,7 @@ internal sealed partial class Stylesheet
     [GeneratedRegex(@"\s+")] private static partial Regex Whitespace();
     [GeneratedRegex(@"var\(\s*(?<name>--[\w-]+)\s*(?:,\s*(?<fallback>[^()]+))?\)")] private static partial Regex Variable();
     [GeneratedRegex(@"#[0-9a-fA-F]{3,8}\b")] private static partial Regex HexColour();
+    [GeneratedRegex(@"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")] private static partial Regex OpaqueHex();
 }
 
 /// <summary>WCAG 2.2 contrast ratio between two opaque <c>#rgb</c> or <c>#rrggbb</c> colours.</summary>

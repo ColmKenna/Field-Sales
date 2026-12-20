@@ -20,10 +20,16 @@
     --panel: #181a1c;
     --panel-hover: #26282b;
     --panel-active: #232629;
-    --accent: #2f6bff;
+    /* WCAG 2.2 AA (SC 1.4.3, 1.4.11, 2.4.7): text tokens reach 4.5:1 on white and on the light greys the console
+       sits them on, and anything a user operates is outlined at 3:1 or more. tests/Unit/FieldSales.Identity.Admin
+       checks these pairs. */
+    --accent: #2563eb;
     --text: #e8eaed;
-    --text-dim: #8b9096;
-    --border: #e6e8eb;
+    --text-dim: #5f6670;
+    --panel-text-dim: #9aa0a6;   /* secondary text on the dark sidebar */
+    --border: #e6e8eb;           /* dividers and card edges: decoration, not a control */
+    --control-border: #7c838c;   /* inputs, buttons and other controls: 3.8:1 on white */
+    --focus-ring: #2563eb;       /* 5.2:1 on white, 3.4:1 on the sidebar */
     --shadow: 0 8px 28px rgba(10, 15, 25, .16);
     --ink: #17191c;
     --z-header: 40;
@@ -182,7 +188,7 @@ ck-responsive-table {
     text-decoration: none;
     background: var(--bg);
     color: var(--ink);
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-border);
     border-radius: 10px;
     padding: 10px 18px;
     font-weight: 600;
@@ -216,7 +222,7 @@ ck-responsive-table {
     width: 100%;
     max-width: 550px;
     box-sizing: border-box;
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-border);
     border-radius: 8px;
     padding: 10px 14px;
     font-size: .95rem;
@@ -226,8 +232,14 @@ ck-responsive-table {
     transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
 }
 
+/* One visible focus ring for everything a keyboard can reach (SC 2.4.7); rules for particular controls may refine it. */
+:where(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+}
+
 .form-control:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--focus-ring);
     outline-offset: 1px;
 }
 
