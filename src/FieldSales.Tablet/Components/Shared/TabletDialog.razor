@@ -1,0 +1,59 @@
+@namespace FieldSales.Tablet.Components.Shared
+@using Microsoft.JSInterop
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+@* A native modal <dialog> (WCAG 2.2 SC 2.1.1, 2.4.3, 4.1.2): it opens once rendered and closes when its parent stops rendering
+   it, returning focus to what opened it. Tab stays inside while it is open, and Escape takes the action marked
+   data-dialog-cancel, so each dialog marks its Cancel, Back, Keep or Stay button. *@
+<dialog id="@Id" class="tablet-dialog @Class" role="@(Alert ? "alertdialog" : null)" aria-labelledby="@LabelledBy"
+        aria-describedby="@DescribedBy" @attributes="Attributes">
+    @ChildContent
+</dialog>
+
+@code {
+    /// <summary>The dialog's element id; generated unless the parent needs to name it.</summary>
+    [Parameter] public string Id { get; set; } = $"tablet-dialog-{Guid.NewGuid():N}";
+
+    /// <summary>The id of the dialog's heading or question.</summary>
+    [Parameter, EditorRequired] public string LabelledBy { get; set; } = default!;
+
+    [Parameter] public string? DescribedBy { get; set; }
+
+    /// <summary>An alertdialog: a confirmation that interrupts, such as leaving without saving.</summary>
+    [Parameter] public bool Alert { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Where focus goes on close, when the element that had focus on open isn't the right place (e.g. it was disabled).</summary>
+    [Parameter] public ElementReference? ReturnFocus { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? Attributes { get; set; }
+
+    private bool open;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        open = true;
+        await JS.InvokeVoidAsync("tabletDialog.open", Id, ReturnFocus);
+    }
+
+    /// <summary>Closes the dialog now, for a parent that must know it has gone before it acts (e.g. before signing out).
+    /// Otherwise the dialog closes when the parent stops rendering it.</summary>
+    public async Task CloseAsync()
+    {
+        if (!open) return;
+        open = false;
+        await JS.InvokeVoidAsync("tabletDialog.close", Id);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        // The page may be closing with the app; its dialog goes with it.
+        try { await CloseAsync(); }
+        catch (JSDisconnectedException) { }
+    }
+}

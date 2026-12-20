@@ -18,13 +18,24 @@ internal sealed class TabletTestNavigation : NavigationManager
     protected override void NavigateToCore(string uri, NavigationOptions options) => Destinations.Add(uri);
 }
 
-internal sealed class NoopJsRuntime : IJSRuntime
+/// <summary>Records the tablet's dialog calls (wwwroot/tablet-dialog.js): which dialogs are open, by element id.</summary>
+internal sealed class DialogJsRuntime : IJSRuntime
 {
-    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) =>
-        ValueTask.FromResult(default(TValue)!);
+    private readonly HashSet<string> open = [];
+    public List<string> Calls { get; } = [];
+    public bool IsOpen => open.Count > 0;
+    public IReadOnlyCollection<string> OpenIds => open;
 
-    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken ct, object?[]? args) =>
-        InvokeAsync<TValue>(identifier, args);
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => InvokeAsync<TValue>(identifier, default, args);
+
+    public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken ct, object?[]? args)
+    {
+        Calls.Add(identifier);
+        string id = args?.FirstOrDefault()?.ToString() ?? "";
+        if (identifier == "tabletDialog.open") open.Add(id);
+        else if (identifier == "tabletDialog.close") open.Remove(id);
+        return ValueTask.FromResult(default(TValue)!);
+    }
 }
 
 internal sealed class TabletTestRenderer(IServiceProvider services, ILoggerFactory logger) : Renderer(services, logger)
@@ -255,6 +266,35 @@ internal sealed class TabletTestRenderer(IServiceProvider services, ILoggerFacto
         return null;
     }
 
+    /// <summary>Every rendered &lt;dialog&gt;, child components included: its attributes, and the text of the buttons it marks
+    /// data-dialog-cancel (what Escape takes) and autofocus (what has focus when it opens).</summary>
+    public IReadOnlyList<RenderedDialog> Dialogs(int id)
+    {
+        List<RenderedDialog> dialogs = [];
+        RenderTreeFrame[] frames = Frames(id);
+        for (int index = 0; index < frames.Length; index++)
+        {
+            if (frames[index].FrameType == RenderTreeFrameType.Component) dialogs.AddRange(Dialogs(frames[index].ComponentId));
+            if (frames[index].FrameType != RenderTreeFrameType.Element || frames[index].ElementName != "dialog") continue;
+
+            RenderTreeFrame[] dialog = frames.Skip(index + 1).Take(frames[index].ElementSubtreeLength - 1).ToArray();
+            Dictionary<string, string> attributes = dialog.TakeWhile(frame => frame.FrameType == RenderTreeFrameType.Attribute)
+                .ToDictionary(frame => frame.AttributeName, frame => frame.AttributeValue?.ToString() ?? "");
+            List<string> cancel = [], autofocus = [];
+            for (int at = 0; at < dialog.Length; at++)
+            {
+                if (dialog[at].FrameType != RenderTreeFrameType.Element) continue;
+                RenderTreeFrame[] element = dialog.Skip(at + 1).Take(dialog[at].ElementSubtreeLength - 1).ToArray();
+                string[] names = [.. element.TakeWhile(frame => frame.FrameType == RenderTreeFrameType.Attribute).Select(frame => frame.AttributeName)];
+                string label = dialog[at].ElementName == "button" ? TextOf(element) : "#" + element.FirstOrDefault(frame => frame.AttributeName == "id").AttributeValue;
+                if (names.Contains("data-dialog-cancel")) cancel.Add(label);
+                if (names.Contains("autofocus")) autofocus.Add(label);
+            }
+            dialogs.Add(new(attributes, cancel, autofocus));
+        }
+        return dialogs;
+    }
+
     private IEnumerable<(string Text, ulong Event)> Events(int id, string element = "button")
     {
         RenderTreeFrame[] frames = Frames(id);
@@ -281,4 +321,11 @@ internal sealed class TabletTestRenderer(IServiceProvider services, ILoggerFacto
             }
         }
     }
+}
+
+internal sealed record RenderedDialog(IReadOnlyDictionary<string, string> Attributes, IReadOnlyList<string> Cancel, IReadOnlyList<string> Autofocus)
+{
+    public string Id => Attributes["id"];
+    public string Class => Attributes.GetValueOrDefault("class", "");
+    public string? Role => Attributes.GetValueOrDefault("role");
 }

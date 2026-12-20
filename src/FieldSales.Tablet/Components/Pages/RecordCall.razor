@@ -79,25 +79,25 @@
         }
         @if (reviewing)
         {
-            <section class="call-review" role="dialog" aria-modal="true" aria-labelledby="call-review-heading">
+            <TabletDialog Class="call-review" LabelledBy="call-review-heading">
                 <h2 id="call-review-heading">@(Editing ? "Save changes?" : "Save this call?")</h2>
                 <p class="call-summary">@draft.Content.Summary</p>
                 <div class="order-actions">
-                    <button type="button" class="secondary" disabled="@busy" @onclick="() => reviewing = false">Back</button>
-                    <button type="button" class="primary" disabled="@busy" @onclick="SaveAsync">Save</button>
+                    <button type="button" class="secondary" data-dialog-cancel disabled="@busy" @onclick="() => reviewing = false">Back</button>
+                    <button type="button" class="primary" autofocus disabled="@busy" @onclick="SaveAsync">Save</button>
                 </div>
-            </section>
+            </TabletDialog>
         }
         @if (leaving)
         {
-            <section class="order-confirm" role="alertdialog" aria-labelledby="call-leave-question">
+            <TabletDialog Class="order-confirm" Alert LabelledBy="call-leave-question">
                 <p id="call-leave-question" class="confirm-question"><strong>@(Editing ? "Leave without saving these changes?" : "Leave without saving this call?")</strong></p>
                 @if (draft.AddedToOrder) { <p>Lines added to the order stay on it.</p> }
                 <div class="order-actions">
                     <button type="button" class="danger" @onclick="Leave">Leave</button>
-                    <button type="button" class="secondary" @onclick="() => leaving = false">Stay</button>
+                    <button type="button" class="secondary" data-dialog-cancel autofocus @onclick="() => leaving = false">Stay</button>
                 </div>
-            </section>
+            </TabletDialog>
         }
         @if (!reviewing && !leaving)
         {
@@ -765,13 +765,13 @@
             </fieldset>
             @if (switching is { } pending && pending.Note == note.Id)
             {
-                <section class="order-confirm" role="alertdialog" aria-labelledby="@($"note-switch-{number}")">
+                <TabletDialog Class="order-confirm" Alert LabelledBy="@($"note-switch-{number}")">
                     <p id="@($"note-switch-{number}")" class="confirm-question"><strong>@CompetitorNoteDrafts.SwitchWarning(note)</strong></p>
                     <div class="order-actions">
                         <button type="button" class="danger" @onclick="ConfirmSwitch">Switch</button>
-                        <button type="button" class="secondary" @onclick="() => switching = null">Cancel</button>
+                        <button type="button" class="secondary" data-dialog-cancel autofocus @onclick="() => switching = null">Cancel</button>
                     </div>
-                </section>
+                </TabletDialog>
             }
             @if (note.LinkTo == CompetitorLinkType.Products) { @ProductPicker(note, number) }
             else if (note.LinkTo == CompetitorLinkType.Category) { @CategoryPicker(note, number) }

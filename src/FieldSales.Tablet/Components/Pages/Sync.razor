@@ -3,6 +3,7 @@
 @inject TabletApp Tablet
 @inject NavigationManager Navigation
 @using System.Globalization
+@using FieldSales.Tablet.Components.Shared
 
 @* T-01 · Manual Sync and Unsent work. Technical faults need a rep decision; captured work stays unchanged. *@
 <section class="sync">
@@ -59,15 +60,15 @@
         }
         @if (deleting is { } removal)
         {
-            <section class="unsent-confirm" aria-labelledby="delete-heading">
+            <TabletDialog Class="unsent-confirm" Alert LabelledBy="delete-heading">
                 <h2 id="delete-heading">Delete this @removal.KindLabel?</h2>
                 <p>@removal.LocationName</p>
                 <p>It hasn't been accepted by head office. Deleting removes it from this tablet.</p>
                 <div class="order-actions">
                     <button disabled="@(busy || changing)" @onclick="() => ChangeWorkAsync(removal.Item.Id, true)">Delete item</button>
-                    <button disabled="@changing" @onclick="() => deleting = null">Keep item</button>
+                    <button data-dialog-cancel autofocus disabled="@changing" @onclick="() => deleting = null">Keep item</button>
                 </div>
-            </section>
+            </TabletDialog>
         }
         @if (reviewing is { } review)
         {

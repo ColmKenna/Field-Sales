@@ -158,13 +158,13 @@
         @RepFlag
         @if (confirm is { } ask)
         {
-            <section class="order-confirm" role="alertdialog" aria-labelledby="order-confirm-question">
+            <TabletDialog Class="order-confirm" Alert LabelledBy="order-confirm-question">
                 <p id="order-confirm-question" class="confirm-question"><strong>@ask.Question</strong></p>
                 <div class="order-actions">
                     <button type="button" class="danger" disabled="@busy" @onclick="ConfirmAsync">@ask.Yes</button>
-                    <button type="button" class="secondary" disabled="@busy" @onclick="() => confirm = null">@ask.No</button>
+                    <button type="button" class="secondary" data-dialog-cancel autofocus disabled="@busy" @onclick="() => confirm = null">@ask.No</button>
                 </div>
-            </section>
+            </TabletDialog>
         }
         <footer class="order-footer">
             <p class="order-summary" role="status">@Summary</p>

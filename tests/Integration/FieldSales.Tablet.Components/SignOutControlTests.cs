@@ -36,7 +36,7 @@ public sealed class SignOutControlTests
         await screen.Click("Stay signed in");
 
         Assert.False(screen.JS.IsOpen);
-        Assert.Equal(["tabletSignOut.open", "tabletSignOut.close"], screen.JS.Calls);
+        Assert.Equal(["tabletDialog.open", "tabletDialog.close"], screen.JS.Calls);
         Assert.Equal(0, screen.SignOuts);
         Assert.Empty(screen.Navigation.Destinations);
     }
@@ -152,7 +152,7 @@ public sealed class SignOutControlTests
         private readonly ServiceProvider services;
         public Func<Task<IReadOnlyList<UnsentKind>>> Read { get; set; } =
             () => Task.FromResult<IReadOnlyList<UnsentKind>>([UnsentKind.Call, UnsentKind.Call, UnsentKind.Order]);
-        public DialogJS JS { get; } = new();
+        public DialogJsRuntime JS { get; } = new();
         public TabletTestNavigation Navigation { get; } = new();
         public TabletTestRenderer Renderer { get; }
         public int Id { get; }
@@ -186,19 +186,6 @@ public sealed class SignOutControlTests
             {
                 await services.DisposeAsync();
             }
-        }
-    }
-
-    private sealed class DialogJS : IJSRuntime
-    {
-        public List<string> Calls { get; } = [];
-        public bool IsOpen { get; private set; }
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => InvokeAsync<TValue>(identifier, default, args);
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken ct, object?[]? args)
-        {
-            Calls.Add(identifier);
-            IsOpen = identifier == "tabletSignOut.open";
-            return ValueTask.FromResult(default(TValue)!);
         }
     }
 }

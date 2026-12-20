@@ -358,6 +358,7 @@ public sealed partial class NewOrderComponentTests
         public TabletApp Tablet { get; }
         public TabletTestNavigation Navigation { get; } = new($"http://localhost/locations/{ShopId}/orders/new");
         public TabletTestRenderer Renderer { get; }
+        public DialogJsRuntime JS { get; } = new();
         public int Id { get; }
 
         public Screen(FakeOrders orders, bool assigned, ProductSearchIndex? index = null)
@@ -370,7 +371,8 @@ public sealed partial class NewOrderComponentTests
                 MarkWork = orders.Mark,
                 FindOrder = orders.Find
             };
-            services = new ServiceCollection().AddLogging().AddSingleton(Tablet).AddSingleton<NavigationManager>(Navigation).BuildServiceProvider();
+            services = new ServiceCollection().AddLogging().AddSingleton(Tablet).AddSingleton<NavigationManager>(Navigation)
+                .AddSingleton<Microsoft.JSInterop.IJSRuntime>(JS).BuildServiceProvider();
             Renderer = new(services, services.GetRequiredService<ILoggerFactory>());
             Id = Renderer.Attach(typeof(NewOrder));
         }

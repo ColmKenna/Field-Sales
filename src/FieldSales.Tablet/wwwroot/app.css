@@ -302,3 +302,10 @@ button.danger { background: var(--surface); color: var(--alert); border-color: v
 .price-sheet-others { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
 .price-sheet-amount { min-width: 7rem; font-variant-numeric: tabular-nums; }
 .stock-add { margin-bottom: 12px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+
+/* Native modal dialogs (TabletDialog): centred over a dimmed page, except the order screen's two bottom sheets. A dialog is
+   on screen a moment before showModal() and after close(), so a closed one stays hidden whatever display its class sets. */
+.tablet-dialog { width: min(36rem, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; overflow: auto; color: var(--ink); }
+.tablet-dialog:not([open]) { display: none; }
+.tablet-dialog::backdrop { background: rgba(27, 36, 48, .55); }
+.tablet-dialog.quantity-popover, .tablet-dialog.price-sheet { top: auto; bottom: 16px; width: auto; margin: 0 auto; }

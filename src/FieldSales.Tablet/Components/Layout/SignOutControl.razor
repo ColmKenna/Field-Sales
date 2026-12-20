@@ -1,8 +1,7 @@
 @namespace FieldSales.Tablet.Components.Layout
+@using FieldSales.Tablet.Components.Shared
 @using Microsoft.Extensions.Logging
-@using Microsoft.JSInterop
 @implements IDisposable
-@inject Microsoft.JSInterop.IJSRuntime JS
 @inject NavigationManager Navigation
 @inject ILogger<SignOutControl> Logger
 
@@ -11,18 +10,21 @@
 {
     <p class="problem" role="status">@problem</p>
 }
-<dialog class="sign-out-warning" aria-labelledby="@titleId" aria-describedby="@descriptionId" @ref="dialog">
-    <h2 id="@titleId">Sign out?</h2>
-    <div id="@descriptionId">
-        <p>@summary</p>
-        <p>They will stay on this tablet for you after sign-out.</p>
-    </div>
-    <div class="sign-out-actions">
-        <button class="secondary" data-stay-signed-in autofocus disabled="@busy" @onclick="StayAsync">Stay signed in</button>
-        <button class="primary" disabled="@busy" @onclick="ConfirmAsync">Sign out</button>
-    </div>
-    <button class="link sign-out-sync" disabled="@busy" @onclick="OpenSyncAsync">Open Sync &amp; unsent</button>
-</dialog>
+@if (summary is not null)
+{
+    <TabletDialog Class="sign-out-warning" LabelledBy="@titleId" DescribedBy="@descriptionId" ReturnFocus="trigger" @ref="dialog">
+        <h2 id="@titleId">Sign out?</h2>
+        <div id="@descriptionId">
+            <p>@summary</p>
+            <p>They will stay on this tablet for you after sign-out.</p>
+        </div>
+        <div class="sign-out-actions">
+            <button class="secondary" data-dialog-cancel autofocus disabled="@busy" @onclick="StayAsync">Stay signed in</button>
+            <button class="primary" disabled="@busy" @onclick="ConfirmAsync">Sign out</button>
+        </div>
+        <button class="link sign-out-sync" disabled="@busy" @onclick="OpenSyncAsync">Open Sync &amp; unsent</button>
+    </TabletDialog>
+}
 
 @code {
     // The caller supplies kinds for the current rep only. No payloads, session mutation
@@ -33,11 +35,10 @@
     private readonly string titleId = $"sign-out-title-{Guid.NewGuid():N}";
     private readonly string descriptionId = $"sign-out-description-{Guid.NewGuid():N}";
     private ElementReference trigger;
-    private ElementReference dialog;
+    private TabletDialog? dialog;
     private string? summary;
     private string? problem;
     private bool busy;
-    private bool openAfterRender;
     private bool disposed;
 
     private async Task BeginAsync()
@@ -58,8 +59,8 @@
                 Add(UnsentKind.ScheduleChange, "Schedule change", "Schedule changes");
                 string types = kinds.Count == 1 ? kinds[0]
                     : string.Join(", ", kinds.Take(kinds.Count - 1)) + " and " + kinds[^1];
+                // Rendering the summary opens the warning.
                 summary = $"{items.Count} {(items.Count == 1 ? "item has" : "items have")} not synced: {types}.";
-                openAfterRender = true;
 
                 void Add(UnsentKind kind, string singular, string plural)
                 {
@@ -74,13 +75,6 @@
             if (!disposed) problem = "Couldn't sign out. Your saved work stays on this tablet. Try again.";
         }
         finally { busy = false; }
-    }
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!openAfterRender || disposed) return;
-        openAfterRender = false;
-        await JS.InvokeVoidAsync("tabletSignOut.open", dialog);
     }
 
     private async Task StayAsync()
@@ -113,11 +107,11 @@
         if (!disposed) Navigation.NavigateTo("/sync");
     }
 
+    // Closed before anything else happens, so sign-out never starts with the warning still on screen.
     private async Task CloseAsync()
     {
-        await JS.InvokeVoidAsync("tabletSignOut.close", dialog, trigger);
+        if (dialog is not null) await dialog.CloseAsync();
         summary = null;
-        openAfterRender = false;
     }
 
     public void Dispose() => disposed = true;

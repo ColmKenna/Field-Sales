@@ -516,13 +516,14 @@ public sealed partial class TabletSessionScreenTests
         public TabletApp Tablet { get; } = new();
         public TabletTestNavigation Navigation { get; } = new();
         public TabletTestRenderer Renderer { get; }
+        public DialogJsRuntime JS { get; } = new();
         public int Id { get; private set; }
         private readonly Type component;
         public Screen(Type component)
         {
             this.component = component;
             services = new ServiceCollection().AddLogging().AddSingleton(Tablet)
-                .AddSingleton<NavigationManager>(Navigation).AddSingleton<IJSRuntime>(new NoopJsRuntime()).BuildServiceProvider();
+                .AddSingleton<NavigationManager>(Navigation).AddSingleton<IJSRuntime>(JS).BuildServiceProvider();
             Renderer = new(services, services.GetRequiredService<ILoggerFactory>());
             Id = Renderer.Attach(component);
         }
