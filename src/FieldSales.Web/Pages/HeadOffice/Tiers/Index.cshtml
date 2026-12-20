@@ -28,9 +28,9 @@ else
     <span asp-validation-for="Name"></span>
     <fieldset>
         <legend>How the tier prices</legend>
-        <label><input type="radio" asp-for="Shape" value="@PriceTierShapes.Percentage" /> A percentage off base</label>
+        <label><input type="radio" asp-for="Shape" id="Shape-percentage" value="@PriceTierShapes.Percentage" /> A percentage off base</label>
         <p>Every product is priced this far below its current base price. Add overrides for named products afterwards.</p>
-        <label><input type="radio" asp-for="Shape" value="@PriceTierShapes.PriceList" /> A price list</label>
+        <label><input type="radio" asp-for="Shape" id="Shape-price-list" value="@PriceTierShapes.PriceList" /> A price list</label>
         <p>Only the products you list get a tier price; every other product stays at base price.</p>
     </fieldset>
     <label asp-for="PercentOff">Percentage off base (percentage tiers only)</label>

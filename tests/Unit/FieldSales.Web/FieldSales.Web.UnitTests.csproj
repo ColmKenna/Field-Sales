@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Compile Include="../../Shared/Accessibility/*.cs" Link="Accessibility/%(Filename)%(Extension)" />
     <Using Include="FieldSales.Catalogue.Contracts" />
   </ItemGroup>
 

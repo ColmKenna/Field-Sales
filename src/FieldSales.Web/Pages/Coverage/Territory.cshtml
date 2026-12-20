@@ -54,20 +54,22 @@ else
                             <span>@row.Locations @(row.Locations == 1 ? "Location" : "Locations")</span>
                             @if (row.CarveOuts.Count > 0) { <span>· @row.CarveOuts.Sum(item => item.Locations) carved out → @string.Join(", ", row.CarveOuts.Select(item => item.Rep.Name))</span> }
                         </summary>
-                        <table class="territory-towns">
-                            <caption>Towns in @row.Assignment.Name</caption>
-                            <thead><tr><th scope="col">Town</th><th scope="col">Locations</th><th scope="col">Carve-outs</th></tr></thead>
-                            <tbody>
-                            @foreach (var town in row.Towns)
-                            {
-                                <tr><th scope="row">@town.Name @if (town.Archived) { <span>· Archived</span> }</th><td>@town.Locations</td><td>
-                                    @if (town.AssignedTo is { } other) { <span>carved out → @other.Name</span> }
-                                    @foreach (var carveOut in town.CarveOuts.Where(item => item.Rep.Subject != town.AssignedTo?.Subject))
-                                    { <span class="territory-carve-out">@carveOut.Locations @(carveOut.Locations == 1 ? "Location" : "Locations") carved out → @carveOut.Rep.Name</span> }
-                                </td></tr>
-                            }
-                            </tbody>
-                        </table>
+                        <div scroll-region="Towns in @row.Assignment.Name">
+                            <table class="territory-towns">
+                                <caption>Towns in @row.Assignment.Name</caption>
+                                <thead><tr><th scope="col">Town</th><th scope="col">Locations</th><th scope="col">Carve-outs</th></tr></thead>
+                                <tbody>
+                                @foreach (var town in row.Towns)
+                                {
+                                    <tr><th scope="row">@town.Name @if (town.Archived) { <span>· Archived</span> }</th><td>@town.Locations</td><td>
+                                        @if (town.AssignedTo is { } other) { <span>carved out → @other.Name</span> }
+                                        @foreach (var carveOut in town.CarveOuts.Where(item => item.Rep.Subject != town.AssignedTo?.Subject))
+                                        { <span class="territory-carve-out">@carveOut.Locations @(carveOut.Locations == 1 ? "Location" : "Locations") carved out → @carveOut.Rep.Name</span> }
+                                    </td></tr>
+                                }
+                                </tbody>
+                            </table>
+                        </div>
                     </details>
                 }
                 else

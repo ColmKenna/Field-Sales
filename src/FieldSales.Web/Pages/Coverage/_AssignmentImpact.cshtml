@@ -7,16 +7,19 @@
 {
     <details>
         <summary>@group.Sentence</summary>
-        <table>
-            <thead><tr><th scope="col">Location</th><th scope="col">Previous owner</th><th scope="col">New owner</th></tr></thead>
-            <tbody>
-                @foreach (var location in group.Locations)
-                {
-                    <tr><td>@location.Name</td><td>@(location.PreviousOwner is { } old ? $"{old.Rep.Name} (via {old.SourceName})" : "Unassigned")</td>
-                        <td>@(location.NewOwner is { } next ? $"{next.Rep.Name} (via {next.SourceName})" : "Unassigned")</td></tr>
-                }
-            </tbody>
-        </table>
+        <div scroll-region="@group.Sentence">
+            <table>
+                <caption class="visually-hidden">@group.Sentence</caption>
+                <thead><tr><th scope="col">Location</th><th scope="col">Previous owner</th><th scope="col">New owner</th></tr></thead>
+                <tbody>
+                    @foreach (var location in group.Locations)
+                    {
+                        <tr><td>@location.Name</td><td>@(location.PreviousOwner is { } old ? $"{old.Rep.Name} (via {old.SourceName})" : "Unassigned")</td>
+                            <td>@(location.NewOwner is { } next ? $"{next.Rep.Name} (via {next.SourceName})" : "Unassigned")</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     </details>
 }
 @if (Model.Groups.Any(group => group.NewRepSubject is null))

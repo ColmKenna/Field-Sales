@@ -39,12 +39,12 @@
             {
                 <fieldset>
                     <legend>Choose a replacement option</legend>
-                    <label><input type="radio" asp-for="ReplacementChoice" value="existing" /> An existing contact</label>
+                    <label><input type="radio" asp-for="ReplacementChoice" id="ReplacementChoice-existing" value="existing" /> An existing contact</label>
                     <label asp-for="ReplacementContactId">Replacement contact</label>
                     <select asp-for="ReplacementContactId"><option value="">Choose an active contact</option>
                         @foreach (var person in Model.Replacements) { <option value="@person.Id">@person.Name</option> }
                     </select>
-                    <label><input type="radio" asp-for="ReplacementChoice" value="new" /> Add a new contact</label>
+                    <label><input type="radio" asp-for="ReplacementChoice" id="ReplacementChoice-new" value="new" /> Add a new contact</label>
                     <label asp-for="NewName">New contact name</label><input asp-for="NewName" maxlength="200" />
                     <label asp-for="NewContactTypeId">New contact type</label>
                     <select asp-for="NewContactTypeId"><option value="">Choose a contact type</option>
@@ -52,7 +52,7 @@
                     </select>
                     <label asp-for="NewPhone">Phone (optional)</label><input asp-for="NewPhone" type="tel" maxlength="50" />
                     <label asp-for="NewEmail">Email (optional)</label><input asp-for="NewEmail" type="email" maxlength="254" />
-                    <label><input type="radio" asp-for="ReplacementChoice" value="none" /> No replacement yet — mark @Model.Contact.Name inactive</label>
+                    <label><input type="radio" asp-for="ReplacementChoice" id="ReplacementChoice-none" value="none" /> No replacement yet — mark @Model.Contact.Name inactive</label>
                     <p>This makes @Model.Contact.Name inactive at all linked locations and keeps their links.
                         Replacement needed at: @string.Join(", ", Model.Contact.Locations.Where(location => location.IsMain || location.IsRetiredMain).Select(location => location.Name)).</p>
                 </fieldset>
