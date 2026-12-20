@@ -46,14 +46,17 @@
 
         <div class="form-group">
             <label asp-for="Input.ClientId" class="form-label">Client ID <span class="required">*</span></label>
-            <input asp-for="Input.ClientId" class="form-control" placeholder="e.g. my-web-app" required/>
-            <small class="form-text">Unique alphanumeric identifier used in OAuth requests.</small>
+            <input asp-for="Input.ClientId" class="form-control" placeholder="e.g. my-web-app" required
+                   aria-describedby="client-id-help"/>
+            <small class="form-text" id="client-id-help">Unique alphanumeric identifier used in OAuth requests.</small>
+            <span asp-validation-for="Input.ClientId" class="text-danger"></span>
         </div>
 
         <div class="form-group">
             <label asp-for="Input.ClientName" class="form-label">Client Display Name <span
                     class="required">*</span></label>
             <input asp-for="Input.ClientName" class="form-control" placeholder="e.g. Customer Portal Web" required/>
+            <span asp-validation-for="Input.ClientName" class="text-danger"></span>
         </div>
 
         <div class="form-group">

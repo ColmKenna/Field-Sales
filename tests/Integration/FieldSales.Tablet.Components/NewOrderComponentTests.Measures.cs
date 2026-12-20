@@ -44,6 +44,9 @@ public sealed partial class NewOrderComponentTests
         await using Screen screen = await OpenTea(orders);
         await screen.Type("line-quantity", quantity);
         Assert.Contains(message, screen.Renderer.Text(screen.Id));
+        // WCAG 2.2 SC 3.3.1: the quantity is marked invalid and described by its problem.
+        Assert.Matches("<input id=\"line-quantity\"[^>]*aria-invalid=\"true\" aria-describedby=\"line-quantity-problem\">", screen.Renderer.Markup(screen.Id));
+        Assert.Contains($"<p id=\"line-quantity-problem\" class=\"problem\" role=\"alert\">{message}", screen.Renderer.Markup(screen.Id));
         Assert.Contains("disabled", screen.Renderer.AttributeNamesOnButton(screen.Id, "Add to order"));
         // Even a dispatched event cannot bypass the disabled action's validation.
         await screen.Click("Add to order");
@@ -52,6 +55,7 @@ public sealed partial class NewOrderComponentTests
 
         await screen.Type("line-quantity", "1.5");
         Assert.DoesNotContain(message, screen.Renderer.Text(screen.Id));
+        Assert.DoesNotContain("aria-invalid", screen.Renderer.Markup(screen.Id));
         Assert.DoesNotContain("disabled", screen.Renderer.AttributeNamesOnButton(screen.Id, "Add to order"));
         await screen.Click("Add to order");
         await screen.Until(() => screen.Renderer.Text(screen.Id).Contains("1 line · €7.20"));

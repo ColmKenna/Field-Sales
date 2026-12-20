@@ -82,6 +82,12 @@ public sealed partial class OrderViewPageTests
         string row = Between(WebUtility.HtmlDecode(await refused.Content.ReadAsStringAsync()), "data-despatch-line=\"P-1\"", "</tr>");
         Assert.Contains("Only 36 outstanding", row);
         Assert.Matches("value=\"40\"", row);
+        // WCAG 2.2 SC 3.3.1, 4.1.2: the refused input is marked invalid and points at the message beside it.
+        Match input = Regex.Match(row, "<input[^>]*data-sending-now[^>]*>");
+        Assert.Contains("aria-invalid=\"true\"", input.Value);
+        string messageId = Regex.Match(input.Value, "aria-describedby=\"(?<id>[^\"]+)\"").Groups["id"].Value;
+        Assert.Equal("Lines_0__Quantity-error", messageId);
+        Assert.Matches($"<span[^>]*id=\"{messageId}\"[^>]*>Only 36 outstanding</span>", row);
 
         api.DespatchRefusal = null;
         api.DespatchConflict = true;

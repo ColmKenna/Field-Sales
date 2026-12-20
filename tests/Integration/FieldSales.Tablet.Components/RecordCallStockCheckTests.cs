@@ -161,7 +161,14 @@ public sealed partial class TabletSessionScreenTests
 
         Assert.Contains("kg", screen.Renderer.Text(screen.Id));
         Assert.Contains("Enter a whole number", screen.Renderer.Text(screen.Id)); // Only the per-item product is refused.
+        // WCAG 2.2 SC 3.3.1: the refused count is marked and points at its problem; the accepted one is left alone.
+        string markup = screen.Renderer.Markup(screen.Id);
+        string refused = $"count-{Numbered[0].Id}";
+        Assert.Matches($"<input id=\"{refused}\"[^>]*aria-invalid=\"true\" aria-describedby=\"{refused}-problem\">", markup);
+        Assert.Matches($"<p id=\"{refused}-problem\" class=\"problem\" role=\"alert\">[^<]*Enter a whole number", markup);
+        Assert.DoesNotMatch($"<input id=\"count-{Oats.Id}\"[^>]*aria-invalid", markup);
         await CountAsync(screen, Numbered[0], "2");
+        Assert.DoesNotContain("aria-invalid", screen.Renderer.Markup(screen.Id));
         await screen.Click("Review and save");
         await screen.Click("Save");
         await screen.Until(() => calls.Saves.Count == 1);

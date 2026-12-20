@@ -175,6 +175,8 @@ public sealed partial class TabletSessionScreenTests
         await screen.Type("popover-quantity", "0");
 
         Assert.Contains("Enter a quantity of 1 or more", screen.Renderer.Text(screen.Id));
+        // WCAG 2.2 SC 3.3.1: the quantity is marked invalid and described by its problem.
+        Assert.Matches("<input id=\"popover-quantity\"[^>]*aria-invalid=\"true\" aria-describedby=\"popover-quantity-problem\">", screen.Renderer.Markup(screen.Id));
         Assert.NotNull(AddDisabled(screen));
         await screen.ClickLabelled("Add to order");
         Assert.True(PopoverOpen(screen));

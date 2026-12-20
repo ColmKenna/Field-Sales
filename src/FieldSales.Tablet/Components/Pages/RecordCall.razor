@@ -392,9 +392,9 @@
                             {
                             <button type="button" class="stepper" aria-label="@($"Less {line.Product.Name}")" disabled="@busy"
                                     @onclick="() => Step(line, -1)">−</button>
-                            <input id="@($"count-{line.Product.Id}")" class="count-input" inputmode="decimal" autocomplete="off"
+                            <input id="@CountId(line)" class="count-input" inputmode="decimal" autocomplete="off"
                                    aria-label="@($"Count for {line.Product.Name}")" placeholder="not checked" value="@line.Count"
-                                   disabled="@busy" @oninput="args => Count(line, args)" />
+                                   disabled="@busy" @oninput="args => Count(line, args)" @attributes="CountProblem(line)" />
                             <button type="button" class="stepper" aria-label="@($"More {line.Product.Name}")" disabled="@busy"
                                     @onclick="() => Step(line, 1)">+</button>
                             @if (line.Product.Unit != "Each") { <span class="count-unit">@line.Product.Unit</span> }
@@ -409,7 +409,7 @@
                             @if (line.Low && !Editing) { @ToOrder(line) }
                         </div>
                         }
-                        @if (line.Problem is { } countProblem) { <p class="problem" role="alert">@countProblem</p> }
+                        @if (line.Problem is { } countProblem) { <p id="@FieldProblem.MessageId(CountId(line))" class="problem" role="alert">@countProblem</p> }
                     </li>
                 }
             </ul>
@@ -448,6 +448,10 @@
 
     /// <summary>A phone row (S8): Low and Out as toggles, Add to order on every row (T-5.5.1 D4, without marking Low), and a
     /// count only after Add count, with no stepper (D6).</summary>
+    // A row has one count input in either layout, and one problem under it (WCAG 2.2 SC 3.3.1).
+    private static string CountId(StockLine line) => $"count-{line.Product.Id}";
+    private static IReadOnlyDictionary<string, object> CountProblem(StockLine line) => FieldProblem.For(CountId(line), line.Problem);
+
     private RenderFragment Mentioned(StockLine line) => @<div class="stock-marks">
         <button type="button" class="mark-option" aria-pressed="@(line.Low ? "true" : "false")" aria-label="@($"Low {line.Product.Name}")"
                 disabled="@busy" @onclick="() => ChangeLine(line, row => row.ToggleLow())">Low</button>
@@ -459,9 +463,9 @@
         @if (!Editing) { @ToOrder(line) }
         @if (Editing ? countedBefore.Contains(line.Product.Id) : line.CountShown)
         {
-            <input id="@($"count-{line.Product.Id}")" class="count-input" inputmode="decimal" autocomplete="off"
+            <input id="@CountId(line)" class="count-input" inputmode="decimal" autocomplete="off"
                    aria-label="@($"Count for {line.Product.Name}")" placeholder="count" value="@line.Count"
-                   disabled="@busy" @oninput="args => Count(line, args)" />
+                   disabled="@busy" @oninput="args => Count(line, args)" @attributes="CountProblem(line)" />
             @if (line.Product.Unit != "Each") { <span class="count-unit">@line.Product.Unit</span> }
         }
         else
