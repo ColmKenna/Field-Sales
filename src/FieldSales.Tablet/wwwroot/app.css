@@ -6,6 +6,7 @@
     --page: #f4f6f8;
     --brand: #1f4e79;
     --alert: #8a2a12;
+    --alert-surface: #fff0e9;
 }
 
 * { box-sizing: border-box; }
@@ -33,6 +34,8 @@ button:disabled { opacity: .45; cursor: default; }
 .entry { margin-top: 12vh; text-align: center; }
 .entry .lead { color: var(--muted); max-width: 32rem; margin: 0 auto 24px; }
 .problem { color: var(--alert); }
+/* On the brand-blue bar the alert red is unreadable (1:1), so the problem sits on its own light alert surface. */
+.app-bar .problem { flex-basis: 100%; margin: 0; padding: 8px 12px; border-left: 4px solid var(--alert); border-radius: 4px; background: var(--alert-surface); color: var(--alert); font-weight: 600; }
 .last-sync { color: var(--muted); margin: 0 0 16px; }
 .sync-region { min-height: 64px; display: flex; align-items: center; }
 .sync-region:has(progress) { flex-wrap: wrap; gap: 8px 16px; }
@@ -104,7 +107,7 @@ a:focus-visible, button:focus-visible { outline: 3px solid #c77f09; outline-offs
 .shop-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .shop-actions button { min-height: 64px; padding: 12px; font-weight: 600; }
 .action-message { padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
-.assignment-notice { padding: 20px; border-left: 6px solid var(--alert); background: #fff0e9; color: var(--alert); font-weight: 600; }
+.assignment-notice { padding: 20px; border-left: 6px solid var(--alert); background: var(--alert-surface); color: var(--alert); font-weight: 600; }
 .shop-recent { margin-top: 24px; padding: 20px 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .shop-recent h2 { margin-top: 0; }
 .shop-recent h3 { font-size: 1rem; margin: 16px 0 4px; }
