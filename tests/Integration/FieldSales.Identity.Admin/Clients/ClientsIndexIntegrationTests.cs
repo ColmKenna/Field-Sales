@@ -146,6 +146,11 @@ public class ClientsIndexIntegrationTests : IDisposable
         Assert.Contains("Client alpha", firstRowText);
         Assert.Contains("client-alpha", firstRowText);
         Assert.Contains("Authorization Code", firstRowText);
+
+        // WCAG 2.2 SC 1.3.1, 2.4.6, 2.5.3: the table is named, and each "Manage" link says which client it opens.
+        Assert.Equal("Clients", document.QuerySelector("ck-responsive-table")?.GetAttribute("aria-label"));
+        Assert.Equal(["Manage Client alpha", "Manage Client beta"],
+            document.QuerySelectorAll("a.action-link").Select(link => link.GetAttribute("aria-label")).ToArray());
     }
 
     [Fact]

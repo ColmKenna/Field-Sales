@@ -123,7 +123,7 @@
     @if (!Model.Editor.IsNew)
     {
         <ck-tab label="Secrets" data-tab="secrets" active="@(tab == "secrets" ? "active" : null)">
-            <ck-responsive-table class="editor-secrets-table" mobile-breakpoint="768px">
+            <ck-responsive-table class="editor-secrets-table" mobile-breakpoint="768px" aria-label="API resource secrets">
                 <ck-responsive-thead>
                     <ck-responsive-col-head>Description</ck-responsive-col-head>
                     <ck-responsive-col-head>Type</ck-responsive-col-head>
@@ -145,6 +145,7 @@
                                     class="action-link action-link-danger"
                                     data-action="open-modal"
                                     data-modal="revoke-secret-modal"
+                                    aria-label="Revoke secret @(string.IsNullOrWhiteSpace(secret.Description) ? "created " + secret.Created.ToString("yyyy-MM-dd") : secret.Description)"
                                     data-secret-id="@secret.Id">
                                     Revoke
                                 </button>

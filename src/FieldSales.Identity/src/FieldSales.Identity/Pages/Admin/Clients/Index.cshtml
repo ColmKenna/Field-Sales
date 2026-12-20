@@ -15,7 +15,7 @@
 <div class="panel">
     <partial name="_ListFilter" model='new ListFilterModel("client-filter", "Filter clients", "Filter by name or client ID", Model.Filter)' />
 
-    <ck-responsive-table mobile-breakpoint="768px">
+    <ck-responsive-table mobile-breakpoint="768px" aria-label="Clients">
         <ck-responsive-thead>
             <ck-responsive-col-head>Name</ck-responsive-col-head>
             <ck-responsive-col-head>Client ID</ck-responsive-col-head>
@@ -38,7 +38,8 @@
                             class="status-badge @(clientItem.Enabled ? "enabled" : "disabled")">@(clientItem.Enabled ? "Enabled" : "Disabled")</span>
                     </ck-responsive-col>
                     <ck-responsive-col class="actions-cell">
-                        <a asp-page="./Details" asp-route-id="@clientItem.ClientId" class="action-link">Manage
+                        <a asp-page="./Details" asp-route-id="@clientItem.ClientId" class="action-link"
+                           aria-label="Manage @clientItem.ClientName">Manage
                             &rarr;</a>
                     </ck-responsive-col>
                 </ck-responsive-row>

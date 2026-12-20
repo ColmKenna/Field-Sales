@@ -104,6 +104,11 @@ public class GrantsIndexIntegrationTests : IDisposable
         Assert.Contains("grant-key-2", rows[1].TextContent);
         Assert.Contains("Client Two", rows[1].TextContent);
         Assert.Contains("user-102", rows[1].TextContent);
+
+        // WCAG 2.2 SC 1.3.1, 2.4.6, 2.5.3: the table is named, and each Revoke says which grant it removes.
+        Assert.Equal("Persisted grants", document.QuerySelector("ck-responsive-table")?.GetAttribute("aria-label"));
+        Assert.Equal($"Revoke user_consent grant for Client One, created {item1.CreationTime:yyyy-MM-dd HH:mm} UTC",
+            rows[0].QuerySelector("button[data-action=revoke-grant]")?.GetAttribute("aria-label"));
     }
 
     [Fact]
