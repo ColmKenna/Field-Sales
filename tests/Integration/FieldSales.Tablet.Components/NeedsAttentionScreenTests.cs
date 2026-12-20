@@ -15,6 +15,20 @@ public sealed partial class TabletSessionScreenTests
         Assert.Contains("Unsent: 3 · 1 needs attention", screen.Renderer.Text(screen.Id));
     }
 
+    [Fact]
+    public async Task Should_SayTheWorkIsStillSaved_When_TheUnsentListCannotBeRead()
+    {
+        await using Screen screen = new(typeof(Sync));
+        screen.Tablet.ReadViews = _ => throw new InvalidDataException("Unsent store is damaged");
+        screen.Tablet.ReadSummary = _ => new(2, 0, 2);
+
+        await screen.Open(new());
+
+        string text = screen.Renderer.Text(screen.Id);
+        Assert.Contains("Your unsent items couldn't be opened. Your work is still saved on this tablet.", text);
+        Assert.DoesNotContain("Unsent store is damaged", text);
+    }
+
     private static UnsentView WaitingItem(UnsentKind kind = UnsentKind.Order, string? fault = "incomplete")
     {
         Guid id = Guid.NewGuid();
