@@ -1,3 +1,4 @@
+using FieldSales.Api.TabletSync;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
@@ -34,6 +35,7 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
     public DbSet<ReceivedCall> Calls => Set<ReceivedCall>();
     public DbSet<ReceivedCallStockEntry> CallStockEntries => Set<ReceivedCallStockEntry>();
     public DbSet<ReceivedCallCompetitorNote> CallCompetitorNotes => Set<ReceivedCallCompetitorNote>();
+    public DbSet<ServedSnapshot> ServedSnapshots => Set<ServedSnapshot>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -248,6 +250,14 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
         linked.ToTable("ReceivedCallCompetitorNoteProducts", table => table.HasCheckConstraint(
             "CK_ReceivedCallCompetitorNoteProducts_Product", "[ProductId] <> '00000000-0000-0000-0000-000000000000'"));
         linked.HasKey(product => new { product.CallId, product.NoteId, product.ProductId });
+
+        // Upload snapshot check: each snapshot served to a rep, so the work they capture with it is judged against what it
+        // held.
+        var served = modelBuilder.Entity<ServedSnapshot>();
+        served.ToTable("ServedSnapshots", table => table.HasCheckConstraint("CK_ServedSnapshots_Snapshot",
+            "LEN([RepSubject]) > 0 AND DATEPART(TZOFFSET, [BuiltUtc]) = 0 AND DATALENGTH([Facts]) > 0"));
+        served.HasKey(item => new { item.RepSubject, item.BuiltUtc });
+        served.Property(item => item.RepSubject).HasMaxLength(450).UseCollation(SubjectCollation);
     }
 }
 

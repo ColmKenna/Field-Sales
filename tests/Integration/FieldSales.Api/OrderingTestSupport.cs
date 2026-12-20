@@ -1,6 +1,8 @@
 using System.Text.Json;
 using FieldSales.Api.Catalogue;
 using FieldSales.Api.Ordering;
+using FieldSales.Api.TabletSync;
+using FieldSales.Calls.Contracts;
 using FieldSales.Catalogue.Contracts;
 using FieldSales.Ordering.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -54,7 +56,7 @@ internal static class OrderingTestSupport
     {
         byte[] body = JsonSerializer.SerializeToUtf8Bytes(order ?? Order(id), OrderJsonContext.Default.TabletOrder);
         TabletWorkReceiver receiver = new(db, clock ?? TimeProvider.System, schedule ?? Company,
-            Options.Create(new OrderAcceptanceOptions { Enabled = acceptance }));
+            Options.Create(new OrderAcceptanceOptions { Enabled = acceptance }), PassingCapturedWorkCheck.Instance);
         return receiver.ReceiveOrderAsync(id, "colm", body, CancellationToken.None);
     }
 
@@ -136,4 +138,15 @@ internal static class OrderingTestSupport
             return await new CatalogueOrderProductAvailability(catalogue).ReadAsync(products, ct);
         }
     }
+}
+
+/// <summary>Passes every item (upload snapshot check): for tests about what happens once work is received, whose orders and
+/// Calls name no Location or product a served snapshot holds. The check itself is tested in <c>CapturedWorkCheckTests</c>.</summary>
+public sealed class PassingCapturedWorkCheck : ICapturedWorkCheck
+{
+    public static PassingCapturedWorkCheck Instance { get; } = new();
+    public Task<CapturedWorkVerdict> CheckOrderAsync(string repSubject, TabletOrder order, CancellationToken ct) =>
+        Task.FromResult(CapturedWorkVerdict.Passed);
+    public Task<CapturedWorkVerdict> CheckCallAsync(string repSubject, TabletCall call, CancellationToken ct) =>
+        Task.FromResult(CapturedWorkVerdict.Passed);
 }

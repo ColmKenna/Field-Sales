@@ -28,6 +28,8 @@ using CatalogueDbContext = CatalogueApi::FieldSales.Api.Catalogue.CatalogueDbCon
 using CategoryTree = CatalogueApi::FieldSales.Api.Catalogue.CategoryTree;
 using Category = CatalogueApi::FieldSales.Api.Catalogue.Category;
 using OrderingDbContext = CatalogueApi::FieldSales.Api.Ordering.OrderingDbContext;
+using ICapturedWorkCheck = CatalogueApi::FieldSales.Api.TabletSync.ICapturedWorkCheck;
+using CapturedWorkVerdict = CatalogueApi::FieldSales.Api.TabletSync.CapturedWorkVerdict;
 
 namespace FieldSales.Web.Tests;
 
@@ -81,6 +83,9 @@ public sealed class ProductApplication(CatalogueSqlServerFixture sql) : IAsyncLi
                     .UseSqlServer(ConnectionString).Options));
                 services.RemoveAll<IStaffRoleLookup>();
                 services.AddSingleton<IStaffRoleLookup>(Roles);
+                // Orders these tests receive name no Location or product a served snapshot holds (upload snapshot check).
+                services.RemoveAll<ICapturedWorkCheck>();
+                services.AddSingleton<ICapturedWorkCheck>(new PassingCapturedWorkCheck());
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<TimeProvider>(new ProductClock());
                 services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
@@ -170,4 +175,12 @@ public sealed class ProductApplication(CatalogueSqlServerFixture sql) : IAsyncLi
     {
         public override DateTimeOffset GetUtcNow() => new(2026, 9, 30, 23, 30, 0, TimeSpan.Zero);
     }
+}
+
+internal sealed class PassingCapturedWorkCheck : ICapturedWorkCheck
+{
+    public Task<CapturedWorkVerdict> CheckOrderAsync(string repSubject, FieldSales.Ordering.Contracts.TabletOrder order,
+        CancellationToken ct) => Task.FromResult(CapturedWorkVerdict.Passed);
+    public Task<CapturedWorkVerdict> CheckCallAsync(string repSubject, FieldSales.Calls.Contracts.TabletCall call,
+        CancellationToken ct) => Task.FromResult(CapturedWorkVerdict.Passed);
 }

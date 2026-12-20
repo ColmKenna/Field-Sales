@@ -357,7 +357,9 @@ public sealed class TabletUploadApiTests(TabletSnapshotFixture fixture) : IClass
     [Fact]
     public async Task Should_SaveAndAcceptTheCall_When_TheShopWasReassignedAfterTheSnapshot()
     {
-        // WI-047 scenario 7 (D6): the server never checks the directory, so a Call at a shop that is no longer colm's is accepted.
+        // WI-047 scenario 7 (D6): the server never checks today's directory, so a Call at a shop that is no longer colm's is
+        // accepted. Judging it against the snapshot it names is off here; CapturedWorkCheckTests covers that (upload snapshot
+        // check).
         Guid id = Guid.NewGuid(), elsewhere = Guid.NewGuid();
 
         using HttpResponseMessage response = await UploadAsync("colm", id, CallJson(Call(id, elsewhere)), TabletUploadContract.CallPath(id));

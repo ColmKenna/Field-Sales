@@ -313,10 +313,13 @@ app.MapGet("/", () => Results.Redirect("/Admin")).ExcludeFromDescription().Allow
 app.MapGet("/staff/current-roles", async (ClaimsPrincipal principal,
         UserManager<ApplicationUser> users) =>
     {
+        // Forbidden by the lookup's own scheme: the default sign-in cookie would redirect to the access-denied page, which the
+        // apps read as an outage and so keep a locked or deleted account's session.
+        IResult forbidden = Results.Forbid(authenticationSchemes: ["StaffRoleLookup"]);
         string? subject = principal.GetStaffSubject();
-        if (string.IsNullOrWhiteSpace(subject)) return Results.Forbid();
+        if (string.IsNullOrWhiteSpace(subject)) return forbidden;
         ApplicationUser? user = await users.FindByIdAsync(subject);
-        if (user is null || await users.IsLockedOutAsync(user)) return Results.Forbid();
+        if (user is null || await users.IsLockedOutAsync(user)) return forbidden;
         string[] roles = (await users.GetRolesAsync(user))
             .Where(BusinessRoles.Contains)
             .Order(StringComparer.Ordinal)

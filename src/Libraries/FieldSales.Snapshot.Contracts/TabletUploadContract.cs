@@ -42,7 +42,8 @@ public static class UploadFaults
     public const string Unsupported = "unsupported";
     /// <summary>Something the item must carry is missing or doesn't match where it was sent (400).</summary>
     public const string Incomplete = "incomplete";
-    /// <summary>The item names a different rep from the one signed in (400).</summary>
+    /// <summary>The item names a different rep from the one signed in, or a Location or product the rep's snapshot didn't hold
+    /// (400).</summary>
     public const string NotYours = "not-yours";
     /// <summary>Another rep's item, or an item of another kind, already has this id (409).</summary>
     public const string IdInUse = "id-in-use";

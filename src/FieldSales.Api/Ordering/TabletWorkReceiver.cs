@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using FieldSales.Api.TabletSync;
 using FieldSales.Calls.Contracts;
 using FieldSales.Ordering.Contracts;
 using FieldSales.Snapshot.Contracts;
@@ -23,14 +24,16 @@ public sealed record ReceiveResult(ReceiveOutcome Outcome, string? Fault = null,
 
 /// <summary>Receives a rep's finished work exactly once (T-4.1.2).</summary>
 /// <remarks>
-/// Work is judged as captured (BR-NEW-006): only the item's own structure is checked, never the catalogue, the
-/// directory or anything else that may have changed since the rep's snapshot. An item is stored with its id as the
+/// Work is judged as captured (BR-NEW-006): never against the catalogue, the directory or anything else that may have changed
+/// since the rep's snapshot. Its structure is checked first; then an order or Call is judged against the snapshot it names, as
+/// it was served to the rep (upload snapshot check, <see cref="ICapturedWorkCheck"/>): a Location or product that snapshot
+/// didn't hold is refused, and an order with a price it never offered is received but held for head office. An item is stored with its id as the
 /// key, so a re-send is answered "already received" and never stored twice, even when two copies arrive at once.
-/// The rep is the signed-in caller; an item naming anyone else is refused. A told record (T-8.5.1) is the one item checked
-/// against what the server holds: it must name an order the rep captured.
+/// The rep is the signed-in caller; an item naming anyone else is refused. A told record (T-8.5.1) is checked against what the
+/// server holds: it must name an order the rep captured.
 /// </remarks>
 public sealed class TabletWorkReceiver(OrderingDbContext db, TimeProvider clock, OrderCutOffSchedule cutOffs,
-    IOptions<OrderAcceptanceOptions> acceptance)
+    IOptions<OrderAcceptanceOptions> acceptance, ICapturedWorkCheck check)
 {
     public async Task<ReceiveResult> ReceiveOrderAsync(Guid id, string repSubject, byte[] body, CancellationToken ct)
     {
@@ -38,13 +41,20 @@ public sealed class TabletWorkReceiver(OrderingDbContext db, TimeProvider clock,
         if (order is null) return refused!;
         if (!string.Equals(order.CapturingRep, repSubject, StringComparison.Ordinal))
             return ReceiveResult.Refused(UploadFaults.NotYours, "The order was captured by a different rep.");
-        return await StoreAsync(id, ReceivedWorkKind.Order, repSubject, body, now =>
+        return await StoreAsync(id, ReceivedWorkKind.Order, repSubject, body, () => check.CheckOrderAsync(repSubject, order, ct),
+            (now, verdict) =>
         {
             // The cut-off is fixed at first receipt, so a later schedule change never moves it (BR-NEW-009).
             DateTimeOffset? due = acceptance.Value.Enabled ? cutOffs.NextAfter(now) : null;
-            ReceivedOrder pending = ReceivedOrder.Pending(order, now, due);
-            db.Orders.Add(pending);
-            db.OrderLifecycleEvents.Add(OrderLifecycleEvent.Received(pending));
+            ReceivedOrder received = ReceivedOrder.Pending(order, now, due);
+            db.Orders.Add(received);
+            db.OrderLifecycleEvents.Add(OrderLifecycleEvent.Received(received));
+            if (verdict.Outcome == CapturedWorkOutcome.Held)
+            {
+                // Held in the same transaction as its receipt, so the cut-off never sees it Pending (upload snapshot check).
+                received.Hold(verdict.Detail!, ReceivedOrder.ReceiveCheckActor, now);
+                db.OrderLifecycleEvents.Add(OrderLifecycleEvent.HeldOnReceipt(received));
+            }
             return Task.CompletedTask;
         }, ct);
     }
@@ -58,7 +68,8 @@ public sealed class TabletWorkReceiver(OrderingDbContext db, TimeProvider clock,
         if (call is null) return refused!;
         if (!string.Equals(call.CapturingRep, repSubject, StringComparison.Ordinal))
             return ReceiveResult.Refused(UploadFaults.NotYours, "The call was recorded by a different rep.");
-        return await StoreAsync(id, ReceivedWorkKind.Call, repSubject, body, now =>
+        return await StoreAsync(id, ReceivedWorkKind.Call, repSubject, body, () => check.CheckCallAsync(repSubject, call, ct),
+            (now, _) =>
         {
             db.Calls.Add(ReceivedCall.From(call, now));
             return Task.CompletedTask;
@@ -79,7 +90,8 @@ public sealed class TabletWorkReceiver(OrderingDbContext db, TimeProvider clock,
         if (!string.Equals(order.CapturingRep, repSubject, StringComparison.Ordinal))
             return ReceiveResult.Refused(UploadFaults.NotYours, "The order was captured by a different rep.");
         if (order.LocationId != told.LocationId) return Incomplete("The told record names a different Location from its order.");
-        return await StoreAsync(id, ReceivedWorkKind.Told, repSubject, body, _ => ApplyToldAsync(told, repSubject, ct), ct);
+        return await StoreAsync(id, ReceivedWorkKind.Told, repSubject, body, () => Task.FromResult(CapturedWorkVerdict.Passed),
+            (_, _) => ApplyToldAsync(told, repSubject, ct), ct);
     }
 
     // A told record tells the named lines still untold, at the time the rep told the shop. An undo takes back only the lines the
@@ -105,15 +117,19 @@ public sealed class TabletWorkReceiver(OrderingDbContext db, TimeProvider clock,
     }
 
     // Stores the ledger row and, through `record`, what the item adds to the order lifecycle, unless the item is already held.
+    // An item the server already has is answered before `judge` runs, so a re-send is never judged again after what it named has
+    // changed or been forgotten.
     private async Task<ReceiveResult> StoreAsync(Guid id, ReceivedWorkKind kind, string repSubject, byte[] body,
-        Func<DateTimeOffset, Task> record, CancellationToken ct)
+        Func<Task<CapturedWorkVerdict>> judge, Func<DateTimeOffset, CapturedWorkVerdict, Task> record, CancellationToken ct)
     {
         string hash = Convert.ToHexStringLower(SHA256.HashData(body));
         if (await ExistingAsync(id, kind, repSubject, hash, ct) is { } existing) return existing;
+        CapturedWorkVerdict verdict = await judge();
+        if (verdict.Outcome == CapturedWorkOutcome.Refused) return ReceiveResult.Refused(UploadFaults.NotYours, verdict.Detail!);
 
         DateTimeOffset now = clock.GetUtcNow();
         db.ReceivedWork.Add(ReceivedWork.Create(id, kind, repSubject, now, hash, Encoding.UTF8.GetString(body)));
-        await record(now);
+        await record(now, verdict);
         try
         {
             // One SaveChanges is one transaction: the ledger row with its order or Call row and an order's first lifecycle

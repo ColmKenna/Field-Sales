@@ -39,6 +39,8 @@ builder.Services.AddScoped<TabletSnapshotBuilder>();
 builder.Services.AddOptions<TabletSnapshotOptions>().Bind(builder.Configuration.GetSection(TabletSnapshotOptions.Section))
     .ValidateDataAnnotations().ValidateOnStart();
 builder.Services.AddScoped<TabletWorkReceiver>();
+builder.Services.AddScoped<ServedSnapshots>();
+builder.Services.AddScoped<ICapturedWorkCheck, CapturedWorkCheck>();
 builder.Services.AddOptions<OrderCutOffOptions>().Bind(builder.Configuration.GetSection(OrderCutOffOptions.Section)).ValidateOnStart();
 builder.Services.AddSingleton<IValidateOptions<OrderCutOffOptions>, OrderCutOffOptionsValidator>();
 // Validated at start-up above, so the schedule always reads.

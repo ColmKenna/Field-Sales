@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
@@ -50,15 +51,7 @@ public sealed class StaffRoleLookupEndpointTests(Task02SqlServerFactory database
                 [BusinessRoles.SalesManager, BusinessRoles.HeadOfficeUser])).Succeeded);
         });
 
-        await using WebApplicationFactory<Program> host = databases.WithWebHostBuilder(builder =>
-            builder.ConfigureTestServices(services => services.PostConfigure<JwtBearerOptions>(
-                "StaffRoleLookup", options =>
-                {
-                    OpenIdConnectConfiguration configuration = new() { Issuer = Issuer };
-                    configuration.SigningKeys.Add(SigningKey);
-                    options.ConfigurationManager =
-                        new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration);
-                })));
+        await using WebApplicationFactory<Program> host = Host();
         using HttpClient client = host.CreateClient(new WebApplicationFactoryClientOptions
         {
             BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false
@@ -91,6 +84,77 @@ public sealed class StaffRoleLookupEndpointTests(Task02SqlServerFactory database
             client, CreateToken(subject, "fieldsales-api", "other.scope"));
         Assert.Equal(HttpStatusCode.Forbidden, wrongScope.StatusCode);
     }
+
+    // A locked or deleted account must get the lookup's own 403, never the sign-in cookie's redirect to the access-denied page,
+    // which the consuming apps would read as an outage and keep the session.
+    [Theory]
+    [InlineData("locked")]
+    [InlineData("deleted")]
+    public async Task CurrentRolesAreForbiddenWithoutARedirect_When_TheAccountIsLockedOrDeleted(string state)
+    {
+        string subject = await StaffAsync(state);
+        await using WebApplicationFactory<Program> host = Host();
+        using HttpClient client = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false
+        });
+
+        using HttpResponseMessage response = await GetWithTokenAsync(client, CreateToken(subject, "fieldsales-api", "fieldsales.api"));
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Null(response.Headers.Location);
+    }
+
+    [Theory]
+    [InlineData("locked")]
+    [InlineData("deleted")]
+    public async Task TheRoleLookupRejectsTheSession_When_TheAccountIsLockedOrDeleted(string state)
+    {
+        string subject = await StaffAsync(state);
+        await using WebApplicationFactory<Program> host = Host();
+        // Follows redirects, as the apps' own HttpClient does.
+        using HttpClient client = host.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = true
+        });
+        IConfiguration configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Authentication:Authority"] = "https://localhost" }).Build();
+
+        StaffRoleLookupResult result = await new HttpStaffRoleLookup(client, configuration).GetRolesAsync(
+            CreateToken(subject, "fieldsales-api", "fieldsales.api"), subject, CancellationToken.None);
+
+        Assert.Same(StaffRoleLookupResult.Rejected, result);
+    }
+
+    // A Head Office User who is then locked out, or whose subject no account has.
+    private async Task<string> StaffAsync(string state)
+    {
+        string subject = Guid.NewGuid().ToString("N");
+        if (state == "deleted") return subject;
+        await databases.RunInScopeAsync(async services =>
+        {
+            RoleManager<IdentityRole> roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
+            if (!await roleManager.RoleExistsAsync(BusinessRoles.HeadOfficeUser))
+                Assert.True((await roleManager.CreateAsync(new IdentityRole(BusinessRoles.HeadOfficeUser))).Succeeded);
+            UserManager<ApplicationUser> users = services.GetRequiredService<UserManager<ApplicationUser>>();
+            ApplicationUser user = new() { Id = subject, UserName = $"staff-{subject}@sales.local", Email = $"staff-{subject}@sales.local" };
+            Assert.True((await users.CreateAsync(user, "Password123!")).Succeeded);
+            Assert.True((await users.AddToRoleAsync(user, BusinessRoles.HeadOfficeUser)).Succeeded);
+            Assert.True((await users.SetLockoutEnabledAsync(user, true)).Succeeded);
+            Assert.True((await users.SetLockoutEndDateAsync(user, DateTimeOffset.UtcNow.AddYears(1))).Succeeded);
+        });
+        return subject;
+    }
+
+    private WebApplicationFactory<Program> Host() => databases.WithWebHostBuilder(builder =>
+        builder.ConfigureTestServices(services => services.PostConfigure<JwtBearerOptions>(
+            "StaffRoleLookup", options =>
+            {
+                OpenIdConnectConfiguration configuration = new() { Issuer = Issuer };
+                configuration.SigningKeys.Add(SigningKey);
+                options.ConfigurationManager =
+                    new StaticConfigurationManager<OpenIdConnectConfiguration>(configuration);
+            })));
 
     private static async Task<HttpResponseMessage> GetWithTokenAsync(HttpClient client, string token)
     {

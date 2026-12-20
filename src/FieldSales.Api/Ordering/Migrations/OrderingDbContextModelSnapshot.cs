@@ -571,6 +571,28 @@ namespace FieldSales.Api.Ordering.Migrations
                         });
                 });
 
+            modelBuilder.Entity("FieldSales.Api.TabletSync.ServedSnapshot", b =>
+                {
+                    b.Property<string>("RepSubject")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)")
+                        .UseCollation("Latin1_General_100_BIN2");
+
+                    b.Property<DateTimeOffset>("BuiltUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<byte[]>("Facts")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.HasKey("RepSubject", "BuiltUtc");
+
+                    b.ToTable("ServedSnapshots", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ServedSnapshots_Snapshot", "LEN([RepSubject]) > 0 AND DATEPART(TZOFFSET, [BuiltUtc]) = 0 AND DATALENGTH([Facts]) > 0");
+                        });
+                });
+
             modelBuilder.Entity("FieldSales.Api.Ordering.OrderAnnotation", b =>
                 {
                     b.HasOne("FieldSales.Api.Ordering.ReceivedOrder", null)
