@@ -21,8 +21,23 @@ public sealed partial class TabletSessionScreenTests
         screen.Tablet.Enter = () => Task.FromResult(new TabletEntry(EntryScreen.SignIn, null, "Sign in") { SessionVersion = 1 });
         await screen.Renderer.Dispatcher.InvokeAsync(screen.Tablet.ChangeSession);
         Assert.DoesNotContain("Private shop details", screen.Renderer.Text(screen.Id));
+        Assert.DoesNotContain("Skip to main content", screen.Renderer.Text(screen.Id));
         Assert.Empty(screen.Renderer.Buttons(screen.Id));
         Assert.Contains("/", screen.Navigation.Destinations);
+    }
+
+    [Fact] // WCAG 2.2 SC 2.4.1: Blazor routes a plain #main link, so the skip link moves focus itself.
+    public async Task Should_SkipPastTheAppBarToTheMainContent_When_TheSkipLinkIsFollowed()
+    {
+        await using Screen screen = new(typeof(MainLayout));
+        await screen.Open(new() { [nameof(MainLayout.Body)] = (RenderFragment)(b => b.AddContent(0, "Private shop details")) });
+
+        string markup = screen.Renderer.Markup(screen.Id);
+        Assert.StartsWith("<a class=\"skip-link\" href=\"#main\">Skip to main content</a><div class=\"app-bar\">", markup);
+        Assert.Contains("<main id=\"main\" tabindex=\"-1\">Private shop details</main>", markup);
+
+        await screen.Renderer.Dispatcher.InvokeAsync(() => screen.Renderer.ClickLink(screen.Id, "Skip to main content"));
+        Assert.Equal(["main"], screen.JS.Focused);
     }
 
     [Fact]
@@ -516,13 +531,14 @@ public sealed partial class TabletSessionScreenTests
         public TabletApp Tablet { get; } = new();
         public TabletTestNavigation Navigation { get; } = new();
         public TabletTestRenderer Renderer { get; }
+        public DialogJsRuntime JS { get; } = new();
         public int Id { get; private set; }
         private readonly Type component;
         public Screen(Type component)
         {
             this.component = component;
             services = new ServiceCollection().AddLogging().AddSingleton(Tablet)
-                .AddSingleton<NavigationManager>(Navigation).AddSingleton<IJSRuntime>(new NoopJsRuntime()).BuildServiceProvider();
+                .AddSingleton<NavigationManager>(Navigation).AddSingleton<IJSRuntime>(JS).BuildServiceProvider();
             Renderer = new(services, services.GetRequiredService<ILoggerFactory>());
             Id = Renderer.Attach(component);
         }

@@ -19,9 +19,27 @@ function initializeSidebar() {
     const storageKey = 'admin_sidebar_collapsed';
     document.documentElement.classList.remove('sidebar-collapsed-preload');
 
+    const sidebar = document.getElementById('sidebar');
+    const burger = document.getElementById('burger');
+    const mobile = window.matchMedia?.(`(max-width: ${MOBILE_BREAKPOINT}px)`) ?? {matches: false};
+
+    // "collapsed" means two things. On a wide screen it narrows the sidebar to icons; on a phone the sidebar is
+    // off-screen unless "collapsed" slides it in. The burger reports whether the full sidebar shows, and an off-screen
+    // sidebar is inert, so Tab and screen readers skip links nobody can see (WCAG 2.2 SC 2.4.3, 4.1.2).
+    function syncSidebarState() {
+        if (!sidebar) {
+            return;
+        }
+
+        const collapsed = document.body.classList.contains('collapsed');
+        burger?.setAttribute('aria-expanded', String(mobile.matches ? collapsed : !collapsed));
+        sidebar.toggleAttribute('inert', mobile.matches && !collapsed);
+    }
+
     function setCollapsed(collapsed) {
         document.body.classList.toggle('collapsed', collapsed);
         document.documentElement.classList.remove('sidebar-collapsed-preload');
+        syncSidebarState();
 
         try {
             localStorage.setItem(storageKey, String(collapsed));
@@ -36,12 +54,27 @@ function initializeSidebar() {
     } catch {
     }
 
-    const burger = document.getElementById('burger');
+    syncSidebarState();
+    mobile.addEventListener?.('change', syncSidebarState);
+
     if (burger) {
         burger.addEventListener('click', () => {
             setCollapsed(!document.body.classList.contains('collapsed'));
         });
     }
+
+    // Escape closes the sidebar where it overlays the page, and returns focus to the burger if it was inside.
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !sidebar || !mobile.matches || !document.body.classList.contains('collapsed')) {
+            return;
+        }
+
+        const focusWasInside = sidebar.contains(document.activeElement);
+        setCollapsed(false);
+        if (focusWasInside) {
+            burger?.focus();
+        }
+    });
 
     return {burger};
 }
@@ -87,16 +120,29 @@ function initializeUserMenu() {
     });
 }
 
+// The collapsed sidebar's name tips (WCAG 2.2 SC 1.4.13): the pointer can move onto a tip without it vanishing, it
+// stays until the pointer or focus leaves, and Escape dismisses it without moving either.
 function initializeTooltips(burger) {
     const tooltip = document.createElement('div');
     tooltip.className = 'tip';
+    tooltip.id = 'admin-tip';
+    tooltip.setAttribute('role', 'tooltip');
     document.body.appendChild(tooltip);
 
     let tooltipTarget;
+    let hideTimer;
 
     function hideTooltip() {
+        clearTimeout(hideTimer);
         tooltip.classList.remove('show');
+        tooltipTarget?.removeAttribute('aria-describedby');
         tooltipTarget = null;
+    }
+
+    // Leaving the target waits a moment, so the pointer can cross the gap onto the tip.
+    function hideTooltipSoon() {
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(hideTooltip, 150);
     }
 
     function showTooltip(target) {
@@ -104,8 +150,14 @@ function initializeTooltips(burger) {
             return;
         }
 
+        clearTimeout(hideTimer);
+        tooltipTarget?.removeAttribute('aria-describedby');
         tooltipTarget = target;
         tooltip.textContent = target.dataset.tip;
+        // Only a tip that adds to the target's own name describes it; a repeat of the name would be read twice.
+        if (target.textContent.trim() !== target.dataset.tip) {
+            target.setAttribute('aria-describedby', tooltip.id);
+        }
 
         const targetBounds = target.getBoundingClientRect();
         tooltip.style.top = `${targetBounds.top + targetBounds.height / 2 - tooltip.offsetHeight / 2}px`;
@@ -115,9 +167,18 @@ function initializeTooltips(burger) {
 
     document.querySelectorAll('[data-tip]').forEach(element => {
         element.addEventListener('mouseenter', () => showTooltip(element));
-        element.addEventListener('mouseleave', hideTooltip);
+        element.addEventListener('mouseleave', hideTooltipSoon);
         element.addEventListener('focus', () => showTooltip(element));
         element.addEventListener('blur', hideTooltip);
+    });
+
+    tooltip.addEventListener('mouseenter', () => clearTimeout(hideTimer));
+    tooltip.addEventListener('mouseleave', hideTooltipSoon);
+
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && tooltip.classList.contains('show')) {
+            hideTooltip();
+        }
     });
 
     if (burger) {

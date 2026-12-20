@@ -22,7 +22,7 @@
 
     <partial name="_ListFilter" model='new ListFilterModel("user-filter", "Filter users", "Filter by name, username, or email", Model.Filter)' />
 
-    <ck-responsive-table mobile-breakpoint="768px">
+    <ck-responsive-table mobile-breakpoint="768px" aria-label="Users">
         <ck-responsive-thead>
             <ck-responsive-col-head>User</ck-responsive-col-head>
             <ck-responsive-col-head>Email</ck-responsive-col-head>
@@ -52,10 +52,12 @@
                         {
                             <form method="post" asp-page-handler="Unlock" asp-route-id="@userItem.Id"
                                   class="inline-action-form">
-                                <button type="submit" class="btn-sm btn-secondary unlock-btn">Unlock</button>
+                                <button type="submit" class="btn-sm btn-secondary unlock-btn"
+                                        aria-label="Unlock @(string.IsNullOrWhiteSpace(userItem.FullName) ? userItem.UserName : userItem.FullName)">Unlock</button>
                             </form>
                         }
-                        <a asp-page="./Details" asp-route-id="@userItem.Id" class="action-link">Manage &rarr;</a>
+                        <a asp-page="./Details" asp-route-id="@userItem.Id" class="action-link"
+                           aria-label="Manage @(string.IsNullOrWhiteSpace(userItem.FullName) ? userItem.UserName : userItem.FullName)">Manage &rarr;</a>
                     </ck-responsive-col>
                 </ck-responsive-row>
             }

@@ -119,11 +119,19 @@ public sealed class CustomerIntegrationTests(CustomerApplication app) : IClassFi
         await SignInAsync(browser);
         string form = await HtmlAsync(browser, CreatePage);
         Assert.Contains("Add a town before saving", form); Assert.Contains("Manage geography", form);
+        // WCAG 2.2 SC 4.1.3: a form with nothing wrong has no empty alert region.
+        Assert.DoesNotContain("validation-summary", form);
         using var rejected = await PostAsync(browser, CreatePage, form, new()
             { ["CustomerName"] = "Hickey's Pharmacies", ["Name"] = "Hickey's Rathdrum", ["Eircode"] = "A67 X123" });
         Assert.Equal(HttpStatusCode.OK, rejected.StatusCode);
         string html = await rejected.Content.ReadAsStringAsync();
         Assert.Contains("Choose a town", html);
+        // WCAG 2.2 SC 3.3.1, 4.1.2: only the field that failed is marked, and it points at its message.
+        string town = Regex.Match(html, "<select[^>]*name=\"TownId\"[^>]*>").Value;
+        Assert.Contains("aria-invalid=\"true\"", town);
+        Assert.Contains("aria-describedby=\"TownId-error\"", town);
+        Assert.Matches("<span[^>]*id=\"TownId-error\"[^>]*>[^<]*Choose a town", html);
+        Assert.DoesNotContain("aria-invalid", Regex.Match(html, "<input[^>]*name=\"CustomerName\"[^>]*>").Value);
         Assert.Equal("Hickey's Pharmacies", Field(html, "CustomerName")); Assert.Equal("Hickey's Rathdrum", Field(html, "Name"));
         Assert.Equal("A67 X123", Field(html, "Eircode")); Assert.Equal((0, 0), await CountsAsync());
     }

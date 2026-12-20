@@ -2,7 +2,10 @@
 @implements IDisposable
 @inject TabletApp Tablet
 @inject NavigationManager Navigation
+@inject Microsoft.JSInterop.IJSRuntime JS
 @using System.Globalization
+@using FieldSales.Tablet.Components.Shared
+<PageTitle>Sync and unsent · Field Sales</PageTitle>
 
 @* T-01 · Manual Sync and Unsent work. Technical faults need a rep decision; captured work stays unchanged. *@
 <section class="sync">
@@ -17,8 +20,8 @@
         <div class="sync-region">
             @if (busy && sending is { Total: > 0 } progress)
             {
-                <p role="status">Sending @progress.Sending of @progress.Total…</p>
-                <progress value="@progress.Sending" max="@progress.Total"></progress>
+                <p id="sync-progress-label" role="status">Sending @progress.Sending of @progress.Total…</p>
+                <progress aria-labelledby="sync-progress-label" value="@progress.Sending" max="@progress.Total"></progress>
             }
             else if (busy)
             {
@@ -59,20 +62,21 @@
         }
         @if (deleting is { } removal)
         {
-            <section class="unsent-confirm" aria-labelledby="delete-heading">
+            <TabletDialog Class="unsent-confirm" Alert LabelledBy="delete-heading">
                 <h2 id="delete-heading">Delete this @removal.KindLabel?</h2>
                 <p>@removal.LocationName</p>
                 <p>It hasn't been accepted by head office. Deleting removes it from this tablet.</p>
                 <div class="order-actions">
                     <button disabled="@(busy || changing)" @onclick="() => ChangeWorkAsync(removal.Item.Id, true)">Delete item</button>
-                    <button disabled="@changing" @onclick="() => deleting = null">Keep item</button>
+                    <button data-dialog-cancel autofocus disabled="@changing" @onclick="() => deleting = null">Keep item</button>
                 </div>
-            </section>
+            </TabletDialog>
         }
         @if (reviewing is { } review)
         {
             <section class="unsent-review" aria-labelledby="review-heading">
-                <h2 id="review-heading">@review.KindLabel review</h2>
+                @* Focus moves here when the review opens, and back to the item's own control when it closes (SC 2.4.3). *@
+                <h2 id="review-heading" tabindex="-1">@review.KindLabel review</h2>
                 <p><strong>@review.LocationName</strong></p>
                 <p>Saved @review.Item.SavedUtc.ToLocalTime().ToString("d MMM HH:mm", CultureInfo.CurrentCulture)</p>
                 @if (review.Item.Rejection is { } reason) { <p class="problem">@reason.Sentence</p> }
@@ -112,7 +116,7 @@
                     {
                         <button class="primary" disabled="@(busy || changing)" @onclick="() => ChangeWorkAsync(review.Item.Id, false)">Mark ready to send</button>
                     }
-                    <button disabled="@changing" @onclick="() => reviewing = null">Back to unsent items</button>
+                    <button disabled="@changing" @onclick="CloseReview">Back to unsent items</button>
                 </div>
             </section>
         }
@@ -137,13 +141,16 @@
                                     <strong>@view.KindLabel · @view.LocationName</strong>
                                     <p>@reason.Sentence</p>
                                     <div class="order-actions">
-                                        <button disabled="@(busy || changing)" @onclick="() => OpenReview(view)">Open</button>
-                                        <button disabled="@(busy || changing)" @onclick="() => deleting = view">Delete</button>
+                                        @* Named for their item, starting with what they show (SC 2.4.6, 2.5.3). *@
+                                        <button id="@ReviewTrigger(view)" aria-label="@($"Open {view.KindLabel}, {view.LocationName}")"
+                                                disabled="@(busy || changing)" @onclick="() => OpenReview(view)">Open</button>
+                                        <button aria-label="@($"Delete {view.KindLabel}, {view.LocationName}")" disabled="@(busy || changing)"
+                                                @onclick="() => deleting = view">Delete</button>
                                     </div>
                                 }
                                 else
                                 {
-                                    <a href="#unsent-review" @onclick="() => OpenReview(view)" @onclick:preventDefault="true">
+                                    <a id="@ReviewTrigger(view)" href="#unsent-review" @onclick="() => OpenReview(view)" @onclick:preventDefault="true">
                                         <strong>@view.KindLabel · @view.LocationName</strong>
                                         <span>@view.Item.SavedUtc.ToLocalTime().ToString("d MMM HH:mm") · Open to review</span>
                                     </a>

@@ -34,7 +34,7 @@
         </div>
     </form>
 
-    <ck-responsive-table mobile-breakpoint="768px">
+    <ck-responsive-table mobile-breakpoint="768px" aria-label="Persisted grants">
         <ck-responsive-thead>
             <ck-responsive-col-head>Grant / Type</ck-responsive-col-head>
             <ck-responsive-col-head>Client</ck-responsive-col-head>
@@ -73,6 +73,7 @@
                             type="button"
                             class="action-link action-link-danger"
                             data-action="revoke-grant"
+                            aria-label="Revoke @grant.Type grant for @grant.ClientName, created @grant.CreationTime.ToString("yyyy-MM-dd HH:mm") UTC"
                             data-grant-key="@grant.Key"
                             data-client-name="@grant.ClientName"
                             data-subject-id="@(grant.SubjectId?.Value ?? "N/A")">

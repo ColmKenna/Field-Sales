@@ -101,7 +101,7 @@ body.collapsed .brand {
 .brand-text .brand-sub {
     font-size: .68rem;
     letter-spacing: .28em;
-    color: var(--text-dim);
+    color: var(--panel-text-dim);
     font-weight: 600;
     margin-top: 3px;
 }
@@ -275,7 +275,7 @@ body.collapsed .header {
 }
 
 .crumbs .sep {
-    color: #c3c8cd;
+    color: var(--text-dim);
     font-weight: 400;
 }
 
@@ -407,6 +407,28 @@ body.collapsed .header {
     background: #fdf0ef;
 }
 
+/* ============ Skip link and focus clearance ============ */
+/* WCAG 2.2 SC 2.4.1: the first Tab stop skips the sidebar and header; it shows only while it has focus. */
+.skip-link {
+    position: absolute;
+    left: 8px;
+    top: -200px;
+    z-index: calc(var(--z-tooltip) + 1);
+    padding: 12px 16px;
+    background: var(--bg);
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.skip-link:focus {
+    top: 8px;
+}
+
+/* WCAG 2.2 SC 2.4.11: a control scrolled into view by focus or a fragment link stops below the fixed header. */
+html {
+    scroll-padding-top: calc(var(--header-h) + 16px);
+}
+
 /* ============ Main ============ */
 .main {
     margin-left: var(--sidebar-w);
@@ -452,11 +474,16 @@ body.collapsed .main {
     pointer-events: none;
     z-index: var(--z-tooltip);
     opacity: 0;
-    transition: opacity .12s ease;
+    visibility: hidden;
+    transition: opacity .12s ease, visibility .12s;
 }
 
+/* A shown tip takes the pointer, so it can be hovered without vanishing (WCAG 2.2 SC 1.4.13). A hidden one is
+   visibility: hidden, so a screen reader doesn't find a stale tip at the end of the page. */
 .tip.show {
     opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
 }
 
 .tip::before {
@@ -720,7 +747,7 @@ ck-responsive-col.actions-cell {
 .empty-state {
     padding: 60px;
     text-align: center;
-    color: #9aa1a9;
+    color: var(--text-dim);
     font-size: 1rem;
 }
 
@@ -754,7 +781,7 @@ ck-responsive-col.actions-cell {
     justify-content: center;
     width: 34px;
     height: 34px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--control-border);
     border-radius: 8px;
     color: #3a4149;
     text-decoration: none;
@@ -1047,7 +1074,7 @@ ck-responsive-col.actions-cell {
 .btn-danger-outline {
     background: var(--bg);
     color: var(--danger-strong);
-    border: 1px solid #fca5a5;
+    border: 1px solid var(--danger-strong);
     border-radius: 10px;
     padding: 10px 20px;
     font-weight: 700;
@@ -1339,7 +1366,7 @@ ck-responsive-col.actions-cell {
     font-weight: 700;
     border-radius: 4px;
     background: var(--danger-soft);
-    color: var(--danger);
+    color: var(--danger-deep);
     border: 1px solid rgba(200, 67, 59, 0.25);
     letter-spacing: 0.04em;
     text-transform: uppercase;
@@ -1347,7 +1374,7 @@ ck-responsive-col.actions-cell {
 
 .badge-success {
     background: #e6f4ea;
-    color: #1e8e3e;
+    color: #137333;
     border: 1px solid #1e8e3e;
     border-radius: 999px;
     padding: 2px 8px;
@@ -1357,7 +1384,7 @@ ck-responsive-col.actions-cell {
 
 .badge-primary {
     background: #e8f0fe;
-    color: #1a73e8;
+    color: #1557b0;
     border: 1px solid #1a73e8;
     border-radius: 999px;
     padding: 2px 8px;
@@ -1587,7 +1614,7 @@ ck-responsive-col.actions-cell {
 
 /* Preset Cards */
 .preset-card {
-    border: 2px solid var(--line-soft);
+    border: 2px solid var(--control-border);
     border-radius: 6px;
     padding: 14px;
     cursor: pointer;
@@ -1822,7 +1849,7 @@ ck-responsive-col.actions-cell {
     height: 20px;
     padding: 0 6px;
     border-radius: 999px;
-    background: #d9920b;
+    background: #9a6200;
     color: #fff;
     font-size: .72rem;
     font-weight: 700;
@@ -1871,7 +1898,7 @@ ck-responsive-col.actions-cell {
 
 .alert-danger {
     background: var(--danger-soft);
-    color: var(--danger);
+    color: var(--danger-deep);
     border: 1px solid rgba(200, 67, 59, 0.25);
 }
 
@@ -2081,7 +2108,7 @@ ck-responsive-col.actions-cell {
     align-items: center;
     gap: 8px;
     padding: 8px;
-    border: 1px solid var(--line-soft);
+    border: 1px solid var(--control-border);
     border-radius: 4px;
     cursor: pointer;
 }

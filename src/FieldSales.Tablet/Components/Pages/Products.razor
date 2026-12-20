@@ -1,5 +1,6 @@
 @page "/products"
 @inherits OfflineCataloguePage
+<PageTitle>Products · Field Sales</PageTitle>
 
 <section class="catalogue">
     <a href="/home">Back to Home</a>
@@ -19,7 +20,7 @@
         </ul>
         <nav aria-label="Product pages" class="product-pages">
             <button class="secondary" disabled="@(page == 0)" @onclick="PreviousAsync">Previous</button>
-            <span>Page @(page + 1)</span>
+            <span role="status">Page @(page + 1)</span>
             <button class="secondary" disabled="@(!products.HasNext)" @onclick="NextAsync">Next</button>
         </nav>
     }

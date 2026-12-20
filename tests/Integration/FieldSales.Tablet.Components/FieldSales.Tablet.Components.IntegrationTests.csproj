@@ -19,7 +19,9 @@
   <ItemGroup>
     <Compile Include="../../../src/FieldSales.Tablet/Components/Pages/OfflineCataloguePage.cs" Link="OfflineCataloguePage.cs" />
     <Compile Include="../../../src/FieldSales.Tablet/Components/Pages/Sync.Unsent.cs" Link="Sync.Unsent.cs" />
+    <Compile Include="../../../src/FieldSales.Tablet/Components/Shared/FieldProblem.cs" Link="Shared/FieldProblem.cs" />
     <Compile Include="../../../src/FieldSales.Tablet/TabletTiming.cs" Link="TabletTiming.cs" />
+    <Compile Include="../../Shared/Accessibility/*.cs" Link="Accessibility/%(Filename)%(Extension)" />
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Layout/MainLayout.razor" Link="MainLayout.razor" />
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Pages/Sync.razor" Link="Sync.razor" />
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Pages/Home.razor" Link="Home.razor" />
@@ -28,6 +30,8 @@
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Shared/HomeDayView.razor" Link="Shared/HomeDayView.razor" />
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Shared/QuantityPopover.razor" Link="Shared/QuantityPopover.razor" />
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Shared/PriceSheet.razor" Link="Shared/PriceSheet.razor" />
+    <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Shared/TabletDialog.razor" Link="Shared/TabletDialog.razor" />
+    <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Shared/TabStrip.razor" Link="Shared/TabStrip.razor" />
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Shared/SentItemPanel.razor" Link="Shared/SentItemPanel.razor" />
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Pages/LocationDetail.razor" Link="LocationDetail.razor" />
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Pages/NewOrder.razor" Link="NewOrder.razor" />

@@ -2,20 +2,27 @@
 
 @{
     // One message covers the whole repeatable group, so every row points at it,
-    // including rows addUriRow appends later.
+    // including rows addUriRow appends later. The page model files the group's
+    // error under the input name; the console validates on the server only, so the
+    // message is written here rather than filled in by a script.
     var errorId = $"{Model.ContainerId}-error";
+    var error = ViewData.ModelState.TryGetValue(Model.InputName, out var entry) && entry.Errors.Count > 0
+        ? entry.Errors[0].ErrorMessage
+        : null;
+    var invalid = error is null ? null : "true";
 }
 
-<div class="form-group">
-    <label class="form-label">@Model.Label</label>
-    <span class="text-danger field-validation-error" id="@errorId" data-valmsg-for="@Model.InputName" data-valmsg-replace="true"></span>
+@* A fieldset names the group of rows (WCAG 2.2 SC 1.3.1); a <label> with no control named nothing. *@
+<fieldset class="form-group fieldset-plain">
+    <legend class="form-label">@Model.Label</legend>
+    <span class="text-danger @(error is null ? "field-validation-valid" : "field-validation-error")" id="@errorId">@error</span>
     <div id="@Model.ContainerId">
         @if (Model.Values.Count == 0)
         {
             <div class="uri-input-row">
                 <input type="url" name="@Model.InputName" class="form-control"
                        placeholder="@Model.Placeholder"
-                       aria-label="@Model.AriaLabel" aria-describedby="@errorId"/>
+                       aria-label="@Model.AriaLabel" aria-describedby="@errorId" aria-invalid="@invalid"/>
                 <button type="button" class="btn-danger btn-sm" onclick="removeUriRow(this)" aria-label="Remove @Model.AriaLabel.ToLowerInvariant()">&times;</button>
             </div>
         }
@@ -26,7 +33,7 @@
                 <div class="uri-input-row">
                     <input type="url" name="@Model.InputName" class="form-control" value="@val"
                            placeholder="@Model.Placeholder"
-                           aria-label="@Model.AriaLabel" aria-describedby="@errorId"/>
+                           aria-label="@Model.AriaLabel" aria-describedby="@errorId" aria-invalid="@invalid"/>
                     <button type="button" class="btn-danger btn-sm" onclick="removeUriRow(this)" aria-label="Remove @Model.AriaLabel.ToLowerInvariant()">&times;</button>
                 </div>
             }
@@ -36,4 +43,4 @@
             onclick="addUriRow('@Model.ContainerId', '@Model.InputName', '@Model.Placeholder')">
         @Model.ButtonText
     </button>
-</div>
+</fieldset>

@@ -55,6 +55,21 @@ public sealed partial class OrderViewPageTests
         Assert.Contains("€412.60", row);
     }
 
+    [Fact] // WCAG 2.2 SC 1.4.10 and 2.1.1: at 320px the list scrolls sideways in a region the keyboard can reach.
+    public async Task Should_ListOrdersInANamedFocusableScrollRegion_When_TheListIsShown()
+    {
+        using OrderReplyHandler api = new();
+        await using StaffWebsiteFactory website = new(api);
+        using HttpClient browser = website.CreateBrowser();
+        await SignInAsync(browser);
+
+        string html = await PageAsync(browser, "/HeadOffice/Orders");
+
+        Assert.Contains("<div class=\"table-scroll\" role=\"region\" tabindex=\"0\" aria-label=\"Orders\">", html);
+        Assert.DoesNotContain("scroll-region", html);
+        Assert.True(html.IndexOf("class=\"table-scroll\"", StringComparison.Ordinal) < html.IndexOf("<table class=\"order-list\"", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task Should_ShowTheCutOffInDublinTime_When_AnOrderIsPending()
     {

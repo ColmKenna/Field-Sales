@@ -46,7 +46,7 @@ else
     {
         <form method="post" asp-page-handler="@(Model.Remove ? "Remove" : "Grant")" class="permission-cohort">
             <input type="hidden" name="GroupId" value="@permissions.Group.RestrictionGroupId" />
-            <div class="permission-table" role="region" aria-label="Rep permissions" tabindex="0">
+            <div class="permission-table" scroll-region="Rep permissions">
                 <table>
                     <caption>Rep permissions for @permissions.Group.Name</caption>
                     <thead><tr><th scope="col">Rep</th><th scope="col">Status</th><th scope="col">Last change</th><th scope="col">@(Model.Remove ? "Remove" : "Grant")</th></tr></thead>

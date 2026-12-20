@@ -19,9 +19,9 @@ public sealed partial class TabletSessionScreenTests
 
         Assert.Equal(["Cold & Flu Relief 16s: ADDED - 24", "Throat Lozenges 36s: not added", "Sudocrem 125g: REMOVED"],
             LowRows(screen));
-        Assert.False(Labelled(screen, $"Add {ColdFlu.Name} to order"));
-        Assert.True(Labelled(screen, $"Add {Lozenges.Name} to order"));
-        Assert.True(Labelled(screen, $"Add {Sudocrem125.Name} to order"));
+        Assert.False(Labelled(screen, $"Add to order: {ColdFlu.Name}"));
+        Assert.True(Labelled(screen, $"Add to order: {Lozenges.Name}"));
+        Assert.True(Labelled(screen, $"Add to order: {Sudocrem125.Name}"));
     }
 
     [Fact]
@@ -39,7 +39,7 @@ public sealed partial class TabletSessionScreenTests
         Assert.Contains("Still open from your call at Carey's - Tue 15 Sep", text);
         Assert.Contains("marked Low 15 Sep", text);
         Assert.Equal(["Nappy Wipes 64s: not added", "Throat Lozenges 36s: not added"], LowRows(screen));
-        Assert.True(Labelled(screen, $"Add {NappyWipes.Name} to order"));
-        Assert.True(Labelled(screen, $"Add {Lozenges.Name} to order"));
+        Assert.True(Labelled(screen, $"Add to order: {NappyWipes.Name}"));
+        Assert.True(Labelled(screen, $"Add to order: {Lozenges.Name}"));
     }
 }

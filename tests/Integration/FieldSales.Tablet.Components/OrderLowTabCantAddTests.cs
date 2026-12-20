@@ -59,7 +59,7 @@ public sealed partial class TabletSessionScreenTests
         Assert.Contains("ⓧ", text);
         Assert.Contains("Unavailable — retired", text);
         Assert.Contains("counted 2", text);
-        Assert.False(Labelled(screen, $"Add {retired.Name} to order"));
+        Assert.False(Labelled(screen, $"Add to order: {retired.Name}"));
         Assert.DoesNotContain("popover-quantity", screen.Renderer.AttributeValues(screen.Id, "id"));
         Assert.DoesNotContain("line-quantity", screen.Renderer.AttributeValues(screen.Id, "id"));
         Assert.DoesNotContain(screen.Renderer.Buttons(screen.Id),
@@ -86,7 +86,7 @@ public sealed partial class TabletSessionScreenTests
         Assert.Equal(["SPF30 Sun Lotion 200ml: CAN'T ADD"], LowRows(screen));
         Assert.Contains("ⓧ", text);
         Assert.Contains(expected, text);
-        Assert.False(Labelled(screen, $"Add {temporary.Name} to order"));
+        Assert.False(Labelled(screen, $"Add to order: {temporary.Name}"));
         Assert.DoesNotContain("popover-quantity", screen.Renderer.AttributeValues(screen.Id, "id"));
         Assert.DoesNotContain("line-quantity", screen.Renderer.AttributeValues(screen.Id, "id"));
     }
@@ -160,7 +160,7 @@ public sealed partial class TabletSessionScreenTests
         string text = screen.Renderer.Text(screen.Id);
         Assert.Equal(["Cold & Flu Relief 16s: ADDED - 24", "Throat Lozenges 36s: CAN'T ADD"], LowRows(screen));
         Assert.Contains("Unavailable — retired", text);
-        Assert.False(Labelled(screen, $"Add {Lozenges.Name} to order"));
+        Assert.False(Labelled(screen, $"Add to order: {Lozenges.Name}"));
     }
 
     // Scenario 8 (US-012 S19).
@@ -189,8 +189,8 @@ public sealed partial class TabletSessionScreenTests
         Assert.Contains("marked Low 15 Sep", text);
         Assert.Contains("Back in stock around 25 Oct", text);
         Assert.Equal(["Nappy Wipes 64s: not added", "Aftersun Gel 200ml: CAN'T ADD"], LowRows(screen));
-        Assert.True(Labelled(screen, $"Add {NappyWipes.Name} to order"));
-        Assert.False(Labelled(screen, $"Add {aftersun.Name} to order"));
+        Assert.True(Labelled(screen, $"Add to order: {NappyWipes.Name}"));
+        Assert.False(Labelled(screen, $"Add to order: {aftersun.Name}"));
     }
 
     // Scenario 9 (T-8.3.2 AC 4).
@@ -213,7 +213,7 @@ public sealed partial class TabletSessionScreenTests
         {
             await OpenLowTabAsync(callScreen);
             Assert.Equal(["Autumn Cough Syrup 100ml: CAN'T ADD"], LowRows(callScreen));
-            Assert.False(Labelled(callScreen, $"Add {CoughSyrup.Name} to order"));
+            Assert.False(Labelled(callScreen, $"Add to order: {CoughSyrup.Name}"));
 
             currentCatalogue = restoredCatalogue;
             await callScreen.Rebuild();
@@ -222,7 +222,7 @@ public sealed partial class TabletSessionScreenTests
 
             Assert.Equal("Low (1)", LowTabLabel(callScreen));
             Assert.Equal(["Autumn Cough Syrup 100ml: not added"], LowRows(callScreen));
-            Assert.True(Labelled(callScreen, $"Add {CoughSyrup.Name} to order"));
+            Assert.True(Labelled(callScreen, $"Add to order: {CoughSyrup.Name}"));
         }
 
         ProductSearchIndex gapIndex = new("1.8-a", [.. OrderCatalogue, Unavailable(AftersunGel, ProductAvailabilityState.TemporarilyUnavailable)]);
@@ -238,7 +238,7 @@ public sealed partial class TabletSessionScreenTests
         {
             await OpenLowTabAsync(gapScreen);
             Assert.Equal(["Aftersun Gel 200ml: CAN'T ADD"], LowRows(gapScreen));
-            Assert.False(Labelled(gapScreen, $"Add {AftersunGel.Name} to order"));
+            Assert.False(Labelled(gapScreen, $"Add to order: {AftersunGel.Name}"));
 
             gapIndex = new("1.8-b", [.. OrderCatalogue, AftersunGel]);
             await gapScreen.Rebuild();
@@ -247,7 +247,7 @@ public sealed partial class TabletSessionScreenTests
 
             Assert.Equal("Low (1)", LowTabLabel(gapScreen));
             Assert.Equal(["Aftersun Gel 200ml: not added"], LowRows(gapScreen));
-            Assert.True(Labelled(gapScreen, $"Add {AftersunGel.Name} to order"));
+            Assert.True(Labelled(gapScreen, $"Add to order: {AftersunGel.Name}"));
         }
     }
 
@@ -267,7 +267,7 @@ public sealed partial class TabletSessionScreenTests
         string text = screen.Renderer.Text(screen.Id);
         Assert.Equal(["Cold & Flu Relief 16s: ADDED - 24"], LowRows(screen));
         Assert.Contains("Unavailable since you added it — will still be sent", text);
-        Assert.False(Labelled(screen, $"Add {ColdFlu.Name} to order"));
+        Assert.False(Labelled(screen, $"Add to order: {ColdFlu.Name}"));
     }
 
     // Scenario 11 (D2.2).
@@ -290,6 +290,6 @@ public sealed partial class TabletSessionScreenTests
         Assert.Equal(["Cold & Flu Relief 16s: CAN'T ADD"], LowRows(screen));
         Assert.Contains("Unavailable — retired", text);
         Assert.DoesNotContain("you took this off the order", text);
-        Assert.False(Labelled(screen, $"Add {ColdFlu.Name} to order"));
+        Assert.False(Labelled(screen, $"Add to order: {ColdFlu.Name}"));
     }
 }

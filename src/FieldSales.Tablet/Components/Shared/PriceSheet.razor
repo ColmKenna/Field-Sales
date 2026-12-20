@@ -4,10 +4,10 @@
 
 @* WI-065 (T-6.4.3, conventions §1): what an order line's (i) opens — the price applied and every other candidate the engine
    considered, named as the line captured them. Read from the line; nothing is worked out again here. *@
-<section class="price-sheet" role="dialog" aria-modal="true" aria-labelledby="price-sheet-heading">
+<TabletDialog Class="price-sheet" LabelledBy="price-sheet-heading">
     <header class="quantity-popover-header">
         <h2 id="price-sheet-heading">Price for @Line.ProductName</h2>
-        <button type="button" class="secondary popover-close" aria-label="Close" @onclick="OnClose">✕</button>
+        <button type="button" class="secondary popover-close" aria-label="Close" data-dialog-cancel @onclick="OnClose">✕</button>
     </header>
     <h3 class="price-sheet-section">APPLIED</h3>
     <p class="price-sheet-applied" data-price-applied>
@@ -31,7 +31,7 @@
             }
         </ul>
     }
-</section>
+</TabletDialog>
 
 @code {
     /// <summary>The line whose price is explained.</summary>

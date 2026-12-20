@@ -32,6 +32,43 @@ public class AdminLayoutNavigationTests : IClassFixture<AdminWebFactory>
         return activeItems[0].GetAttribute("data-tip");
     }
 
+    [Fact] // WCAG 2.2 SC 2.4.1: the first Tab stop skips the sidebar and header to the page's own content.
+    public async Task Get_AnyAdminPage_OffersASkipLinkToMainBeforeTheSidebar()
+    {
+        IDocument document = await GetDocumentAsync(await _client.GetAsync("/Admin/Clients"));
+
+        IElement first = document.Body!.QuerySelectorAll("a[href], button, input, select, textarea, [tabindex]")
+            .First(element => element.GetAttribute("tabindex") != "-1");
+        Assert.Equal("skip-link", first.ClassName);
+        Assert.Equal("#main", first.GetAttribute("href"));
+        Assert.Equal("Skip to main content", first.TextContent.Trim());
+        IElement main = Assert.Single(document.QuerySelectorAll("main#main"));
+        Assert.Equal("-1", main.GetAttribute("tabindex"));
+    }
+
+    [Fact] // WCAG 2.2 SC 1.3.1, 4.1.2: the active link, the current crumb and the burger's state reach a screen reader.
+    public async Task Get_ClientsSubPage_AnnouncesTheCurrentSectionCrumbAndSidebarState()
+    {
+        IDocument document = await GetDocumentAsync(await _client.GetAsync("/Admin/Clients/Create"));
+
+        IElement current = Assert.Single(document.QuerySelectorAll("nav.sidebar-scroll a[aria-current]"));
+        Assert.Equal("Clients", current.GetAttribute("data-tip"));
+        Assert.Equal("true", current.GetAttribute("aria-current"));
+        Assert.Equal("page", document.QuerySelector("#crumbs .current")?.GetAttribute("aria-current"));
+        Assert.All(document.QuerySelectorAll("#crumbs .sep"), separator => Assert.Equal("true", separator.GetAttribute("aria-hidden")));
+        IElement burger = document.QuerySelector("#burger")!;
+        Assert.Equal("sidebar", burger.GetAttribute("aria-controls"));
+        Assert.Equal("true", burger.GetAttribute("aria-expanded"));
+    }
+
+    [Fact]
+    public async Task Get_ClientsListPage_AnnouncesTheClientsLinkAsThePage()
+    {
+        IDocument document = await GetDocumentAsync(await _client.GetAsync("/Admin/Clients"));
+
+        Assert.Equal("page", document.QuerySelector("nav.sidebar-scroll a.active")?.GetAttribute("aria-current"));
+    }
+
     [Fact]
     public async Task Get_ClientsListPage_HighlightsClientsNavItem()
     {

@@ -70,7 +70,7 @@ public sealed partial class TabletSessionScreenTests
 
     private static async Task AddToOrderAsync(Screen screen, ProductSearchResult product, string quantity)
     {
-        await screen.ClickLabelled($"Add {product.Name} to order");
+        await screen.ClickLabelled($"Add to order: {product.Name}");
         await screen.Type("popover-quantity", quantity);
         await screen.ClickLabelled("Add to order");
         await screen.Until(() => !PopoverOpen(screen));
@@ -87,10 +87,10 @@ public sealed partial class TabletSessionScreenTests
         await using Screen screen = await CallAtMurphysAsync(new(), new(), ColdFlu);
         await screen.Click("In person");
         await CountAsync(screen, ColdFlu, "3");
-        Assert.False(Labelled(screen, $"Add {ColdFlu.Name} to order")); // In person, only a Low row offers it.
+        Assert.False(Labelled(screen, $"Add to order: {ColdFlu.Name}")); // In person, only a Low row offers it.
         await screen.ClickLabelled($"Low {ColdFlu.Name}");
 
-        await screen.ClickLabelled($"Add {ColdFlu.Name} to order");
+        await screen.ClickLabelled($"Add to order: {ColdFlu.Name}");
 
         Assert.True(PopoverOpen(screen));
         string text = screen.Renderer.Text(screen.Id);
@@ -110,7 +110,7 @@ public sealed partial class TabletSessionScreenTests
         SavedCalls calls = new();
         CallOrders orders = new();
         await using Screen screen = await LowAtMurphysAsync(calls, orders);
-        await screen.ClickLabelled($"Add {ColdFlu.Name} to order");
+        await screen.ClickLabelled($"Add to order: {ColdFlu.Name}");
 
         await screen.Type("popover-quantity", "24");
         Assert.Null(AddDisabled(screen));
@@ -136,13 +136,13 @@ public sealed partial class TabletSessionScreenTests
         await screen.Click("In person");
         await screen.ClickLabelled($"Low {Tea.Name}");
         Assert.Contains("On order (2.5 kg)", screen.Renderer.Text(screen.Id));
-        Assert.False(Labelled(screen, $"Add {Tea.Name} to order"));
+        Assert.False(Labelled(screen, $"Add to order: {Tea.Name}"));
 
         await screen.ClickLabelled($"Low {ColdFlu.Name}");
         await AddToOrderAsync(screen, ColdFlu, "24");
 
         Assert.Contains("On order (24)", screen.Renderer.Text(screen.Id));
-        Assert.False(Labelled(screen, $"Add {ColdFlu.Name} to order"));
+        Assert.False(Labelled(screen, $"Add to order: {ColdFlu.Name}"));
     }
 
     // Scenario 5 (S4, T7.8), and D8: leaving says the lines stay on the order.
@@ -170,11 +170,13 @@ public sealed partial class TabletSessionScreenTests
     {
         CallOrders orders = new();
         await using Screen screen = await LowAtMurphysAsync(new(), orders);
-        await screen.ClickLabelled($"Add {ColdFlu.Name} to order");
+        await screen.ClickLabelled($"Add to order: {ColdFlu.Name}");
 
         await screen.Type("popover-quantity", "0");
 
         Assert.Contains("Enter a quantity of 1 or more", screen.Renderer.Text(screen.Id));
+        // WCAG 2.2 SC 3.3.1: the quantity is marked invalid and described by its problem.
+        Assert.Matches("<input id=\"popover-quantity\"[^>]*aria-invalid=\"true\" aria-describedby=\"popover-quantity-problem\">", screen.Renderer.Markup(screen.Id));
         Assert.NotNull(AddDisabled(screen));
         await screen.ClickLabelled("Add to order");
         Assert.True(PopoverOpen(screen));
@@ -189,7 +191,7 @@ public sealed partial class TabletSessionScreenTests
         await using Screen screen = await CallAtMurphysAsync(new(), orders, Tea);
         await screen.Click("In person");
         await screen.ClickLabelled($"Low {Tea.Name}");
-        await screen.ClickLabelled($"Add {Tea.Name} to order");
+        await screen.ClickLabelled($"Add to order: {Tea.Name}");
         string text = screen.Renderer.Text(screen.Id);
         Assert.Contains("not counted", text);
         Assert.Contains("€24.00 per kg · list price", text);
@@ -217,14 +219,14 @@ public sealed partial class TabletSessionScreenTests
     {
         CallOrders orders = new();
         await using Screen screen = await LowAtMurphysAsync(new(), orders);
-        await screen.ClickLabelled($"Add {ColdFlu.Name} to order");
+        await screen.ClickLabelled($"Add to order: {ColdFlu.Name}");
         await screen.Type("popover-quantity", "24");
 
         await screen.Click("Cancel");
 
         Assert.False(PopoverOpen(screen));
         Assert.Empty(orders.Adds);
-        Assert.True(Labelled(screen, $"Add {ColdFlu.Name} to order"));
+        Assert.True(Labelled(screen, $"Add to order: {ColdFlu.Name}"));
         Assert.Equal("true", Pressed(screen, $"Low {ColdFlu.Name}"));
     }
 
@@ -235,15 +237,15 @@ public sealed partial class TabletSessionScreenTests
         CallOrders orders = new();
         await using Screen screen = await CallAtMurphysAsync(new(), orders, ColdFlu);
         await screen.Click("Phone");
-        await screen.ClickLabelled($"Add {ColdFlu.Name} to order");
+        await screen.ClickLabelled($"Add to order: {ColdFlu.Name}");
         await screen.Type("popover-quantity", "24");
         await screen.ClickLabelled("Close");
         Assert.False(PopoverOpen(screen));
 
-        await screen.ClickLabelled($"Add {ColdFlu.Name} to order");
+        await screen.ClickLabelled($"Add to order: {ColdFlu.Name}");
         Assert.True(string.IsNullOrEmpty(screen.Renderer.Value(screen.Id, "popover-quantity")));
         await screen.Type("popover-quantity", "5");
-        await screen.ClickLabelled($"Add {Numbered[0].Name} to order");
+        await screen.ClickLabelled($"Add to order: {Numbered[0].Name}");
 
         Assert.True(PopoverOpen(screen));
         Assert.True(string.IsNullOrEmpty(screen.Renderer.Value(screen.Id, "popover-quantity")));
@@ -299,7 +301,7 @@ public sealed partial class TabletSessionScreenTests
         await screen.Click("In person");
         await screen.ClickLabelled($"Low {Calamine.Name}");
 
-        await screen.ClickLabelled($"Add {Calamine.Name} to order");
+        await screen.ClickLabelled($"Add to order: {Calamine.Name}");
 
         string text = screen.Renderer.Text(screen.Id);
         Assert.Contains(OrderStore.NoPrice, text);

@@ -1,3 +1,5 @@
+// @field-sales-patched: @colmkenna/ck-tabs 1.0.4 with Field Sales accessibility fixes (WCAG 2.2). See
+// VENDORED-PATCHES.md beside package.json; scripts/copy-vendored.js keeps this copy when npm install runs.
 /**
  * Individual tab element that holds tab content and label
  */
@@ -96,14 +98,18 @@ class CKTabs extends HTMLElement {
         background: var(--tab-hover-bg, #f5f5f5);
       }
 
+      /* Patched: the pressed state keeps the tab's own text colour on a light surface (SC 1.4.3). */
       .tab-heading:active {
-        background: var(--primary-color, #007bff);
-        color: var(--text-light, #ffffff);
+        background: var(--tab-hover-bg, #f5f5f5);
+        color: var(--tab-text, #333333);
+        box-shadow: inset 0 -3px 0 var(--primary-color, #007bff);
       }
 
-      .tab-heading:focus {
-        outline: 2px solid var(--focus-color, #007bff);
-        outline-offset: -2px;
+      /* Patched: a 3px ring for keyboard focus (SC 2.4.7), on tabs and on the panel. */
+      .tab-heading:focus-visible,
+      .panel:focus-visible {
+        outline: 3px solid var(--focus-color, #007bff);
+        outline-offset: -3px;
       }
 
       .tab-heading.active {
@@ -112,12 +118,11 @@ class CKTabs extends HTMLElement {
         border-bottom: 3px solid var(--primary-color, #007bff);
       }
 
+      /* Patched: no fixed height, so a panel grows with its content and reflows at 400% zoom (SC 1.4.10). */
       .panel {
         display: none;
         background: var(--tab-content-bg, #ffffff);
         width: 100%;
-        height: 450px;
-        overflow: hidden;
         box-sizing: border-box;
       }
 
@@ -127,10 +132,7 @@ class CKTabs extends HTMLElement {
 
       .panel-content {
         width: 100%;
-        height: 100%;
         padding: 20px 30px 30px;
-        overflow-x: hidden;
-        overflow-y: auto;
         color: var(--tab-content-text, #333333);
         box-sizing: border-box;
       }
@@ -253,6 +255,10 @@ class CKTabs extends HTMLElement {
             tab.active = index === activeIndex;
         });
         const styleElement = this.createStyles();
+        // Patched (SC 4.1.2, 2.1.1): the headings are a named tablist, only the chosen tab is in the Tab order, and
+        // each panel takes focus so a keyboard user reaches its content next.
+        const listLabel = this.getAttribute('aria-label') || this.getAttribute('label');
+        const listLabelAttribute = listLabel ? ` aria-label="${this.escapeHtml(listLabel).replace(/"/g, '&quot;')}"` : '';
         const headingsHtml = tabs
             .map((tab, index) => `
       <button 
@@ -262,6 +268,7 @@ class CKTabs extends HTMLElement {
         aria-selected="${index === activeIndex}"
         aria-controls="panel-${index}"
         id="tab-${index}"
+        tabindex="${index === activeIndex ? '0' : '-1'}"
         type="button"
       >
         ${this.escapeHtml(tab.label)}
@@ -275,6 +282,7 @@ class CKTabs extends HTMLElement {
         role="tabpanel"
         aria-labelledby="tab-${index}"
         id="panel-${index}"
+        tabindex="0"
         ${index !== activeIndex ? 'aria-hidden="true"' : ''}
       >
         <div class="panel-content">
@@ -285,7 +293,7 @@ class CKTabs extends HTMLElement {
             .join('');
         this.shadow.innerHTML = `
       ${styleElement}
-      <div class="tab-headings">${headingsHtml}</div>
+      <div class="tab-headings" role="tablist"${listLabelAttribute}>${headingsHtml}</div>
       ${panelsHtml}
     `;
         // Assign slot names to tabs
@@ -356,6 +364,7 @@ class CKTabs extends HTMLElement {
         headings.forEach((h) => {
             h.classList.remove('active');
             h.setAttribute('aria-selected', 'false');
+            h.setAttribute('tabindex', '-1');
         });
         panels.forEach((p) => {
             p.classList.remove('active');
@@ -366,6 +375,7 @@ class CKTabs extends HTMLElement {
         if (headings[index]) {
             headings[index].classList.add('active');
             headings[index].setAttribute('aria-selected', 'true');
+            headings[index].setAttribute('tabindex', '0');
         }
         if (panels[index]) {
             panels[index].classList.add('active');

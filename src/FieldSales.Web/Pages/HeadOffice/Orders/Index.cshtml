@@ -43,27 +43,29 @@
 }
 else
 {
-    <table class="order-list" aria-label="Orders">
-        <thead>
-            <tr><th scope="col">Order</th><th scope="col">Location</th><th scope="col">Rep</th><th scope="col">Status</th><th scope="col">Value</th></tr>
-        </thead>
-        <tbody>
-            @foreach (var order in Model.List.Orders)
-            {
-                <tr data-order="@order.Id">
-                    <td><a asp-page="Detail" asp-route-id="@order.Id">@order.Reference</a></td>
-                    <td>@order.Location</td>
-                    <td>@order.Rep</td>
-                    <td>@OrderDisplay.Status(order.Status, order.DueUtc)</td>
-                    <td class="order-value">@OrderDisplay.Money(order.Value)</td>
-                </tr>
-            }
-        </tbody>
-    </table>
+    <div scroll-region="Orders">
+        <table class="order-list" aria-label="Orders">
+            <thead>
+                <tr><th scope="col">Order</th><th scope="col">Location</th><th scope="col">Rep</th><th scope="col">Status</th><th scope="col">Value</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var order in Model.List.Orders)
+                {
+                    <tr data-order="@order.Id">
+                        <td><a asp-page="Detail" asp-route-id="@order.Id">@order.Reference</a></td>
+                        <td>@order.Location</td>
+                        <td>@order.Rep</td>
+                        <td>@OrderDisplay.Status(order.Status, order.DueUtc)</td>
+                        <td class="order-value">@OrderDisplay.Money(order.Value)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
 }
 @if (Model.HasPrevious || Model.HasNext)
 {
-    <nav aria-label="Order pages">
+    <nav class="pagination" aria-label="Order pages">
         @if (Model.HasPrevious)
         {
             <a asp-all-route-data="Model.RouteFor(Model.List.Page - 1)">Previous</a>

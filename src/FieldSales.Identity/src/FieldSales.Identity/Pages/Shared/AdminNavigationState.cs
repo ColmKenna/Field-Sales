@@ -16,4 +16,13 @@ public sealed class AdminNavigationState(string? currentPage)
 
     public string ItemClass(string sectionPrefix) =>
         IsActiveSection(sectionPrefix) ? "nav-item active" : "nav-item";
+
+    /// <summary>
+    ///     The sidebar link's aria-current (WCAG 2.2 SC 1.3.1, 4.1.2): "page" on the section's own list page, "true"
+    ///     on a page inside the section, and null (no attribute) elsewhere, so the highlight is also announced.
+    /// </summary>
+    public string? AriaCurrent(string sectionPrefix) =>
+        !IsActiveSection(sectionPrefix) ? null
+        : currentPage.Equals(sectionPrefix + "/Index", StringComparison.OrdinalIgnoreCase) ? "page"
+        : "true";
 }

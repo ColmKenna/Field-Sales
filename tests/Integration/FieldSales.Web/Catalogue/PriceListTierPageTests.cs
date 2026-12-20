@@ -57,7 +57,10 @@ public sealed class PriceListTierPageTests
         Assert.Contains("This is above list price and will never apply.", spf30);
         Assert.DoesNotContain("will never apply", handCream);
         Assert.Contains("Remove from list", handCream);
-        Assert.DoesNotContain("Override.Kind\" aria-label", detail); // A price list takes a fixed price only: no percentage choice.
+        Assert.DoesNotContain(">Override type</label>", detail); // A price list takes a fixed price only: no percentage choice.
+        // Each listed price is labelled on screen, by the product's own id (WCAG 2.2 SC 3.3.2).
+        Assert.Contains($"<label for=\"override-value-{Spf30}\">Listed price (€)</label>", spf30);
+        Assert.Contains($"<input id=\"override-value-{Spf30}\" name=\"Override.Value\"", spf30);
         Assert.Contains("Already listed on this tier.", Item(detail, "data-match", "HAND-75 · Hand Cream 75ml"));
         string sudocrem = Item(detail, "data-match", "SUDO-125 · Sudocrem 125g");
         Assert.Contains("Add to list", sudocrem);

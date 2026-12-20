@@ -77,8 +77,8 @@ public sealed partial class TabletSessionScreenTests
         {
             Assert.Equal(("false", "false"), (Pressed(screen, $"Low {name}"), Pressed(screen, $"Out {name}")));
             // WI-050 showed Add to order disabled; WI-051 (T-5.5.1 D4) makes it available on every phone row.
-            Assert.True(Labelled(screen, $"Add {name} to order"));
-            Assert.Null(screen.Renderer.LabelledAttribute(screen.Id, $"Add {name} to order", "disabled"));
+            Assert.True(Labelled(screen, $"Add to order: {name}"));
+            Assert.Null(screen.Renderer.LabelledAttribute(screen.Id, $"Add to order: {name}", "disabled"));
             Assert.True(Labelled(screen, $"Add count for {name}"));
             Assert.False(Labelled(screen, $"Less {name}") || Labelled(screen, $"More {name}") || Labelled(screen, $"Count for {name}"));
         }

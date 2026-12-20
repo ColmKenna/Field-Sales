@@ -21,7 +21,7 @@
 <section aria-labelledby="locations-heading">
     <h2 id="locations-heading">Locations</h2>
     <p><a asp-page="/HeadOffice/Locations/Create" asp-route-customerId="@Model.Customer.Id">Add location</a></p>
-    <div class="directory-table">
+    <div class="directory-table" scroll-region="Locations">
         <table>
             <caption>Locations belonging to @Model.Customer.Name</caption>
             <thead><tr><th scope="col">Location</th><th scope="col">Town</th><th scope="col">Type</th><th scope="col">Master</th><th scope="col">Closure</th></tr></thead>
@@ -80,7 +80,7 @@
     }
     else
     {
-    <div class="directory-table">
+    <div class="directory-table" scroll-region="Sample prices">
         <table data-sample="most-ordered">
             <caption>Sample prices · most-ordered products</caption>
             <thead><tr><th scope="col">Product</th><th scope="col">Base</th><th scope="col">This customer</th><th scope="col">From</th></tr></thead>
@@ -98,7 +98,7 @@
     </div>
     @if (!string.IsNullOrWhiteSpace(Model.Find))
     {
-        <div class="directory-table">
+        <div class="directory-table" scroll-region="Matching products">
             <table data-sample="found">
                 <caption>@Model.Sample.FoundCount @(Model.Sample.FoundCount == 1 ? "product matches" : "products match") “@Model.Find”@(Model.Sample.FoundCount > Model.Sample.Found.Count ? $"; showing the first {Model.Sample.Found.Count}" : "")</caption>
                 <thead><tr><th scope="col">Product</th><th scope="col">Base</th><th scope="col">This customer</th><th scope="col">From</th></tr></thead>

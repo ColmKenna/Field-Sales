@@ -3,7 +3,14 @@
 @implements IDisposable
 @inject TabletApp Tablet
 @inject NavigationManager Navigation
+@using Microsoft.JSInterop
+@inject IJSRuntime JS
 
+@if (ShowsMain)
+{
+    @* WCAG 2.2 SC 2.4.1. Blazor routes plain fragment links, so the link moves focus itself. *@
+    <a class="skip-link" href="#main" @onclick="SkipToMainAsync" @onclick:preventDefault>Skip to main content</a>
+}
 <div class="app-bar">
     <span>Field Sales</span>
     @if (entry?.RepSubject is not null)
@@ -11,9 +18,10 @@
         <SignOutControl @key="entry.SessionVersion" ReadUnsentKinds="ReadUnsentAsync" SignOutRequested="SignOutAsync" />
     }
 </div>
-@if (entry is not null && (entry.RepSubject is not null || IsEntry))
+@if (ShowsMain)
 {
-    <main @key="entry.SessionVersion">@Body</main>
+    @* tabindex -1: where focus lands when a dialog closes after what opened it has gone, and where the skip link sends it. *@
+    <main id="main" @key="entry!.SessionVersion" tabindex="-1">@Body</main>
 }
 
 @code {
@@ -21,6 +29,8 @@
     private int load;
     private bool disposed;
     private bool IsEntry => Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Trim('/') == "";
+    private bool ShowsMain => entry is not null && (entry.RepSubject is not null || IsEntry);
+    private Task SkipToMainAsync() => JS.InvokeVoidAsync("tabletFocus.to", "main").AsTask();
 
     protected override async Task OnInitializedAsync()
     {

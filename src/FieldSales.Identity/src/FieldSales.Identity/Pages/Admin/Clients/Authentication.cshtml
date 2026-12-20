@@ -27,7 +27,7 @@
 <form method="post" id="edit-client-authentication-form">
     <partial name="_ValidationSummary" />
 
-    <ck-tabs id="client-authentication-tabs" class="client-editor-tabs">
+    <ck-tabs id="client-authentication-tabs" class="client-editor-tabs" aria-label="Client authentication">
         <ck-tab label="Authentication &amp; Grant Types" active="@(Model.ActiveTabIndex == 0 ? "active" : null)">
             <div class="form-option-row form-option-row-spaced">
                 <label class="checkbox-label">

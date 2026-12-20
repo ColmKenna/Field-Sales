@@ -20,16 +20,19 @@
             @if (Model.IsPriceList)
             {
                 <input type="hidden" name="Override.Kind" value="@OverrideInput.FixedKind" />
-                <input name="Override.Value" type="number" min="0.01" step="0.01" required aria-label="Listed price (€)"
+                <label for="@($"override-value-{productId}")">Listed price (€)</label>
+                <input id="@($"override-value-{productId}")" name="Override.Value" type="number" min="0.01" step="0.01" required
                        value="@(shown?.ToString(CultureInfo.InvariantCulture))" />
             }
             else
             {
-                <select name="Override.Kind" aria-label="Override type">
+                <label for="@($"override-kind-{productId}")">Override type</label>
+                <select id="@($"override-kind-{productId}")" name="Override.Kind">
                     <option value="@OverrideInput.PercentKind" selected="@(chosen == OverrideInput.PercentKind)">% off base</option>
                     <option value="@OverrideInput.FixedKind" selected="@(chosen == OverrideInput.FixedKind)">Fixed price (€)</option>
                 </select>
-                <input name="Override.Value" type="number" min="0.01" step="0.01" required aria-label="Override value"
+                <label for="@($"override-value-{productId}")">Override value</label>
+                <input id="@($"override-value-{productId}")" name="Override.Value" type="number" min="0.01" step="0.01" required
                        value="@(shown?.ToString(CultureInfo.InvariantCulture))" />
             }
             <button type="submit" class="button">@label</button>

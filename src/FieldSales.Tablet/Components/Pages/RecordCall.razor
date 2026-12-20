@@ -6,6 +6,7 @@
 @using FieldSales.Calls.Contracts
 @using FieldSales.Ordering.Contracts
 @using FieldSales.Tablet.Components.Shared
+<PageTitle>Record a call · Field Sales</PageTitle>
 
 @* T-06 · Record call (T-5.3.1): one scrolling page (T6.1); the channel first, as two unselected options (T6.2); the save review
    is a dialog (T6.4). The stock check (T-5.4.1) starts from the shop's Suggested List; on Phone the same rows read as "Stock
@@ -79,25 +80,25 @@
         }
         @if (reviewing)
         {
-            <section class="call-review" role="dialog" aria-modal="true" aria-labelledby="call-review-heading">
+            <TabletDialog Class="call-review" LabelledBy="call-review-heading">
                 <h2 id="call-review-heading">@(Editing ? "Save changes?" : "Save this call?")</h2>
                 <p class="call-summary">@draft.Content.Summary</p>
                 <div class="order-actions">
-                    <button type="button" class="secondary" disabled="@busy" @onclick="() => reviewing = false">Back</button>
-                    <button type="button" class="primary" disabled="@busy" @onclick="SaveAsync">Save</button>
+                    <button type="button" class="secondary" data-dialog-cancel disabled="@busy" @onclick="() => reviewing = false">Back</button>
+                    <button type="button" class="primary" autofocus disabled="@busy" @onclick="SaveAsync">Save</button>
                 </div>
-            </section>
+            </TabletDialog>
         }
         @if (leaving)
         {
-            <section class="order-confirm" role="alertdialog" aria-labelledby="call-leave-question">
+            <TabletDialog Class="order-confirm" Alert LabelledBy="call-leave-question">
                 <p id="call-leave-question" class="confirm-question"><strong>@(Editing ? "Leave without saving these changes?" : "Leave without saving this call?")</strong></p>
                 @if (draft.AddedToOrder) { <p>Lines added to the order stay on it.</p> }
                 <div class="order-actions">
                     <button type="button" class="danger" @onclick="Leave">Leave</button>
-                    <button type="button" class="secondary" @onclick="() => leaving = false">Stay</button>
+                    <button type="button" class="secondary" data-dialog-cancel autofocus @onclick="() => leaving = false">Stay</button>
                 </div>
-            </section>
+            </TabletDialog>
         }
         @if (!reviewing && !leaving)
         {
@@ -391,9 +392,9 @@
                             {
                             <button type="button" class="stepper" aria-label="@($"Less {line.Product.Name}")" disabled="@busy"
                                     @onclick="() => Step(line, -1)">−</button>
-                            <input id="@($"count-{line.Product.Id}")" class="count-input" inputmode="decimal" autocomplete="off"
+                            <input id="@CountId(line)" class="count-input" inputmode="decimal" autocomplete="off"
                                    aria-label="@($"Count for {line.Product.Name}")" placeholder="not checked" value="@line.Count"
-                                   disabled="@busy" @oninput="args => Count(line, args)" />
+                                   disabled="@busy" @oninput="args => Count(line, args)" @attributes="CountProblem(line)" />
                             <button type="button" class="stepper" aria-label="@($"More {line.Product.Name}")" disabled="@busy"
                                     @onclick="() => Step(line, 1)">+</button>
                             @if (line.Product.Unit != "Each") { <span class="count-unit">@line.Product.Unit</span> }
@@ -408,7 +409,7 @@
                             @if (line.Low && !Editing) { @ToOrder(line) }
                         </div>
                         }
-                        @if (line.Problem is { } countProblem) { <p class="problem" role="alert">@countProblem</p> }
+                        @if (line.Problem is { } countProblem) { <p id="@FieldProblem.MessageId(CountId(line))" class="problem" role="alert">@countProblem</p> }
                     </li>
                 }
             </ul>
@@ -447,6 +448,10 @@
 
     /// <summary>A phone row (S8): Low and Out as toggles, Add to order on every row (T-5.5.1 D4, without marking Low), and a
     /// count only after Add count, with no stepper (D6).</summary>
+    // A row has one count input in either layout, and one problem under it (WCAG 2.2 SC 3.3.1).
+    private static string CountId(StockLine line) => $"count-{line.Product.Id}";
+    private static IReadOnlyDictionary<string, object> CountProblem(StockLine line) => FieldProblem.For(CountId(line), line.Problem);
+
     private RenderFragment Mentioned(StockLine line) => @<div class="stock-marks">
         <button type="button" class="mark-option" aria-pressed="@(line.Low ? "true" : "false")" aria-label="@($"Low {line.Product.Name}")"
                 disabled="@busy" @onclick="() => ChangeLine(line, row => row.ToggleLow())">Low</button>
@@ -458,9 +463,9 @@
         @if (!Editing) { @ToOrder(line) }
         @if (Editing ? countedBefore.Contains(line.Product.Id) : line.CountShown)
         {
-            <input id="@($"count-{line.Product.Id}")" class="count-input" inputmode="decimal" autocomplete="off"
+            <input id="@CountId(line)" class="count-input" inputmode="decimal" autocomplete="off"
                    aria-label="@($"Count for {line.Product.Name}")" placeholder="count" value="@line.Count"
-                   disabled="@busy" @oninput="args => Count(line, args)" />
+                   disabled="@busy" @oninput="args => Count(line, args)" @attributes="CountProblem(line)" />
             @if (line.Product.Unit != "Each") { <span class="count-unit">@line.Product.Unit</span> }
         }
         else
@@ -484,7 +489,7 @@
         @if (OnOrder(line.Product) is { } quantity) { <span class="stock-on-order">On order (@quantity)</span> }
         else
         {
-            <button type="button" class="secondary" aria-label="@($"Add {line.Product.Name} to order")" disabled="@(busy || !line.Product.Availability.IsOrderable)"
+            <button type="button" class="secondary" aria-label="@($"Add to order: {line.Product.Name}")" disabled="@(busy || !line.Product.Availability.IsOrderable)"
                     @onclick="() => OpenOrdering(line)">Add to order</button>
         }
     </text>;
@@ -765,13 +770,13 @@
             </fieldset>
             @if (switching is { } pending && pending.Note == note.Id)
             {
-                <section class="order-confirm" role="alertdialog" aria-labelledby="@($"note-switch-{number}")">
+                <TabletDialog Class="order-confirm" Alert LabelledBy="@($"note-switch-{number}")">
                     <p id="@($"note-switch-{number}")" class="confirm-question"><strong>@CompetitorNoteDrafts.SwitchWarning(note)</strong></p>
                     <div class="order-actions">
                         <button type="button" class="danger" @onclick="ConfirmSwitch">Switch</button>
-                        <button type="button" class="secondary" @onclick="() => switching = null">Cancel</button>
+                        <button type="button" class="secondary" data-dialog-cancel autofocus @onclick="() => switching = null">Cancel</button>
                     </div>
-                </section>
+                </TabletDialog>
             }
             @if (note.LinkTo == CompetitorLinkType.Products) { @ProductPicker(note, number) }
             else if (note.LinkTo == CompetitorLinkType.Category) { @CategoryPicker(note, number) }

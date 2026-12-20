@@ -1,6 +1,7 @@
 using FieldSales.Tablet.Core;
 using FieldSales.Ordering.Contracts;
 using Microsoft.Data.Sqlite;
+using Microsoft.JSInterop;
 
 namespace FieldSales.Tablet.Components.Pages;
 
@@ -43,12 +44,31 @@ public partial class Sync
         (items, listProblem) = (list.Items, list.Problem);
     }
 
+    // Where focus goes after the next render: the review's heading when it opens, the item's control when it closes.
+    private string? focusAfterRender;
+
+    private static string ReviewTrigger(UnsentView view) => $"unsent-open-{view.Item.Id:N}";
+
     private void OpenReview(UnsentView view)
     {
         if (busy || changing) return;
         reviewing = view;
         deleting = null;
         actionMessage = null;
+        focusAfterRender = "review-heading";
+    }
+
+    private void CloseReview()
+    {
+        if (reviewing is { } closing) focusAfterRender = ReviewTrigger(closing);
+        reviewing = null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusAfterRender is not { } target || disposed) return;
+        focusAfterRender = null;
+        await JS.InvokeVoidAsync("tabletFocus.to", target);
     }
 
     private async Task ChangeWorkAsync(Guid id, bool delete)

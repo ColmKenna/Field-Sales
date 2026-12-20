@@ -20,7 +20,7 @@
 <div class="panel">
     <partial name="_ListFilter" model='new ListFilterModel("apis-filter", "Filter API resources", "Filter by name or display name", Model.Filter)' />
 
-    <ck-responsive-table mobile-breakpoint="768px">
+    <ck-responsive-table mobile-breakpoint="768px" aria-label="API resources">
         <ck-responsive-thead>
             <ck-responsive-col-head>Name</ck-responsive-col-head>
             <ck-responsive-col-head>Display Name</ck-responsive-col-head>
@@ -45,7 +45,8 @@
                             class="status-badge @(apiResource.Enabled ? "enabled" : "disabled")">@(apiResource.Enabled ? "Enabled" : "Disabled")</span>
                     </ck-responsive-col>
                     <ck-responsive-col class="actions-cell">
-                        <a asp-page="./Editor" asp-route-name="@apiResource.Name" class="action-link">Manage &rarr;</a>
+                        <a asp-page="./Editor" asp-route-name="@apiResource.Name" class="action-link"
+                           aria-label="Manage @apiResource.Name">Manage &rarr;</a>
                     </ck-responsive-col>
                 </ck-responsive-row>
             }

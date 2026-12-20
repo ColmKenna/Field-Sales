@@ -27,6 +27,7 @@
         <ProjectReference Include="..\..\..\Libraries\FieldSales.ServiceDefaults\FieldSales.ServiceDefaults.csproj"/>
         <ProjectReference Include="..\..\..\Libraries\FieldSales.Identity.Admin.Services\FieldSales.Identity.Admin.Services.csproj"/>
         <ProjectReference Include="..\..\..\Libraries\FieldSales.StaffAccess\FieldSales.StaffAccess.csproj"/>
+        <ProjectReference Include="..\..\..\Libraries\FieldSales.AccessibleForms\FieldSales.AccessibleForms.csproj"/>
         <ProjectReference Include="..\..\..\Libraries\FieldSales.Snapshot.Contracts\FieldSales.Snapshot.Contracts.csproj"/>
     </ItemGroup>
 

@@ -1,3 +1,5 @@
+// @field-sales-patched: @colmkenna/ck-responsive-table-webcomponent 1.0.1 with Field Sales accessibility fixes
+// (WCAG 2.2). See VENDORED-PATCHES.md beside package.json; scripts/copy-vendored.js keeps this copy when npm install runs.
 // global utilities (no @media here) — kept small and shared
 const baseCSS = `
   .small-screen-only { display: none; }
@@ -38,6 +40,9 @@ class CkResponsiveTable extends HTMLElement {
         const uid = CkResponsiveTable._counter;
         const scopeClass = `responsive-table-${uid}`;
         table.classList.add('responsive-table', scopeClass);
+        // Patched (SC 1.3.1): explicit table roles, because the mobile layout sets display:flex on rows and cells and
+        // browsers then drop their table semantics. Name the table with aria-label on <ck-responsive-table>.
+        table.setAttribute('role', 'table');
         // generate and inject scoped mobile CSS that uses the user-provided breakpoint
         const perTableCSS = `
       @media (max-width: ${breakpoint}) {
@@ -115,13 +120,17 @@ class CkResponsiveTable extends HTMLElement {
                 return { label: span, alignClass, mobileAlignClass, noLabel };
             });
             const thead = document.createElement('thead');
+            thead.setAttribute('role', 'rowgroup');
             if (ckThead.getAttribute('class'))
                 thead.setAttribute('class', ckThead.getAttribute('class'));
             const tr = document.createElement('tr');
+            tr.setAttribute('role', 'row');
             const colHeads = Array.from(ckThead.querySelectorAll('ck-responsive-col-head'));
             for (let i = 0; i < colHeads.length; i++) {
                 const col = colHeads[i];
                 const th = document.createElement('th');
+                th.setAttribute('scope', 'col');
+                th.setAttribute('role', 'columnheader');
                 if (col.getAttribute('class'))
                     th.setAttribute('class', col.getAttribute('class'));
                 th.textContent = col.textContent;
@@ -137,14 +146,17 @@ class CkResponsiveTable extends HTMLElement {
         const ckTbody = this.querySelector('ck-responsive-tbody');
         if (ckTbody) {
             const tbody = document.createElement('tbody');
+            tbody.setAttribute('role', 'rowgroup');
             if (ckTbody.getAttribute('class'))
                 tbody.setAttribute('class', ckTbody.getAttribute('class'));
             for (const row of Array.from(ckTbody.querySelectorAll('ck-responsive-row'))) {
                 const tr = document.createElement('tr');
+                tr.setAttribute('role', 'row');
                 if (row.getAttribute('class'))
                     tr.setAttribute('class', row.getAttribute('class'));
                 for (const col of Array.from(row.querySelectorAll('ck-responsive-col'))) {
                     const td = document.createElement('td');
+                    td.setAttribute('role', 'cell');
                     const colIndex = Array.from(row.children).indexOf(col);
                     if (col.getAttribute('class'))
                         td.setAttribute('class', col.getAttribute('class'));

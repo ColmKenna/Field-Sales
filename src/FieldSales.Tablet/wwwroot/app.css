@@ -6,6 +6,11 @@
     --page: #f4f6f8;
     --brand: #1f4e79;
     --alert: #8a2a12;
+    --alert-surface: #fff0e9;
+    /* WCAG 2.2 SC 1.4.11 and 2.4.7: a two-colour focus ring (technique C40). The dark ring reads on the light page and
+       panels, the white halo on the brand-blue app bar, so focus shows on every surface. */
+    --focus-ring: #1b2430;
+    --focus-halo: #ffffff;
 }
 
 * { box-sizing: border-box; }
@@ -33,6 +38,8 @@ button:disabled { opacity: .45; cursor: default; }
 .entry { margin-top: 12vh; text-align: center; }
 .entry .lead { color: var(--muted); max-width: 32rem; margin: 0 auto 24px; }
 .problem { color: var(--alert); }
+/* On the brand-blue bar the alert red is unreadable (1:1), so the problem sits on its own light alert surface. */
+.app-bar .problem { flex-basis: 100%; margin: 0; padding: 8px 12px; border-left: 4px solid var(--alert); border-radius: 4px; background: var(--alert-surface); color: var(--alert); font-weight: 600; }
 .last-sync { color: var(--muted); margin: 0 0 16px; }
 .sync-region { min-height: 64px; display: flex; align-items: center; }
 .sync-region:has(progress) { flex-wrap: wrap; gap: 8px 16px; }
@@ -75,12 +82,18 @@ button:disabled { opacity: .45; cursor: default; }
 .product-attributes dd { margin: 4px 0 20px; white-space: pre-wrap; }
 .product-attributes dd:last-child { margin-bottom: 0; }
 a { color: var(--brand); }
-a:focus-visible, button:focus-visible { outline: 3px solid #c77f09; outline-offset: 3px; }
+/* Everything a keyboard can reach shows the same ring, inputs and textareas included. */
+:where(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 3px solid var(--focus-ring); outline-offset: 2px; box-shadow: 0 0 0 2px var(--focus-halo);
+}
 .locations { margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 /* A fixed height, matching RowHeight in Home.razor, lets Virtualize draw only the visible rows. */
 .locations .location { box-sizing: border-box; height: 64px; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 16px; border-bottom: 1px solid var(--line); overflow: hidden; }
 .locations .location span { color: var(--muted); font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* WCAG 2.2 SC 2.4.1: the first focus stop skips the app bar; it shows only while it has focus. */
+.skip-link { position: absolute; left: 8px; top: -200px; z-index: 30; padding: 12px 16px; background: var(--surface); color: var(--ink); font-weight: 600; }
+.skip-link:focus { top: 8px; }
 #blazor-error-ui { display: none; position: fixed; bottom: 0; left: 0; right: 0; padding: 12px 24px; background: #fff3cd; }
 
 .shop-search, .shop-detail { padding-bottom: 64px; }
@@ -104,7 +117,7 @@ a:focus-visible, button:focus-visible { outline: 3px solid #c77f09; outline-offs
 .shop-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .shop-actions button { min-height: 64px; padding: 12px; font-weight: 600; }
 .action-message { padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
-.assignment-notice { padding: 20px; border-left: 6px solid var(--alert); background: #fff0e9; color: var(--alert); font-weight: 600; }
+.assignment-notice { padding: 20px; border-left: 6px solid var(--alert); background: var(--alert-surface); color: var(--alert); font-weight: 600; }
 .shop-recent { margin-top: 24px; padding: 20px 24px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .shop-recent h2 { margin-top: 0; }
 .shop-recent h3 { font-size: 1rem; margin: 16px 0 4px; }
@@ -113,7 +126,15 @@ a:focus-visible, button:focus-visible { outline: 3px solid #c77f09; outline-offs
 .recent-list li + li { border-top: 1px solid var(--line); }
 .recent-list a { display: block; padding: 12px 0; min-height: 44px; color: var(--ink); text-decoration: none; }
 
-.new-order { padding-bottom: 120px; }
+/* WCAG 2.2 SC 2.4.11: the fixed order footer never hides the control that has focus. Pages that show it reserve its height
+   at the end, and a control scrolled into view by focus stops above it. The footer's actions wrap on narrow screens. */
+:root { --footer-clearance: 120px; --footer-clearance-wrapped: 220px; }
+html:has(.order-footer) { scroll-padding-bottom: calc(var(--footer-clearance) + 16px); }
+.new-order, .record-call, .saved-call { padding-bottom: var(--footer-clearance); }
+@media (max-width: 600px) {
+    html:has(.order-footer) { scroll-padding-bottom: calc(var(--footer-clearance-wrapped) + 16px); }
+    .new-order, .record-call, .saved-call { padding-bottom: var(--footer-clearance-wrapped); }
+}
 .new-order h1 { margin-top: 24px; }
 .order-shop { margin: 0 0 16px; color: var(--muted); }
 .product-results { list-style: none; margin: 16px 0 0; padding: 0; background: var(--surface); }
@@ -205,10 +226,6 @@ p.rep-flag-set { font-weight: 600; overflow-wrap: anywhere; }
 .pad-on-order { font-weight: 600; }
 .pad-add { min-height: 56px; min-width: 96px; }
 .pad-product .add-line { flex-basis: 100%; margin-top: 8px; }
-/* The fixed footer's two actions wrap on narrow screens; keep the last captured line above them. */
-@media (max-width: 600px) {
-    .new-order { padding-bottom: 220px; }
-}
 
 /* WI-046 (T-5.2.1): changing, reopening and deleting an unsent order. */
 button.danger { background: var(--surface); color: var(--alert); border-color: var(--alert); }
@@ -299,3 +316,10 @@ button.danger { background: var(--surface); color: var(--alert); border-color: v
 .price-sheet-others { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
 .price-sheet-amount { min-width: 7rem; font-variant-numeric: tabular-nums; }
 .stock-add { margin-bottom: 12px; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+
+/* Native modal dialogs (TabletDialog): centred over a dimmed page, except the order screen's two bottom sheets. A dialog is
+   on screen a moment before showModal() and after close(), so a closed one stays hidden whatever display its class sets. */
+.tablet-dialog { width: min(36rem, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto; overflow: auto; color: var(--ink); }
+.tablet-dialog:not([open]) { display: none; }
+.tablet-dialog::backdrop { background: rgba(27, 36, 48, .55); }
+.tablet-dialog.quantity-popover, .tablet-dialog.price-sheet { top: auto; bottom: 16px; width: auto; margin: 0 auto; }

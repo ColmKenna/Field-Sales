@@ -27,6 +27,16 @@ public class LayoutPresentationStateTests
         Assert.Equal(expected ? "nav-item active" : "nav-item", nav.ItemClass(prefix));
     }
 
+    // WCAG 2.2 SC 1.3.1: the highlighted link is also announced, as the page itself or as the section the page is in.
+    [Theory]
+    [InlineData("/Admin/Clients/Index", "/Admin/Clients", "page")]
+    [InlineData("/admin/clients/index", "/Admin/Clients", "page")]
+    [InlineData("/Admin/Clients/Details", "/Admin/Clients", "true")]
+    [InlineData("/Admin/ApiScopes/Index", "/Admin/Apis", null)]
+    [InlineData("", "/Admin/Clients", null)]
+    public void AriaCurrent_MarksThePageOrItsSection_When_TheLinkIsActive(string currentPage, string prefix, string? expected) =>
+        Assert.Equal(expected, new AdminNavigationState(currentPage).AriaCurrent(prefix));
+
     [Fact]
     public void IsActiveSection_WithNoRoutePage_MatchesNothing()
     {

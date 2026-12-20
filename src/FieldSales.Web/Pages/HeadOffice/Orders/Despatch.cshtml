@@ -26,47 +26,49 @@
             <span asp-validation-for="DespatchedOn"></span>
         </p>
     }
-    <table class="order-lines despatch-lines" aria-label="Lines">
-        <thead>
-            <tr><th scope="col">Product</th><th scope="col">Ordered</th><th scope="col">Already sent</th><th scope="col">Sending now</th></tr>
-        </thead>
-        <tbody>
-            @foreach (var line in Model.Form.Lines)
-            {
-                int? index = Model.InputIndex(line.LineId);
-                <tr data-despatch-line="@line.ProductCode">
-                    <td>@line.ProductName <span class="order-line-code">@line.ProductCode</span></td>
-                    <td>@OrderDisplay.Quantity(line.Ordered, line.Unit)</td>
-                    <td data-already-sent>
-                        @if (line.Sent.Count == 0)
-                        {
-                            <text>-</text>
-                        }
-                        else
-                        {
-                            @foreach (var sent in line.Sent)
+    <div scroll-region="Lines">
+        <table class="order-lines despatch-lines" aria-label="Lines">
+            <thead>
+                <tr><th scope="col">Product</th><th scope="col">Ordered</th><th scope="col">Already sent</th><th scope="col">Sending now</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var line in Model.Form.Lines)
+                {
+                    int? index = Model.InputIndex(line.LineId);
+                    <tr data-despatch-line="@line.ProductCode">
+                        <td>@line.ProductName <span class="order-line-code">@line.ProductCode</span></td>
+                        <td>@OrderDisplay.Quantity(line.Ordered, line.Unit)</td>
+                        <td data-already-sent>
+                            @if (line.Sent.Count == 0)
                             {
-                                <span class="despatch-history">@OrderDisplay.SentHistory([sent])</span>
+                                <text>-</text>
                             }
-                        }
-                    </td>
-                    <td>
-                        @if (Model.CanRecord && index is int i)
-                        {
-                            <input type="hidden" asp-for="Lines[i].LineId" />
-                            <label asp-for="Lines[i].Quantity" class="visually-hidden">Sending now: @line.ProductName</label>
-                            <input asp-for="Lines[i].Quantity" type="number" step="any" min="0" inputmode="decimal" data-sending-now />
-                            <span asp-validation-for="Lines[i].Quantity"></span>
-                        }
-                        else
-                        {
-                            <text>-</text>
-                        }
-                    </td>
-                </tr>
-            }
-        </tbody>
-    </table>
+                            else
+                            {
+                                @foreach (var sent in line.Sent)
+                                {
+                                    <span class="despatch-history">@OrderDisplay.SentHistory([sent])</span>
+                                }
+                            }
+                        </td>
+                        <td>
+                            @if (Model.CanRecord && index is int i)
+                            {
+                                <input type="hidden" asp-for="Lines[i].LineId" />
+                                <label asp-for="Lines[i].Quantity" class="visually-hidden">Sending now: @line.ProductName</label>
+                                <input asp-for="Lines[i].Quantity" type="number" step="any" min="0" inputmode="decimal" data-sending-now />
+                                <span asp-validation-for="Lines[i].Quantity"></span>
+                            }
+                            else
+                            {
+                                <text>-</text>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
     @if (Model.CanRecord)
     {
         <p>

@@ -52,13 +52,16 @@ else if (!ViewData.ModelState.IsValid)
 @if (Model.Data.Lines.Count == 0) { <p>No reporting lines have been saved.</p> }
 else
 {
-    <table>
-        <thead><tr><th scope="col">Field salesperson</th><th scope="col">Sales Manager</th><th scope="col">Action</th></tr></thead>
-        <tbody>
-            @foreach (var row in Model.Data.Lines)
-            {
-                <tr><td>@row.RepName</td><td>@row.ManagerName</td><td><a asp-page="./ReportingLines" asp-route-repSubject="@row.Line.RepSubject">View @row.RepName</a></td></tr>
-            }
-        </tbody>
-    </table>
+    <div scroll-region="Current reporting lines">
+        <table>
+            <caption class="visually-hidden">Current reporting lines</caption>
+            <thead><tr><th scope="col">Field salesperson</th><th scope="col">Sales Manager</th><th scope="col">Action</th></tr></thead>
+            <tbody>
+                @foreach (var row in Model.Data.Lines)
+                {
+                    <tr><td>@row.RepName</td><td>@row.ManagerName</td><td><a asp-page="./ReportingLines" asp-route-repSubject="@row.Line.RepSubject">View @row.RepName</a></td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
 }
