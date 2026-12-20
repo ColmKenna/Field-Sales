@@ -69,7 +69,9 @@ public sealed partial class ReflowAndTargetTests
     public void Should_ScrollWideTablesAndShowFocus_When_TheRegionIsStyled()
     {
         Assert.Equal("auto", Site.Value(".table-scroll", "overflow-x"));
-        Assert.StartsWith("3px solid", Site.Value(".table-scroll:focus-visible", "outline"));
+        // The region's tabindex="0" brings it under the one focus ring everything focusable shares.
+        Assert.StartsWith("3px solid", Site.Value(FocusRing.Everything, "outline"));
+        Assert.Contains("[tabindex]", FocusRing.Everything, StringComparison.Ordinal);
     }
 
     [Fact]

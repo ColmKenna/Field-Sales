@@ -7,6 +7,10 @@
     --brand: #1f4e79;
     --alert: #8a2a12;
     --alert-surface: #fff0e9;
+    /* WCAG 2.2 SC 1.4.11 and 2.4.7: a two-colour focus ring (technique C40). The dark ring reads on the light page and
+       panels, the white halo on the brand-blue app bar, so focus shows on every surface. */
+    --focus-ring: #1b2430;
+    --focus-halo: #ffffff;
 }
 
 * { box-sizing: border-box; }
@@ -78,7 +82,10 @@ button:disabled { opacity: .45; cursor: default; }
 .product-attributes dd { margin: 4px 0 20px; white-space: pre-wrap; }
 .product-attributes dd:last-child { margin-bottom: 0; }
 a { color: var(--brand); }
-a:focus-visible, button:focus-visible { outline: 3px solid #c77f09; outline-offset: 3px; }
+/* Everything a keyboard can reach shows the same ring, inputs and textareas included. */
+:where(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 3px solid var(--focus-ring); outline-offset: 2px; box-shadow: 0 0 0 2px var(--focus-halo);
+}
 .locations { margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 /* A fixed height, matching RowHeight in Home.razor, lets Virtualize draw only the visible rows. */
 .locations .location { box-sizing: border-box; height: 64px; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 16px; border-bottom: 1px solid var(--line); overflow: hidden; }

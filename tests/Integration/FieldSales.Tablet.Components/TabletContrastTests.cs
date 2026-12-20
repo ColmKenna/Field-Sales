@@ -46,3 +46,28 @@ public sealed class TabletDialogStyleTests
         Assert.Equal("16px", App.Value(".tablet-dialog.price-sheet", "bottom"));
     }
 }
+
+/// <summary>The tablet's focus ring (WCAG 2.2 SC 2.4.7, 1.4.11; technique C40).</summary>
+public sealed class TabletFocusRingTests
+{
+    private const string Path = "src/FieldSales.Tablet/wwwroot/app.css";
+    private static readonly Stylesheet App = Stylesheet.Load(Path);
+
+    [Fact]
+    public void Should_RingEveryFocusableControl_When_ItTakesKeyboardFocus()
+    {
+        Assert.StartsWith("3px solid", App.Value(FocusRing.Everything, "outline"));
+        Assert.Equal("0 0 0 2px " + App.Token("--focus-halo"), App.Value(FocusRing.Everything, "box-shadow"));
+        Assert.Equal(1, FocusRing.Outlines(Path));
+    }
+
+    [Fact]
+    public void Should_ShowTheRingOnEverySurface_When_ItIsTwoColours()
+    {
+        string ring = App.LineColour(FocusRing.Everything, "outline"), halo = App.Token("--focus-halo");
+        Assert.True(Contrast.Ratio(ring, halo) >= FocusRing.TwoColourSeparation);
+        Contrast.AtLeast(Contrast.NonText, ring, App.Token("--page"), "Ring on the page");
+        Contrast.AtLeast(Contrast.NonText, ring, App.Token("--surface"), "Ring on a panel");
+        Contrast.AtLeast(Contrast.NonText, halo, App.Token("--brand"), "Halo on the app bar");
+    }
+}
