@@ -47,4 +47,5 @@ Not a console work item. WI-083 is already taken by "Create a Range", so the cod
 - Diff checker: no findings.
 
 ## Next step
-- Commit the follow-up (no attribution) and merge it locally. Don't push until the user says so.
+- The follow-up is committed as 8ecdeba and merged locally as c54d448. Not pushed: wait for the user. When it is
+  deployed, run the `AddOrderReceiveChecked` migration before the API starts.
