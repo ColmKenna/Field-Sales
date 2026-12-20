@@ -1,7 +1,6 @@
 using System.Security.Claims;
 using FieldSales.Identity.Data;
 using FieldSales.StaffAccess;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Identity;
@@ -11,16 +10,15 @@ public static class StaffDirectoryEndpoints
     public static void MapStaffDirectoryEndpoints(this WebApplication app)
     {
         var group = app.MapGroup("/staff/directory").RequireAuthorization("StaffRoleLookup");
-        group.MapGet("", async (ClaimsPrincipal actor, UserManager<ApplicationUser> users,
-            ApplicationDbContext db, TimeProvider clock, CancellationToken ct) =>
+        group.MapGet("", async (ClaimsPrincipal actor, ApplicationDbContext db, TimeProvider clock, CancellationToken ct) =>
         {
-            if (!await MayReadAsync(actor, users)) return Results.Forbid(authenticationSchemes: ["StaffRoleLookup"]);
+            if (!await MayReadAsync(actor, db, clock, ct)) return Results.Forbid(authenticationSchemes: ["StaffRoleLookup"]);
             return Results.Ok(await ReadAsync(db, clock.GetUtcNow(), null, ct));
         });
         group.MapPost("/lookup", async (StaffDirectoryLookupRequest request, ClaimsPrincipal actor,
-            UserManager<ApplicationUser> users, ApplicationDbContext db, TimeProvider clock, CancellationToken ct) =>
+            ApplicationDbContext db, TimeProvider clock, CancellationToken ct) =>
         {
-            if (!await MayReadAsync(actor, users)) return Results.Forbid(authenticationSchemes: ["StaffRoleLookup"]);
+            if (!await MayReadAsync(actor, db, clock, ct)) return Results.Forbid(authenticationSchemes: ["StaffRoleLookup"]);
             if (request.Subjects is not { Length: > 0 and <= StaffDirectoryContract.MaximumSubjects } subjects
                 || subjects.Any(subject => !StaffDirectoryContract.ValidSubject(subject)))
                 return Results.BadRequest();
@@ -28,14 +26,13 @@ public static class StaffDirectoryEndpoints
         });
     }
 
-    private static async Task<bool> MayReadAsync(ClaimsPrincipal actor, UserManager<ApplicationUser> users)
+    private static async Task<bool> MayReadAsync(ClaimsPrincipal actor, ApplicationDbContext db, TimeProvider clock,
+        CancellationToken ct)
     {
         string? subject = actor.GetStaffSubject();
         if (!StaffDirectoryContract.ValidSubject(subject)) return false;
-        var user = await users.FindByIdAsync(subject!);
-        if (user is null || user.Id != subject || await users.IsLockedOutAsync(user)) return false;
-        var roles = await users.GetRolesAsync(user);
-        return roles.Contains(BusinessRoles.SalesManager) || roles.Contains(BusinessRoles.HeadOfficeUser);
+        string[]? roles = await StaffRoles.ReadActiveAsync(db, subject!, clock.GetUtcNow(), ct);
+        return roles is not null && (roles.Contains(BusinessRoles.SalesManager) || roles.Contains(BusinessRoles.HeadOfficeUser));
     }
 
     private static async Task<StaffDirectoryEntry[]> ReadAsync(ApplicationDbContext db, DateTimeOffset now,

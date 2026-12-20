@@ -133,11 +133,15 @@ public sealed partial class DetailModel(CatalogueApiClient catalogue) : PageMode
 
     private async Task<IActionResult> ShowAsync(Guid id, bool populate = false, bool keepBreaks = false)
     {
-        var read = await catalogue.ProductDetailsAsync(id, HttpContext.RequestAborted);
+        // The record and its order count are read at the same time; a failed record read is reported first.
+        var detailsRead = catalogue.ProductDetailsAsync(id, HttpContext.RequestAborted);
+        var ordersRead = catalogue.ProductOrderUnitsAsync(id, HttpContext.RequestAborted);
+        await Task.WhenAll(detailsRead, ordersRead);
+        var read = await detailsRead;
         if (!read.Found) return read.FailureResult();
         ProductDetails details = read.Value!;
         // Without the count the warning would be missing silently, so the page fails as the record read does.
-        var orders = await catalogue.ProductOrderUnitsAsync(id, HttpContext.RequestAborted);
+        var orders = await ordersRead;
         if (!orders.Found) return orders.FailureResult();
         OrderUnits = orders.Value!;
         Details = details;

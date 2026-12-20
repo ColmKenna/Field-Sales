@@ -40,7 +40,7 @@ public static class CarriedGaps
     }
 
     /// <summary>Reads what <see cref="Of"/> needs from this tablet: the gaps in <paramref name="index"/>'s generation, and every
-    /// saved Call and order, unsent (in any state) or already sent.</summary>
+    /// saved Call and order, unsent (in any state) or already sent at the shop.</summary>
     public static CarriedLow? Read(RepWorkspace workspace, Guid locationId, Guid orderOnScreen, ProductSearchIndex index)
     {
         if (index.Generation is not { } generation) return null;
@@ -52,7 +52,7 @@ public static class CarriedGaps
         if (File.Exists(workspace.UnsentPath))
         {
             UnsentStore unsent = new(workspace);
-            foreach (UnsentItem item in unsent.Read().Concat(unsent.ReadSent().Select(sent => sent.Item)))
+            foreach (UnsentItem item in unsent.Read().Concat(unsent.ReadSent(locationId).Select(sent => sent.Item)))
             {
                 if (CallStore.Parse(item) is { } call) calls.Add(call);
                 else if (OrderStore.Parse(item) is { } order) orders.Add(order);

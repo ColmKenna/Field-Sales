@@ -123,7 +123,8 @@ public sealed class TabletStorageScenarios : IDisposable
     {
         ActiveSnapshot old = await _tablet.SyncAsync(Snapshots.Build("colm", locations: 4, products: 300));
         string fingerprint = _tablet.SaveWork().Fingerprint();
-        _tablet.Server.Serve(EncodedSnapshot.From(Snapshots.Build("colm", locations: 2, products: 400, label: "N")));
+        // More rows than one import batch (SnapshotStore.BatchRows), so "import" falls mid-import.
+        _tablet.Server.Serve(EncodedSnapshot.From(Snapshots.Build("colm", locations: 2, products: 800, label: "N")));
         using CancellationTokenSource cancel = new();
         SyncOutcome outcome = await _tablet.Sync().SyncAsync(new() { AtBoundary = reached => { if (reached == boundary) cancel.Cancel(); } },
             cancel.Token);
@@ -140,7 +141,8 @@ public sealed class TabletStorageScenarios : IDisposable
         TabletSnapshot morning = Snapshots.Build("colm", locations: 4, products: 300);
         ActiveSnapshot old = await _tablet.SyncAsync(morning);
         string fingerprint = _tablet.SaveWork().Fingerprint();
-        TabletSnapshot next = Snapshots.Build("colm", locations: 2, products: 400, label: "N");
+        // More rows than one import batch (SnapshotStore.BatchRows), so "import" falls mid-import.
+        TabletSnapshot next = Snapshots.Build("colm", locations: 2, products: 800, label: "N");
         EncodedSnapshot encoded = EncodedSnapshot.From(next);
         string gzip = Path.Combine(_tablet.Root, "next.gz");
         await File.WriteAllBytesAsync(gzip, encoded.Gzip);

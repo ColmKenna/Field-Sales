@@ -191,7 +191,7 @@ public sealed class OrderStore
         if (!availability.IsOrderable) return OrderResult.Failure(TabletAvailability.Label(availability)!);
         // WI-064 D2: the shop's customer's tiers and the product's breaks, through the engine. Nothing prices it when there is no
         // list price today and no tier price.
-        LocationPrices prices = snapshot.ReadLocationPrices(locationId, PriceToday());
+        LocationPrices prices = snapshot.ReadLocationPrices(locationId, PriceToday(), productId);
         decimal smallest = product.Product.MinimumQuantity ?? 1m;
         if (prices.Resolve(productId, product.Product.Unit, product.Price, smallest) is null) return OrderResult.Failure(NoPrice);
 

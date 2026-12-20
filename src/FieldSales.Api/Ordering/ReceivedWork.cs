@@ -61,6 +61,10 @@ public sealed class ReceivedOrder
     /// <summary>When the order was actually accepted, which is later than <see cref="DueUtc"/> after an outage, or earlier when
     /// head office released it from a hold.</summary>
     public DateTimeOffset? AcceptedUtc { get; private set; }
+    /// <summary>The instant that places the order in a business day (WI-069 D2): its cut-off, or its receipt while it has none.
+    /// Computed and stored by the database from <see cref="DueUtc"/> and <see cref="ReceivedUtc"/>, so the order list can
+    /// seek a day's orders on an index.</summary>
+    public DateTimeOffset EffectiveDateUtc { get; private set; }
 
     public const int MaximumHoldNoteLength = 500;
     public const int MaximumRejectionReasonLength = 200;

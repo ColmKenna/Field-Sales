@@ -18,7 +18,7 @@ public static class RecentSentWork
     public static IReadOnlyList<RecentItem> Read(RepWorkspace workspace, Guid locationId, TimeProvider clock)
     {
         if (!File.Exists(workspace.UnsentPath)) return [];
-        IReadOnlyList<SentItem> sent = new UnsentStore(workspace).ReadSent();
+        IReadOnlyList<SentItem> sent = new UnsentStore(workspace).ReadSent(locationId);
         IReadOnlyDictionary<Guid, SentOrderStatus> statuses = new SnapshotStore(workspace, clock).ReadSentOrderStatuses(locationId);
         DateTimeOffset now = clock.GetUtcNow();
         List<RecentItem> rows = [];

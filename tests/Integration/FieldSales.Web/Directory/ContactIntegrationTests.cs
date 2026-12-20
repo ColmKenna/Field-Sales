@@ -162,6 +162,25 @@ public sealed class ContactIntegrationTests(ContactApplication app) : IClassFixt
     }
 
     [Fact]
+    public async Task Should_RedisplayTheChoices_When_LinkIsPostedWithoutAContact()
+    {
+        await app.ResetContactsAsync(); using var api = app.CreateApiClient(); var seed = await SeedAsync(api);
+        var mary = await CreateAsync(api, seed.Type.Id, "Mary Walsh", [seed.Rathdrum]);
+        await using var website = app.CreateWebsite(); using var browser = website.CreateBrowser(); await SignInAsync(browser);
+        string form = await HtmlAsync(browser, $"/HeadOffice/Contacts/Link?LocationId={seed.Arklow}");
+
+        using var response = await PostAsync(browser, "/HeadOffice/Contacts/Link", form, new()
+        { ["LocationId"] = seed.Arklow.ToString(), ["ContactId"] = "", ["LocationVersion"] = Field(form, "LocationVersion") });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        string html = WebUtility.HtmlDecode(await response.Content.ReadAsStringAsync());
+        Assert.Contains("Choose a contact and location.", html);
+        Assert.Contains($"<option value=\"{mary.Id}\">Mary Walsh", html);
+        Assert.Equal(Field(form, "LocationVersion"), Field(html, "LocationVersion"));
+        Assert.Empty((await RosterAsync(api, seed.Arklow)).Contacts);
+    }
+
+    [Fact]
     public async Task Should_FillMainVacancy_When_FirstActiveContactJoinsInactiveOnlyLocation()
     {
         await app.ResetContactsAsync(); using var api = app.CreateApiClient(); var seed = await SeedAsync(api);

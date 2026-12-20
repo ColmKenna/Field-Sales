@@ -613,6 +613,8 @@
                 // WI-064: every product at this shop's price, from the downloaded day.
                 readPrices = Tablet.ReadLocationPrices(repSubject, shop);
                 readIndex = readPrices.Apply(Tablet.ReadProductIndex(repSubject));
+                // The Order Pad is built on first use; build it here, off the UI thread.
+                _ = readIndex.Pad;
                 readView = Tablet.ReadOrderView(repSubject, id);
                 // T-7.5.1: a sent order's last known status, from the downloaded day.
                 if (readView is { Standing: OrderStanding.Sent })

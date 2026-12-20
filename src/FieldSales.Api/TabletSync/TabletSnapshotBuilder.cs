@@ -129,15 +129,16 @@ public sealed class TabletSnapshotBuilder(DirectoryDbContext directory, Coverage
                     tier.Shape == FieldSales.Api.Pricing.PriceTierShape.PriceList ? SnapshotTierShapes.PriceList : SnapshotTierShapes.Percentage,
                     tier.PercentOff))
                 .OrderBy(tier => tier.Id)];
+            // Only the included products' terms and breaks are read; the rest of the catalogue stays in the database.
+            Guid[] productIds = [.. included];
             SnapshotPriceTierTerm[] terms = [.. (await catalogue.PriceTierOverrides.AsNoTracking()
-                    .Where(entry => tierIds.Contains(entry.PriceTierId))
+                    .Where(entry => tierIds.Contains(entry.PriceTierId) && productIds.Contains(entry.ProductId))
                     .Select(entry => new { entry.PriceTierId, entry.ProductId, entry.PercentOff, entry.FixedPrice }).ToArrayAsync(ct))
-                .Where(entry => included.Contains(entry.ProductId))
                 .Select(entry => new SnapshotPriceTierTerm(entry.PriceTierId, entry.ProductId, entry.PercentOff, entry.FixedPrice))
                 .OrderBy(entry => entry.TierId).ThenBy(entry => entry.ProductId)];
             SnapshotQuantityBreak[] breaks = [.. (await catalogue.ProductQuantityBreaks.AsNoTracking()
+                    .Where(entry => productIds.Contains(entry.ProductId))
                     .Select(entry => new { entry.ProductId, entry.FromQuantity, entry.Price }).ToArrayAsync(ct))
-                .Where(entry => included.Contains(entry.ProductId))
                 .Select(entry => new SnapshotQuantityBreak(entry.ProductId, entry.FromQuantity, entry.Price))
                 .OrderBy(entry => entry.ProductId).ThenBy(entry => entry.FromQuantity)];
             return (tiers, terms, held, breaks);
@@ -200,25 +201,25 @@ public sealed class TabletSnapshotBuilder(DirectoryDbContext directory, Coverage
     private async Task<SnapshotRecentOrderLine[]> ReadRecentOrdersAsync(HashSet<Guid> shops, HashSet<Guid> included,
         CancellationToken ct)
     {
-        Guid[] locationIds = [.. shops];
+        if (shops.Count == 0) return [];
         int count = options.Value.SuggestedListOrderCount;
-        // An order is recent when fewer than `count` Accepted orders at its Location are newer (by date taken, then
-        // received), which SQL Server answers per Location from the (LocationId, Status, TakenOn) index.
-        IQueryable<ReceivedOrder> accepted = ordering.Orders.AsNoTracking().Where(order => order.Status == OrderLifecycleStatus.Accepted);
-        Guid[] orderIds = await accepted
-            .Where(order => locationIds.Contains(order.LocationId))
-            .Where(order => accepted.Count(newer => newer.LocationId == order.LocationId
-                && (newer.TakenOn > order.TakenOn
-                    || (newer.TakenOn == order.TakenOn && (newer.ReceivedUtc > order.ReceivedUtc
-                        || (newer.ReceivedUtc == order.ReceivedUtc && newer.Id.CompareTo(order.Id) > 0))))) < count)
-            .Select(order => order.Id)
-            .ToArrayAsync(ct);
+        string locations = JsonSerializer.Serialize(shops);
+        string accepted = nameof(OrderLifecycleStatus.Accepted);
+        // Each Location's `count` newest Accepted orders (by date taken, then received, then id), read with their received bodies.
+        // TOP per Location seeks the (LocationId, Status, TakenOn, ReceivedUtc) index backwards, so the work stays bounded by the
+        // Suggested List's order count however many orders a Location has.
+        RecentOrder[] received = await ordering.Database.SqlQuery<RecentOrder>($"""
+            SELECT [o].[Id], [o].[TakenOn], [o].[ReceivedUtc], [w].[Body]
+            FROM OPENJSON({locations}) WITH ([LocationId] uniqueidentifier '$') AS [l]
+            CROSS APPLY (
+                SELECT TOP ({count}) [x].[Id], [x].[TakenOn], [x].[ReceivedUtc]
+                FROM [Orders] AS [x]
+                WHERE [x].[LocationId] = [l].[LocationId] AND [x].[Status] = {accepted}
+                ORDER BY [x].[TakenOn] DESC, [x].[ReceivedUtc] DESC, [x].[Id] DESC) AS [o]
+            INNER JOIN [ReceivedWork] AS [w] ON [w].[Id] = [o].[Id]
+            """).ToArrayAsync(ct);
         // An order's lines stay in its received body, as accepted from the tablet. Newest first (by date taken, then received), so
         // each product's quantities (1.5, T-5.1.6) list the most recent order first.
-        var received = await (from order in ordering.Orders.AsNoTracking()
-                              where orderIds.Contains(order.Id)
-                              join item in ordering.ReceivedWork on order.Id equals item.Id
-                              select new { order.Id, order.TakenOn, order.ReceivedUtc, item.Body }).ToArrayAsync(ct);
         var lines = received.OrderByDescending(order => order.TakenOn).ThenByDescending(order => order.ReceivedUtc)
             .ThenByDescending(order => order.Id)
             .Select(order => JsonSerializer.Deserialize(order.Body, OrderJsonContext.Default.TabletOrder)!)
@@ -230,6 +231,14 @@ public sealed class TabletSnapshotBuilder(DirectoryDbContext directory, Coverage
             .Select(product => new SnapshotRecentOrderLine(product.Key.LocationId, product.Key.ProductId,
                 [.. product.Select(line => line.Quantity)]))
             .OrderBy(line => line.LocationId).ThenBy(line => line.ProductId)];
+    }
+
+    private sealed class RecentOrder
+    {
+        public Guid Id { get; init; }
+        public DateOnly TakenOn { get; init; }
+        public DateTimeOffset ReceivedUtc { get; init; }
+        public string Body { get; init; } = "";
     }
 
     private Task<SnapshotLocation[]> ReadLocationsAsync(string repSubject, CancellationToken ct) =>
@@ -294,9 +303,19 @@ public sealed class TabletSnapshotBuilder(DirectoryDbContext directory, Coverage
                 orderby value.ProductId, value.Position
                 select new SnapshotProductAttribute(value.ProductId, value.Position, name.Name, value.Value, name.IsArchived))
                 .ToArrayAsync(ct);
-            var prices = await (from price in catalogue.ProductBasePrices.AsNoTracking()
-                                join product in visibleProducts on price.ProductId equals product.Id
-                                select new { price.ProductId, price.EffectiveFrom, price.Amount }).ToArrayAsync(ct);
+            // The price in effect on the build date and every later one; superseded prices are left in the database. A product's
+            // dates are unique, so the effective entry is the one at its latest date on or before the build date, which SQL Server
+            // finds by seeking the (ProductId, EffectiveFrom) key.
+            SnapshotBasePrice[] basePrices = await (from price in catalogue.ProductBasePrices.AsNoTracking()
+                                                    join product in visibleProducts on price.ProductId equals product.Id
+                                                    where price.EffectiveFrom > buildDate
+                                                        || price.EffectiveFrom == catalogue.ProductBasePrices
+                                                            .Where(earlier => earlier.ProductId == price.ProductId
+                                                                && earlier.EffectiveFrom <= buildDate)
+                                                            .Max(earlier => (DateOnly?)earlier.EffectiveFrom)
+                                                    orderby price.ProductId, price.EffectiveFrom
+                                                    select new SnapshotBasePrice(price.ProductId, price.EffectiveFrom, price.Amount))
+                .ToArrayAsync(ct);
             Dictionary<Guid, SnapshotCategory> categories = await catalogue.Categories.AsNoTracking()
                 .Select(category => new SnapshotCategory(category.Id, category.ParentId, category.Name))
                 .ToDictionaryAsync(category => category.Id, ct);
@@ -308,16 +327,6 @@ public sealed class TabletSnapshotBuilder(DirectoryDbContext directory, Coverage
                 Guid? next = categoryId;
                 while (next is Guid id && path.Add(id)) next = categories[id].ParentId;
             }
-
-            // The price in effect on the build date and every later one; superseded prices are omitted.
-            // A product's dates are unique, so the effective entry is identified by its date.
-            SnapshotBasePrice[] basePrices = prices.GroupBy(price => price.ProductId).SelectMany(group =>
-            {
-                DateOnly? effective = group.Where(price => price.EffectiveFrom <= buildDate)
-                    .Select(price => (DateOnly?)price.EffectiveFrom).Max();
-                return group.Where(price => price.EffectiveFrom > buildDate || price.EffectiveFrom == effective)
-                    .Select(price => new SnapshotBasePrice(price.ProductId, price.EffectiveFrom, price.Amount));
-            }).OrderBy(price => price.ProductId).ThenBy(price => price.EffectiveFrom).ToArray();
 
             return (path.Select(id => categories[id]).OrderBy(category => category.Id).ToArray(),
                 products.Select(product => new SnapshotProduct(product.Id, product.Code, product.Name, product.CategoryId,

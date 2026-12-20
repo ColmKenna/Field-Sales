@@ -13,17 +13,20 @@ public sealed partial class SnapshotStore
     public OfflineLocationDetail? ReadLocation(Guid id)
     {
         Gate.Wait();
-        try
-        {
-            using SqliteConnection connection = Open();
-            SnapshotLocation? assigned = ReadAssignedLocation(connection, id);
-            if (assigned is not null) return new(assigned, true, false);
-            Dictionary<Guid, bool> references = LocationRetention.References(workspace);
-            if (!references.TryGetValue(id, out bool hasOrder)) return null;
-            SnapshotLocation? retained = LocationRetention.Read(workspace).GetValueOrDefault(id);
-            return retained is null ? null : new(retained, false, hasOrder);
-        }
+        try { return ReadLocationHeld(id); }
         finally { Gate.Release(); }
+    }
+
+    /// <summary><see cref="ReadLocation"/> for a caller that already holds the store's gate.</summary>
+    internal OfflineLocationDetail? ReadLocationHeld(Guid id)
+    {
+        using SqliteConnection connection = Open();
+        SnapshotLocation? assigned = ReadAssignedLocation(connection, id);
+        if (assigned is not null) return new(assigned, true, false);
+        Dictionary<Guid, bool> references = LocationRetention.References(workspace);
+        if (!references.TryGetValue(id, out bool hasOrder)) return null;
+        SnapshotLocation? retained = LocationRetention.Read(workspace).GetValueOrDefault(id);
+        return retained is null ? null : new(retained, false, hasOrder);
     }
 
     // One statement binds the active pointer and the entire identity to the same generation.

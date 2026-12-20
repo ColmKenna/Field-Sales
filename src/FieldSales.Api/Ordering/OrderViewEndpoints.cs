@@ -75,7 +75,7 @@ public static partial class OrderViewEndpoints
         DateOnly day = date ?? today;
         DateTimeOffset start = Midnight(day, zone), end = Midnight(day.AddDays(1), zone);
         IQueryable<ReceivedOrder> orders = db.Orders.AsNoTracking()
-            .Where(order => (order.DueUtc ?? order.ReceivedUtc) >= start && (order.DueUtc ?? order.ReceivedUtc) < end);
+            .Where(order => order.EffectiveDateUtc >= start && order.EffectiveDateUtc < end);
 
         // The day's Locations and reps name the filter choices, every row and the Locations a search can match.
         var present = await orders.Select(order => new { order.LocationId, order.CapturingRep }).Distinct().ToArrayAsync(cancellationToken);

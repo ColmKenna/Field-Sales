@@ -87,6 +87,24 @@ public sealed class CustomerPricesOnTabletTests : IDisposable
     }
 
     [Fact]
+    public async Task Should_PriceTheProductAsTheFullReadDoes_When_ReadingOneProductsPrices()
+    {
+        TabletSnapshot snapshot = Catalogue();
+        await tablet.SyncAsync(snapshot);
+        Guid hickeys = snapshot.Locations[0].Id;
+
+        LocationPrices spf30 = Store().ReadLocationPrices(hickeys, Today, Spf30);
+        LocationPrices handCream = Store().ReadLocationPrices(hickeys, Today, HandCream);
+
+        Assert.Equal((PriceKinds.Tier, "Tier B", 10.50m), Winner(spf30.Resolve(Spf30, "Each", 12.50m, 1m)));
+        // Tier B has no term for Hand Cream, and still gives its 8% below the break.
+        Assert.Equal((PriceKinds.Tier, "Tier B", 3.68m), Winner(handCream.Resolve(HandCream, "Each", 4.00m, 1m)));
+        Assert.Equal((PriceKinds.Break, "Break: 10+", 3.50m), Winner(handCream.Resolve(HandCream, "Each", 4.00m, 12m)));
+        // The SPF30 read carries no other product's breaks.
+        Assert.Equal((PriceKinds.Tier, "Tier B", 3.68m), Winner(spf30.Resolve(HandCream, "Each", 4.00m, 12m)));
+    }
+
+    [Fact]
     public async Task Should_ShowTheCustomersPriceOnThePad_When_Offline()
     {
         TabletSnapshot snapshot = Catalogue();

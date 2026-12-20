@@ -89,7 +89,12 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
         // The acceptance job reads Pending orders that are due (T-7.1.1).
         orders.HasIndex(item => new { item.Status, item.DueUtc });
         // The Suggested List reads a Location's newest Accepted orders (T-5.4.1).
-        orders.HasIndex(item => new { item.LocationId, item.Status, item.TakenOn });
+        orders.HasIndex(item => new { item.LocationId, item.Status, item.TakenOn, item.ReceivedUtc });
+        // The order list (H-31) reads one business day's orders, counts them by status and pages them newest first; the index
+        // carries every column those reads touch, so none of them reads the table.
+        orders.Property(item => item.EffectiveDateUtc).HasComputedColumnSql("COALESCE([DueUtc], [ReceivedUtc])", stored: true);
+        orders.HasIndex(item => new { item.EffectiveDateUtc, item.Status })
+            .IncludeProperties(item => new { item.LocationId, item.CapturingRep, item.ReceivedUtc, item.DueUtc });
 
         // T-7.1.1: each order's lifecycle steps, append-only. The first step has no earlier status; every later one has.
         var lifecycle = modelBuilder.Entity<OrderLifecycleEvent>();

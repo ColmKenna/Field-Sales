@@ -310,21 +310,16 @@ app.UseAuthorization();
 // console is where the user is actually going. The challenge happens at /Admin instead.
 app.MapGet("/", () => Results.Redirect("/Admin")).ExcludeFromDescription().AllowAnonymous();
 
-app.MapGet("/staff/current-roles", async (ClaimsPrincipal principal,
-        UserManager<ApplicationUser> users) =>
+app.MapGet("/staff/current-roles", async (ClaimsPrincipal principal, ApplicationDbContext db, TimeProvider clock,
+        CancellationToken ct) =>
     {
         // Forbidden by the lookup's own scheme: the default sign-in cookie would redirect to the access-denied page, which the
         // apps read as an outage and so keep a locked or deleted account's session.
         IResult forbidden = Results.Forbid(authenticationSchemes: ["StaffRoleLookup"]);
         string? subject = principal.GetStaffSubject();
         if (string.IsNullOrWhiteSpace(subject)) return forbidden;
-        ApplicationUser? user = await users.FindByIdAsync(subject);
-        if (user is null || await users.IsLockedOutAsync(user)) return forbidden;
-        string[] roles = (await users.GetRolesAsync(user))
-            .Where(BusinessRoles.Contains)
-            .Order(StringComparer.Ordinal)
-            .ToArray();
-        return Results.Ok(new CurrentStaffRolesResponse(subject, roles));
+        string[]? roles = await StaffRoles.ReadActiveAsync(db, subject, clock.GetUtcNow(), ct);
+        return roles is null ? forbidden : Results.Ok(new CurrentStaffRolesResponse(subject, roles));
     })
     .RequireAuthorization("StaffRoleLookup");
 

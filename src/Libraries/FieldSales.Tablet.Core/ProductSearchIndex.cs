@@ -28,9 +28,30 @@ public sealed class ProductSearchIndex
     private readonly IReadOnlyList<PadCategory> categories;
     private OrderPad? pad;
 
-    /// <summary>The same index with each product changed by <paramref name="price"/>: a shop's prices (WI-064).</summary>
-    public ProductSearchIndex WithPrices(Func<ProductSearchResult, ProductSearchResult> price) =>
-        new(Generation, rows.Select(row => price(row.Product)), categories);
+    /// <summary>The same index with each product changed by <paramref name="price"/>: a shop's prices (WI-064). A change that
+    /// leaves every product's name, code and breadcrumb alone keeps the index's order and search keys rather than building them
+    /// again.</summary>
+    public ProductSearchIndex WithPrices(Func<ProductSearchResult, ProductSearchResult> price)
+    {
+        var repriced = new (ProductSearchResult Product, string Name, string Code)[rows.Length];
+        bool keysKept = true;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            ProductSearchResult before = rows[i].Product, after = price(before);
+            keysKept &= after.Id == before.Id && after.Name == before.Name && after.Code == before.Code && after.Breadcrumb == before.Breadcrumb;
+            repriced[i] = (after, rows[i].Name, rows[i].Code);
+        }
+        return keysKept ? new(Generation, repriced, categories) : new(Generation, repriced.Select(row => row.Product), categories);
+    }
+
+    private ProductSearchIndex(string? generation, (ProductSearchResult Product, string Name, string Code)[] sortedRows,
+        IReadOnlyList<PadCategory> categories)
+    {
+        Generation = generation;
+        rows = sortedRows;
+        this.categories = categories;
+        products = rows.ToDictionary(row => row.Product.Id, row => row.Product);
+    }
 
     public ProductSearchIndex(string? generation, IEnumerable<ProductSearchResult> products, IEnumerable<PadCategory>? categories = null)
     {
@@ -53,7 +74,7 @@ public sealed class ProductSearchIndex
     public ProductSearchResult? Find(Guid productId) => products.GetValueOrDefault(productId);
 
     /// <summary>The same products by category, built on first use. Like the index, it is never changed afterwards.</summary>
-    public OrderPad Pad => pad ??= OrderPad.Build(categories, rows.Select(row => row.Product));
+    public OrderPad Pad => pad ??= OrderPad.Build(categories, rows);
 
     public ProductSearchOutcome Search(string? query)
     {

@@ -17,11 +17,15 @@ public sealed class CreateModel(DirectoryApiClient directory) : LocationFormPage
         if (result.Success) return RedirectToPage("Detail", new { id = result.Value!.Id });
         return AddSaveError(result) ?? await ShowAsync(customerId);
     }
+    /// <summary>The customer and the form's choices are read at the same time; a failed customer read is reported first.</summary>
     private async Task<IActionResult> ShowAsync(Guid customerId)
     {
-        var result = await Directory.CustomerAsync(customerId, HttpContext.RequestAborted);
+        var customer = Directory.CustomerAsync(customerId, HttpContext.RequestAborted);
+        ChoiceReads choices = ReadChoices();
+        await Task.WhenAll(customer, choices.Completion);
+        var result = await customer;
         if (!result.Success) return result.FailureResult();
         Customer = result.Value!;
-        return await FormAsync();
+        return await FormAsync(choices);
     }
 }

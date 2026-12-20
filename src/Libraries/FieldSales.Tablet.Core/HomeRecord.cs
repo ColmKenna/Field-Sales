@@ -33,7 +33,7 @@ public sealed class HomeRecordReader(RepWorkspace workspace, TimeProvider clock)
     {
         planned ??= [];
         DateOnly today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
-        IReadOnlyList<HomeStoredWork> work = new UnsentStore(workspace).ReadHomeWork();
+        IReadOnlyList<HomeStoredWork> work = new UnsentStore(workspace).ReadHomeWork(today);
         int total = work.Count(row => row.SentUtc is null);
         int attention = work.Count(row => row.SentUtc is null && row.Item.Rejection is not null);
         SnapshotStore? snapshot = File.Exists(workspace.SnapshotPath) ? new(workspace, clock) : null;
@@ -56,10 +56,7 @@ public sealed class HomeRecordReader(RepWorkspace workspace, TimeProvider clock)
 
         void AddCall(UnsentItem item)
         {
-            var call = CallStore.Parse(item);
-            if (call is null || call.Version != CallContract.CurrentVersion || call.Id != item.Id
-                || call.CapturingRep != workspace.RepSubject || call.LocationId == Guid.Empty
-                || call.CalledOn == default || call.SavedAt == default || !Enum.IsDefined(call.Channel))
+            if (ReadableCall(item, workspace.RepSubject) is not { } call)
             {
                 unreadable = true;
                 return;
@@ -71,10 +68,7 @@ public sealed class HomeRecordReader(RepWorkspace workspace, TimeProvider clock)
 
         void AddOrder(HomeStoredWork row)
         {
-            var order = OrderStore.Parse(row.Item);
-            if (order is null || order.Version != OrderContract.CurrentVersion || order.Id != row.Item.Id
-                || order.CapturingRep != workspace.RepSubject || order.LocationId == Guid.Empty
-                || order.TakenOn == default || order.Lines is null || !Enum.IsDefined(order.State))
+            if (ReadableOrder(row.Item, workspace.RepSubject) is not { } order)
             {
                 unreadable = true;
                 return;
@@ -110,4 +104,16 @@ public sealed class HomeRecordReader(RepWorkspace workspace, TimeProvider clock)
             [new("today", "Today", plannedRows, "No visits scheduled today"),
              new("unplanned", "Unplanned today", unplanned, "No unplanned activity today")], unreadable);
     }
+
+    /// <summary>The Call in <paramref name="item"/> when the Home record can show it; null when it is unreadable here.</summary>
+    internal static TabletCall? ReadableCall(UnsentItem item, string rep) =>
+        CallStore.Parse(item) is { } call && call.Version == CallContract.CurrentVersion && call.Id == item.Id
+            && call.CapturingRep == rep && call.LocationId != Guid.Empty && call.CalledOn != default && call.SavedAt != default
+            && Enum.IsDefined(call.Channel) ? call : null;
+
+    /// <summary>The order in <paramref name="item"/> when the Home record can show it; null when it is unreadable here.</summary>
+    internal static TabletOrder? ReadableOrder(UnsentItem item, string rep) =>
+        OrderStore.Parse(item) is { } order && order.Version == OrderContract.CurrentVersion && order.Id == item.Id
+            && order.CapturingRep == rep && order.LocationId != Guid.Empty && order.TakenOn != default && order.Lines is not null
+            && Enum.IsDefined(order.State) ? order : null;
 }

@@ -118,6 +118,23 @@ public sealed partial class SuggestedListTests(TabletSnapshotFixture fixture) : 
         Assert.Equal(3, snapshot.Manifest.Counts.RecentOrderLines); // Product 3 is on two orders and listed once.
     }
 
+    [Fact]
+    public async Task Should_DropTheFirstReceived_When_FourAcceptedOrdersWereTakenOnTheSameDay()
+    {
+        // The newest 3 by date taken, then by when the server received them.
+        (Guid murphys, Guid[] product) = await MurphysAsync(products: 4);
+        for (int index = 0; index < 4; index++)
+        {
+            _app.Clock.UtcNow = TabletSnapshotApplication.SnapshotClock.Start.AddMinutes(index);
+            await ReceiveOrderAsync(murphys, new DateOnly(2026, 9, 15), accepted: true, product[index]);
+        }
+
+        TabletSnapshot snapshot = await _app.SyncAsync("colm");
+
+        Assert.Equal(new HashSet<Guid>([product[1], product[2], product[3]]),
+            snapshot.RecentOrderLines!.Select(line => line.ProductId).ToHashSet());
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

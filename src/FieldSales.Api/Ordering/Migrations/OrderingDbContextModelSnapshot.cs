@@ -456,6 +456,11 @@ namespace FieldSales.Api.Ordering.Migrations
                     b.Property<DateTimeOffset?>("DueUtc")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<DateTimeOffset>("EffectiveDateUtc")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("datetimeoffset")
+                        .HasComputedColumnSql("COALESCE([DueUtc], [ReceivedUtc])", true);
+
                     b.Property<string>("HeldBy")
                         .HasMaxLength(450)
                         .HasColumnType("nvarchar(450)")
@@ -510,11 +515,15 @@ namespace FieldSales.Api.Ordering.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("EffectiveDateUtc", "Status");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("EffectiveDateUtc", "Status"), new[] { "LocationId", "CapturingRep", "ReceivedUtc", "DueUtc" });
+
                     b.HasIndex("Status", "DueUtc");
 
                     b.HasIndex("Status", "ReceivedUtc");
 
-                    b.HasIndex("LocationId", "Status", "TakenOn");
+                    b.HasIndex("LocationId", "Status", "TakenOn", "ReceivedUtc");
 
                     b.ToTable("Orders", null, t =>
                         {

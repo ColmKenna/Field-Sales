@@ -169,6 +169,7 @@
     private string? work;
     private UploadProgress? sending;
     private bool busy;
+    private bool starting;
     private bool signInNeeded;
     private bool signingIn;
     private string? signInProblem;
@@ -200,12 +201,16 @@
         TabletEntry entry = await enter();
         if (disposed || current != load || version != Tablet.SessionVersion) return;
         if (entry.Screen is not (EntryScreen.Sync or EntryScreen.Home)) { Navigation.NavigateTo("/"); return; }
-        rep = entry.RepSubject!;
-        HomeView read = Tablet.ReadHome(rep);
-        if (version != Tablet.SessionVersion) { rep = null; return; }
-        home = read;
-        unsent = ReadUnsent(rep);
-        ReadItems();
+        string reading = entry.RepSubject!;
+        // Read off the UI thread, together. A newer load or a session change while reading wins.
+        Task<HomeView> readHome = Tablet.ReadHomeAsync(reading);
+        Task<(UnsentSummary?, UnsentList)> readQueue = ReadQueueAsync(reading);
+        await Task.WhenAll(readHome, readQueue);
+        if (disposed || current != load || version != Tablet.SessionVersion) return;
+        rep = reading;
+        home = await readHome;
+        (unsent, UnsentList list) = await readQueue;
+        ShowItems(list, version);
         ShowNotice();
     }
 
@@ -230,17 +235,26 @@
         await ResumeIfAskedAsync();
     });
 
-    // The count is a courtesy: a saved item that cannot be counted must never stop the rep syncing.
-    private UnsentSummary? ReadUnsent(string repSubject)
+    // The count is a courtesy: a saved item that cannot be counted must never stop the rep syncing. Read on a worker thread.
+    private async Task<UnsentSummary?> ReadUnsentAsync(string repSubject)
     {
-        try { return Tablet.ReadUnsentSummary(repSubject); }
+        try { return await Tablet.ReadUnsentSummaryAsync(repSubject); }
         catch (Exception error) when (error is InvalidDataException or IOException or Microsoft.Data.Sqlite.SqliteException or System.Text.Json.JsonException) { return null; }
     }
 
-    private int ReadWaiting(string repSubject)
+    private async Task<int> ReadWaitingAsync(string repSubject)
     {
-        try { return Tablet.CountWaitingToSend(repSubject); }
+        try { return await Tablet.CountWaitingToSendAsync(repSubject); }
         catch (Exception error) when (error is InvalidDataException or IOException or Microsoft.Data.Sqlite.SqliteException or System.Text.Json.JsonException) { return 0; }
+    }
+
+    /// <summary>The Unsent counts and list, read together off the UI thread.</summary>
+    private async Task<(UnsentSummary?, UnsentList)> ReadQueueAsync(string repSubject)
+    {
+        Task<UnsentSummary?> summary = ReadUnsentAsync(repSubject);
+        Task<UnsentList> list = ReadItemsAsync(repSubject);
+        await Task.WhenAll(summary, list);
+        return (await summary, await list);
     }
 
     private string UnsentText
@@ -257,11 +271,16 @@
 
     private async Task SyncAsync()
     {
-        if (busy || changing || disposed || rep is null) return;
+        if (busy || starting || changing || disposed || rep is null) return;
         string capturedRep = rep;
         long version = Tablet.SessionVersion;
-        // "Sending 1 of 3…" from the tap: the session check and the sign-in token come before the first report.
-        int waiting = ReadWaiting(capturedRep);
+        // "Sending 1 of 3…" from the tap: the session check and the sign-in token come before the first report. The count is read
+        // before the screen turns busy, so it never shows "Downloading your day…" first; starting stops a second tap meanwhile.
+        starting = true;
+        int waiting;
+        try { waiting = await ReadWaitingAsync(capturedRep); }
+        finally { starting = false; }
+        if (disposed) return;
         busy = true; message = null; work = null; signInNeeded = false; signInProblem = null; sending = waiting > 0 ? new(1, waiting) : null;
         Tablet.SyncNotices.Keep(capturedRep, version, null);
         // Reports arrive on this page's context, one per item, then once more when the uploads are over.
@@ -273,16 +292,25 @@
         });
         SyncOutcome outcome = await Tablet.SyncAsync(capturedRep, viewWork.Token, progress);
         if (disposed || version != Tablet.SessionVersion) return;
-        busy = false; sending = null;
-        unsent = ReadUnsent(capturedRep);
-        ReadItems();
+        // Still busy while what the Sync left is read off the UI thread, so a second tap can't start another meanwhile.
+        (UnsentSummary? left, UnsentList list) = await ReadQueueAsync(capturedRep);
+        if (disposed || version != Tablet.SessionVersion) return;
+        unsent = left;
+        ShowItems(list, version);
         // Home only when everything went; otherwise the rep stays here to read what didn't, and why.
-        if (outcome.Completed && outcome.Upload.NotSent == 0 && unsent is not { NeedsAttention: > 0 }) { Navigation.NavigateTo("/home"); return; }
+        if (outcome.Completed && outcome.Upload.NotSent == 0 && unsent is not { NeedsAttention: > 0 })
+        {
+            busy = false; sending = null;
+            Navigation.NavigateTo("/home");
+            return;
+        }
         // US-001 S3: nothing more goes until the rep signs in again, so Sign in takes Sync now's place.
         Tablet.SyncNotices.Keep(capturedRep, version, new(SyncMessages.Explain(outcome), outcome.Status == SyncStatus.SignInRequired));
+        HomeView read = await Tablet.ReadHomeAsync(capturedRep);
+        if (disposed || version != Tablet.SessionVersion) return;
+        busy = false; sending = null;
         ShowNotice();
-        home = Tablet.ReadHome(capturedRep);
-        unsent = ReadUnsent(capturedRep);
+        home = read;
     }
 
     // The entry screen's connected sign-in. Success changes the session, so this page reopens for the signed-in rep with

@@ -35,10 +35,11 @@ public sealed record SentItem(UnsentItem Item, DateTimeOffset SentUtc);
 /// references to retain shop details, but never rewrites this database.</summary>
 /// <remarks>Format 2 adds confirmed items. Format 3 adds technical refusals separately from captured payloads. Format 4 adds
 /// upload claims (T-5.2.1). Format 5 adds the rep's told records (T-8.5.1), apart from captured work so they never count as Unsent.
-/// Confirmation moves work to Sent in one transaction and also removes its fault and claim.</remarks>
+/// Format 6 keys each sent item by its shop and day, so screens read only the sent work they show. Confirmation moves work to Sent
+/// in one transaction and also removes its fault and claim.</remarks>
 public sealed partial class UnsentStore(RepWorkspace workspace)
 {
-    private const int SchemaVersion = 5;
+    private const int SchemaVersion = 6;
     private const string SentTable = """
         CREATE TABLE sent(id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('Call','Order','ScheduleChange')),
             saved_utc TEXT NOT NULL, sent_utc TEXT NOT NULL, json TEXT NOT NULL);
@@ -46,7 +47,15 @@ public sealed partial class UnsentStore(RepWorkspace workspace)
     private const string Schema = """
         CREATE TABLE work(id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('Call','Order','ScheduleChange')),
             saved_utc TEXT NOT NULL, json TEXT NOT NULL);
-        """ + SentTable + FaultTable + ClaimTable + ToldTable;
+        """ + SentTable + FaultTable + ClaimTable + ToldTable + SentKeys;
+    // Format 6: a sent Call's or order's shop and day (see SentKey). Both are empty for an item the Home record can't read, and
+    // every keyed read includes those, so each screen still sees and judges them as before.
+    private const string SentKeys = """
+        ALTER TABLE sent ADD COLUMN location_id TEXT;
+        ALTER TABLE sent ADD COLUMN work_date TEXT;
+        CREATE INDEX sent_location ON sent(location_id);
+        CREATE INDEX sent_work_date ON sent(work_date);
+        """;
 
     private const string SelectWork = """
         SELECT w.id, w.kind, w.saved_utc, w.json, f.fault, f.raw_reason, f.http_status, f.rejected_utc
@@ -67,7 +76,9 @@ public sealed partial class UnsentStore(RepWorkspace workspace)
                 SqliteEngine.EnsureSchema(connection, 3, "", upgradeFromPrevious: FaultTable);
             if ((long)version.ExecuteScalar()! == 3)
                 SqliteEngine.EnsureSchema(connection, 4, "", upgradeFromPrevious: ClaimTable);
-            SqliteEngine.EnsureSchema(connection, SchemaVersion, Schema, upgradeFromPrevious: ToldTable);
+            if ((long)version.ExecuteScalar()! == 4)
+                SqliteEngine.EnsureSchema(connection, 5, "", upgradeFromPrevious: ToldTable);
+            SqliteEngine.EnsureSchema(connection, SchemaVersion, Schema, upgradeFromPrevious: SentKeys, backfill: KeySent);
             return connection;
         }
         catch { connection.Dispose(); throw; }
@@ -161,12 +172,19 @@ public sealed partial class UnsentStore(RepWorkspace workspace)
         using SqliteTransaction transaction = connection.BeginTransaction();
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
+        command.CommandText = SelectWork + " WHERE w.id=$id";
+        command.Parameters.AddWithValue("$id", id.ToString());
+        (string? location, string? day) = (null, null);
+        using (SqliteDataReader reader = command.ExecuteReader())
+            if (reader.Read()) (location, day) = SentKey(ReadItem(reader));
         command.CommandText = """
-            INSERT INTO sent(id, kind, saved_utc, sent_utc, json) SELECT id, kind, saved_utc, $sent, json FROM work WHERE id=$id;
+            INSERT INTO sent(id, kind, saved_utc, sent_utc, json, location_id, work_date)
+                SELECT id, kind, saved_utc, $sent, json, $location, $day FROM work WHERE id=$id;
             DELETE FROM work WHERE id=$id;
             """;
-        command.Parameters.AddWithValue("$id", id.ToString());
         command.Parameters.AddWithValue("$sent", sentUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$location", (object?)location ?? DBNull.Value);
+        command.Parameters.AddWithValue("$day", (object?)day ?? DBNull.Value);
         int changed = command.ExecuteNonQuery();
         transaction.Commit();
         return changed > 0;
@@ -183,6 +201,56 @@ public sealed partial class UnsentStore(RepWorkspace workspace)
         while (reader.Read())
             items.Add(new(ReadItem(reader), DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture)));
         return items;
+    }
+
+    /// <summary>The confirmed items that may be about <paramref name="locationId"/>: those keyed to it, and every item with no key,
+    /// which the caller judges for itself. Read through the location index, not the whole history.</summary>
+    public IReadOnlyList<SentItem> ReadSent(Guid locationId)
+    {
+        using SqliteConnection connection = Open();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT id, kind, saved_utc, json, sent_utc FROM sent WHERE location_id=$location OR location_id IS NULL ORDER BY id";
+        command.Parameters.AddWithValue("$location", locationId.ToString());
+        using SqliteDataReader reader = command.ExecuteReader();
+        List<SentItem> items = [];
+        while (reader.Read())
+            items.Add(new(ReadItem(reader), DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture)));
+        return items;
+    }
+
+    /// <summary>A sent Call's or order's shop and day, when the Home record can read it (<see cref="HomeRecordReader"/>); both
+    /// null otherwise, so every keyed read still includes it.</summary>
+    private (string? LocationId, string? WorkDate) SentKey(UnsentItem item) =>
+        HomeRecordReader.ReadableCall(item, workspace.RepSubject) is { } call ? (call.LocationId.ToString(), Day(call.CalledOn))
+        : HomeRecordReader.ReadableOrder(item, workspace.RepSubject) is { } order ? (order.LocationId.ToString(), Day(order.TakenOn))
+        : (null, null);
+
+    internal static string Day(DateOnly day) => day.ToString("O", CultureInfo.InvariantCulture);
+
+    /// <summary>Keys the items already sent when a format 5 database is upgraded, in the upgrade's transaction.</summary>
+    private void KeySent(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        List<(string Id, string LocationId, string WorkDate)> keys = [];
+        using (SqliteCommand read = connection.CreateCommand())
+        {
+            read.Transaction = transaction;
+            read.CommandText = "SELECT id, kind, saved_utc, json FROM sent";
+            using SqliteDataReader reader = read.ExecuteReader();
+            while (reader.Read())
+                if (SentKey(ReadItem(reader)) is ({ } location, { } day)) keys.Add((reader.GetString(0), location, day));
+        }
+        using SqliteCommand write = connection.CreateCommand();
+        write.Transaction = transaction;
+        write.CommandText = "UPDATE sent SET location_id=$location, work_date=$day WHERE id=$id";
+        SqliteParameter id = write.Parameters.Add("$id", SqliteType.Text);
+        SqliteParameter locationId = write.Parameters.Add("$location", SqliteType.Text);
+        SqliteParameter workDate = write.Parameters.Add("$day", SqliteType.Text);
+        write.Prepare();
+        foreach ((string Id, string LocationId, string WorkDate) key in keys)
+        {
+            (id.Value, locationId.Value, workDate.Value) = (key.Id, key.LocationId, key.WorkDate);
+            write.ExecuteNonQuery();
+        }
     }
 
     /// <summary>The confirmed item with this id, as it was sent, or null. Asking never creates the database.</summary>

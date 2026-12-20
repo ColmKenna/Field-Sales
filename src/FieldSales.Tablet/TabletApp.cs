@@ -167,6 +167,14 @@ public sealed class TabletApp : IDisposable
         return new(active is null ? "No downloaded day yet" : SyncMessages.LastSynced(active.CompletedUtc, clock), store.ReadLocations());
     }
 
+    /// <summary><see cref="ReadHome"/> off the caller's thread, for screens that read while the rep is looking at them.</summary>
+    public async Task<HomeView> ReadHomeAsync(string rep, CancellationToken ct = default)
+    {
+        (ActiveSnapshot? active, IReadOnlyList<HomeLocation> locations) =
+            await new SnapshotStore(device.Workspace(rep), clock).ReadActiveLocationsAsync(ct);
+        return new(active is null ? "No downloaded day yet" : SyncMessages.LastSynced(active.CompletedUtc, clock), locations);
+    }
+
     public HomeDayRecord ReadHomeRecord(string rep) => new HomeRecordReader(device.Workspace(rep), clock).Read();
 
     // T-8.5.1: the orders whose shop the rep hasn't yet told about lines not supplied, and the rep's Told them and Undo.
@@ -278,7 +286,12 @@ public sealed class TabletApp : IDisposable
     /// <summary>The rep's Unsent count: every saved item, and how many orders are in progress or ready to send.</summary>
     public UnsentSummary ReadUnsentSummary(string rep) => new UnsentStore(device.Workspace(rep)).Summarise();
 
+    public Task<UnsentSummary> ReadUnsentSummaryAsync(string rep) => Task.Run(() => ReadUnsentSummary(rep));
+
     public IReadOnlyList<UnsentView> ReadUnsentViews(string rep) => new UnsentStore(device.Workspace(rep)).ReadViews();
+
+    public Task<IReadOnlyList<UnsentView>> ReadUnsentViewsAsync(string rep, CancellationToken ct = default) =>
+        new UnsentStore(device.Workspace(rep)).ReadViewsAsync(ct);
 
     /// <summary>Marks a reviewed In Progress order ready, without starting Sync or revalidating captured products.</summary>
     public async Task<bool> MarkReviewedOrderReadyAsync(string rep, Guid id, long expectedVersion)
@@ -300,6 +313,8 @@ public sealed class TabletApp : IDisposable
     }
 
     public int CountWaitingToSend(string rep) => WorkUploader.CountWaiting(device.Workspace(rep));
+
+    public Task<int> CountWaitingToSendAsync(string rep) => Task.Run(() => CountWaitingToSend(rep));
 
     // Prices follow the business day in Ireland, not the tablet's own time zone (WI-059 D1).
     private DateOnly PriceToday() => BusinessCalendar.Today(clock.GetUtcNow());

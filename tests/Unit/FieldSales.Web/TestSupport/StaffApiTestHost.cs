@@ -14,6 +14,7 @@ namespace FieldSales.Web.Tests;
 internal sealed class StaffApiTestHost : IDisposable
 {
     private readonly ServiceProvider _services;
+    private readonly AuthenticationCount _authentications = new();
 
     public StaffApiTestHost(HttpMessageHandler handler, string accessToken = "server-held-access-token")
     {
@@ -22,6 +23,7 @@ internal sealed class StaffApiTestHost : IDisposable
         _services = new ServiceCollection()
             .AddLogging()
             .AddSingleton(new TestAccessToken(accessToken))
+            .AddSingleton(_authentications)
             .AddAuthentication("Test")
             .AddScheme<AuthenticationSchemeOptions, TokenHandler>("Test", _ => { })
             .Services
@@ -41,6 +43,9 @@ internal sealed class StaffApiTestHost : IDisposable
 
     public IHttpContextAccessor HttpContextAccessor { get; }
 
+    /// <summary>How many times the request's authentication handler has run.</summary>
+    public int Authentications => _authentications.Value;
+
     public DirectoryApiClient CreateDirectoryClient() => new(Http, HttpContextAccessor);
 
     public CoverageApiClient CreateCoverageClient() => new(Http, HttpContextAccessor);
@@ -59,15 +64,24 @@ internal sealed class StaffApiTestHost : IDisposable
 
     private sealed record TestAccessToken(string Value);
 
+    private sealed class AuthenticationCount
+    {
+        private int _value;
+        public int Value => Volatile.Read(ref _value);
+        public void Add() => Interlocked.Increment(ref _value);
+    }
+
     private sealed class TokenHandler(
         IOptionsMonitor<AuthenticationSchemeOptions> options,
         ILoggerFactory logger,
         UrlEncoder encoder,
-        TestAccessToken token)
+        TestAccessToken token,
+        AuthenticationCount authentications)
         : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
         protected override Task<AuthenticateResult> HandleAuthenticateAsync()
         {
+            authentications.Add();
             AuthenticationProperties properties = new();
             properties.StoreTokens([new AuthenticationToken { Name = "access_token", Value = token.Value }]);
             return Task.FromResult(AuthenticateResult.Success(
