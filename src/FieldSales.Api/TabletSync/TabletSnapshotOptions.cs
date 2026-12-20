@@ -15,4 +15,9 @@ public sealed class TabletSnapshotOptions
     /// <summary>How many days back the rep's own orders carry their status to the tablet (T-7.5.1, WI-075 D1). Default 30.</summary>
     [Range(1, 365)]
     public int SentOrderDays { get; set; } = 30;
+
+    /// <summary>How many days a served snapshot is kept to judge work captured against it (upload snapshot check). Work
+    /// naming a snapshot older than this is judged against one built for the rep when it arrives. Default 30.</summary>
+    [Range(1, 365)]
+    public int ServedSnapshotDays { get; set; } = 30;
 }

@@ -11,6 +11,7 @@ using FieldSales.Api.Catalogue;
 using FieldSales.Api.Coverage;
 using FieldSales.Api.Directory;
 using FieldSales.Api.Ordering;
+using FieldSales.Api.TabletSync;
 using FieldSales.Directory.Contracts;
 using FieldSales.Quantities;
 using FieldSales.ReferenceData;
@@ -495,6 +496,9 @@ public sealed class TabletSnapshotApplication(string connectionString) : IAsyncL
     public SnapshotClock Clock { get; } = new();
     /// <summary>The staff directory the API reads rep names from (WI-069); empty and readable after each reset.</summary>
     public SnapshotStaffDirectory Staff { get; } = new();
+    /// <summary>Whether received work is judged against the rep's snapshot (upload snapshot check). Off after each reset, so
+    /// tests about what happens once work is received can send orders and Calls no snapshot holds.</summary>
+    public bool JudgeCapturedWork { get; set; }
     private WebApplicationFactory<Program>? _api;
     private OwnedCatalogReset? _reset;
     public WebApplicationFactory<Program> Api => _api ?? throw new InvalidOperationException("Snapshot application is not initialized.");
@@ -531,6 +535,10 @@ public sealed class TabletSnapshotApplication(string connectionString) : IAsyncL
                     services.AddSingleton<TimeProvider>(Clock);
                     services.RemoveAll<IStaffDirectory>();
                     services.AddSingleton<IStaffDirectory>(Staff);
+                    services.RemoveAll<ICapturedWorkCheck>();
+                    services.AddScoped<CapturedWorkCheck>();
+                    services.AddScoped<ICapturedWorkCheck>(provider => JudgeCapturedWork
+                        ? provider.GetRequiredService<CapturedWorkCheck>() : PassingCapturedWorkCheck.Instance);
                     services.PostConfigure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
                     {
                         OpenIdConnectConfiguration configuration = new() { Issuer = Issuer };
@@ -559,6 +567,7 @@ public sealed class TabletSnapshotApplication(string connectionString) : IAsyncL
         await (_reset ?? throw new InvalidOperationException("Snapshot schema is not initialized.")).ResetAsync();
         Roles.Reset();
         Staff.Reset();
+        JudgeCapturedWork = false;
         Clock.UtcNow = SnapshotClock.Start;
     }
 

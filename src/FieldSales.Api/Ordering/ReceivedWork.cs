@@ -64,6 +64,9 @@ public sealed class ReceivedOrder
 
     public const int MaximumHoldNoteLength = 500;
     public const int MaximumRejectionReasonLength = 200;
+    /// <summary>Who an order held as it was received (upload snapshot check) reads as held by. Not a staff subject, so it
+    /// shows as written.</summary>
+    public const string ReceiveCheckActor = "Automatic price check";
 
     /// <summary>Head office's internal note on why the order was held; never shown to the rep or customer. Kept after the order is
     /// released or rejected, as the record of the hold.</summary>

@@ -24,7 +24,8 @@ public static class TabletSyncEndpoints
     }
 
     // The snapshot is always the caller's own; no request field can name another rep.
-    private static async Task<IResult> GetSnapshotAsync(HttpContext http, TabletSnapshotBuilder builder, CancellationToken ct)
+    private static async Task<IResult> GetSnapshotAsync(HttpContext http, TabletSnapshotBuilder builder, ServedSnapshots served,
+        CancellationToken ct)
     {
         IReadOnlyList<int>? accepted = SnapshotContract.ParseAcceptedMajors(
             http.Request.Headers[SnapshotContract.AcceptedMajorsHeader].ToString());
@@ -39,6 +40,8 @@ public static class TabletSyncEndpoints
                 statusCode: StatusCodes.Status406NotAcceptable);
 
         TabletSnapshot snapshot = await builder.BuildAsync(http.User.GetStaffSubject()!, ct);
+        // Recorded before it is sent, so whatever the rep captures with it is judged against it (upload snapshot check).
+        await served.RecordAsync(snapshot, ct);
         // Built completely before the response starts, so a failure never sends part of a snapshot.
         byte[] plain = JsonSerializer.SerializeToUtf8Bytes(snapshot, SnapshotContract.JsonOptions);
         byte[] gzip = Compress(plain);

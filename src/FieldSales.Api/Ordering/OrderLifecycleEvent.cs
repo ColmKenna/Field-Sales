@@ -1,7 +1,8 @@
 namespace FieldSales.Api.Ordering;
 
-/// <summary>Why an order moved in its lifecycle.</summary>
-public enum OrderLifecycleCause { TabletUpload, CutOff, HeadOffice }
+/// <summary>Why an order moved in its lifecycle. <see cref="ReceiveCheck"/> is the hold an order is given as it is received when a
+/// price isn't one its snapshot offered (upload snapshot check).</summary>
+public enum OrderLifecycleCause { TabletUpload, CutOff, HeadOffice, ReceiveCheck }
 
 /// <summary>One step an order took in its lifecycle, kept for audit (T-7.1.1). Events are only ever appended: the
 /// database refuses to change or remove one.</summary>
@@ -28,6 +29,15 @@ public sealed class OrderLifecycleEvent
     {
         OrderId = order.Id, Sequence = FirstSequence, FromStatus = null, ToStatus = OrderLifecycleStatus.Pending,
         Cause = OrderLifecycleCause.TabletUpload, OccurredUtc = order.ReceivedUtc
+    };
+
+    /// <summary>The hold an order is given as it is received (upload snapshot check), straight after its entry into
+    /// Pending.</summary>
+    public static OrderLifecycleEvent HeldOnReceipt(ReceivedOrder order) => new()
+    {
+        OrderId = order.Id, Sequence = FirstSequence + 1, FromStatus = OrderLifecycleStatus.Pending, ToStatus = OrderLifecycleStatus.Held,
+        Cause = OrderLifecycleCause.ReceiveCheck,
+        OccurredUtc = order.HeldUtc ?? throw new InvalidOperationException($"Order {order.Id} hasn't been held.")
     };
 
     /// <summary>The order's acceptance at its cut-off, after its last recorded step.</summary>
