@@ -265,6 +265,44 @@ public sealed class CapturedWorkCheckTests(TabletSnapshotFixture fixture) : ICla
     }
 
     [Fact]
+    public async Task Should_HoldTheForgedOrderAtItsCutOff_When_ItWasReceivedBeforeUploadsWereChecked()
+    {
+        // The finding's forged order, as it arrived before the fix: received unjudged and Pending. At its cut-off it is
+        // judged by the same check and held for head office, never released to the warehouse. A genuine order from the same
+        // time is accepted as before.
+        World world = await WorldAsync();
+        TabletSnapshot morning = await _app.SyncAsync("colm");
+        TabletSnapshot forged = morning with
+        {
+            Manifest = morning.Manifest with { BuiltUtc = new DateTimeOffset(2026, 9, 20, 0, 0, 0, TimeSpan.Zero) }
+        };
+        TabletOrder forgedOrder = Order(forged, world.Murphys, world.Restricted, 0.00m);
+        TabletOrder genuine = Order(morning, world.Hickeys, world.SunLotion, 12.50m);
+        _app.JudgeCapturedWork = false;
+        using (HttpResponseMessage first = await UploadAsync(forgedOrder))
+        using (HttpResponseMessage second = await UploadAsync(genuine))
+            Assert.Equal((HttpStatusCode.Created, HttpStatusCode.Created), (first.StatusCode, second.StatusCode));
+        _app.JudgeCapturedWork = true;
+        await using (AsyncServiceScope scope = _app.Api.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<OrderingDbContext>().Orders.ExecuteUpdateAsync(set => set
+                .SetProperty(order => order.ReceiveCheckedUtc, (DateTimeOffset?)null)
+                .SetProperty(order => order.DueUtc, _app.Clock.GetUtcNow().AddMinutes(-1)));
+
+        OrderAcceptanceRun run;
+        await using (AsyncServiceScope scope = _app.Api.Services.CreateAsyncScope())
+            run = await scope.ServiceProvider.GetRequiredService<OrderAcceptance>().RunAsync(CancellationToken.None);
+
+        Assert.Equal(new OrderAcceptanceRun(0, 1, 0, 0, Held: 1), run);
+        ReceivedOrder held = await OrderAsync(forgedOrder.Id);
+        Assert.Equal((OrderLifecycleStatus.Held, ReceivedOrder.CutOffCheckActor), (held.Status, held.HeldBy));
+        Assert.Contains("wasn't in the rep's snapshot", held.HoldNote);
+        Assert.Equal(OrderLifecycleStatus.Accepted, (await OrderAsync(genuine.Id)).Status);
+        await using AsyncServiceScope check = _app.Api.Services.CreateAsyncScope();
+        Assert.Equal([genuine.Id], await check.ServiceProvider.GetRequiredService<OrderingDbContext>().ReleaseRequests.AsNoTracking()
+            .Select(release => release.OrderId).ToArrayAsync());
+    }
+
+    [Fact]
     public async Task Should_ConfirmAlreadyReceived_When_AReceivedOrderIsResentAfterItsShopAndSnapshotAreGone()
     {
         // A lost confirmation is answered from the ledger, never judged again against what has changed since.

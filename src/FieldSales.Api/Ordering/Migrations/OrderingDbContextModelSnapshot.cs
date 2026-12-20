@@ -479,6 +479,9 @@ namespace FieldSales.Api.Ordering.Migrations
                     b.Property<Guid>("OrderedById")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("ReceiveCheckedUtc")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<DateTimeOffset>("ReceivedUtc")
                         .HasColumnType("datetimeoffset");
 

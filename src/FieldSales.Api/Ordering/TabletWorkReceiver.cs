@@ -52,7 +52,7 @@ public sealed class TabletWorkReceiver(OrderingDbContext db, TimeProvider clock,
             if (verdict.Outcome == CapturedWorkOutcome.Held)
             {
                 // Held in the same transaction as its receipt, so the cut-off never sees it Pending (upload snapshot check).
-                received.Hold(verdict.Detail!, ReceivedOrder.ReceiveCheckActor, now);
+                received.Hold($"Held as received. {verdict.Detail}", ReceivedOrder.ReceiveCheckActor, now);
                 db.OrderLifecycleEvents.Add(OrderLifecycleEvent.HeldOnReceipt(received));
             }
             return Task.CompletedTask;

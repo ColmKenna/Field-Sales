@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using FieldSales.Api.Catalogue;
 using FieldSales.Api.Ordering;
+using FieldSales.Api.TabletSync;
 using FieldSales.Ordering.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,7 +17,7 @@ namespace FieldSales.Api.Tests;
 [Trait("Category", "Integration")]
 [Trait("Requires", "SqlServer")]
 [Trait("Area", "Ordering")]
-public sealed class OrderAcceptanceTests(SqlServerFixture sql)
+public sealed partial class OrderAcceptanceTests(SqlServerFixture sql)
 {
     private const string Owner = "OrderAcceptance";
 
@@ -260,6 +261,7 @@ public sealed class OrderAcceptanceTests(SqlServerFixture sql)
         services.AddScoped<OrderAnnotations>();
         services.AddScoped<IOrderProductAvailability, CatalogueOrderProductAvailability>();
         services.AddScoped<OrderAcceptanceRecords>();
+        services.AddSingleton<ICapturedWorkCheck>(PassingCapturedWorkCheck.Instance);
         services.AddScoped<OrderAcceptance>();
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }

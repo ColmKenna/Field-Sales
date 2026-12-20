@@ -1,9 +1,11 @@
+using FieldSales.Api.TabletSync;
 using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Api.Ordering;
 
-/// <summary>What one acceptance run did.</summary>
-public sealed record OrderAcceptanceRun(int Scheduled, int Accepted, int AlreadyAccepted, int Failed);
+/// <summary>What one acceptance run did. <paramref name="Held"/> counts orders received before uploads were checked that the
+/// check held at their cut-off instead of accepting.</summary>
+public sealed record OrderAcceptanceRun(int Scheduled, int Accepted, int AlreadyAccepted, int Failed, int Held = 0);
 
 /// <summary>Accepts every Pending order whose cut-off has passed, without a person (T-7.1.1, BR-NEW-009).</summary>
 /// <remarks>
@@ -12,10 +14,15 @@ public sealed record OrderAcceptanceRun(int Scheduled, int Accepted, int Already
 /// both their cut-off and the time they were actually accepted. Runs may overlap: an order is accepted only from Pending,
 /// and an order has one acceptance step and one release, so a second run finds it already accepted. What else is recorded with an
 /// acceptance (removed lines, the release and the order's notes) is <see cref="OrderAcceptanceRecords"/>.
+/// <para>An order received before uploads were judged against the rep's snapshot (it has no <c>ReceiveCheckedUtc</c>) is judged
+/// here first, by the same check. Anything the check would have refused or held at receipt holds it for head office instead of
+/// releasing it to the warehouse: it was already received, so it can't be refused.</para>
 /// </remarks>
-public sealed class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cutOffs, OrderAcceptanceRecords records, TimeProvider clock,
-    ILogger<OrderAcceptance> logger)
+public sealed class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cutOffs, OrderAcceptanceRecords records, ICapturedWorkCheck check,
+    TimeProvider clock, ILogger<OrderAcceptance> logger)
 {
+    private enum Outcome { Accepted, AlreadyDone, Held }
+
     public async Task<OrderAcceptanceRun> RunAsync(CancellationToken ct)
     {
         DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
@@ -29,13 +36,17 @@ public sealed class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cu
         List<Guid> due = await db.Orders.AsNoTracking()
             .Where(order => order.Status == OrderLifecycleStatus.Pending && order.DueUtc <= now)
             .OrderBy(order => order.DueUtc).ThenBy(order => order.Id).Select(order => order.Id).ToListAsync(ct);
-        int accepted = 0, already = 0, failed = 0;
+        int accepted = 0, already = 0, failed = 0, held = 0;
         foreach (Guid id in due)
         {
             try
             {
-                if (await AcceptAsync(id, now, ct)) accepted++;
-                else already++;
+                switch (await AcceptAsync(id, now, ct))
+                {
+                    case Outcome.Accepted: accepted++; break;
+                    case Outcome.Held: held++; break;
+                    default: already++; break;
+                }
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
@@ -45,18 +56,27 @@ public sealed class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cu
             finally { db.ChangeTracker.Clear(); }
         }
         if (due.Count > 0)
-            logger.LogInformation("Acceptance at {RunUtc}: {Accepted} accepted, {AlreadyAccepted} already accepted, {Failed} failed.",
-                now, accepted, already, failed);
-        return new OrderAcceptanceRun(scheduled, accepted, already, failed);
+            logger.LogInformation("Acceptance at {RunUtc}: {Accepted} accepted, {AlreadyAccepted} already accepted, {Held} held by the upload check, {Failed} failed.",
+                now, accepted, already, held, failed);
+        return new OrderAcceptanceRun(scheduled, accepted, already, failed, held);
     }
 
-    // True when this run accepted the order; false when another run already had.
-    private async Task<bool> AcceptAsync(Guid id, DateTimeOffset now, CancellationToken ct)
+    private async Task<Outcome> AcceptAsync(Guid id, DateTimeOffset now, CancellationToken ct)
     {
         ReceivedOrder order = await db.Orders.SingleAsync(item => item.Id == id, ct);
-        if (order.Status != OrderLifecycleStatus.Pending) return false;
-        string body = await db.ReceivedWork.AsNoTracking().Where(work => work.Id == id).Select(work => work.Body).SingleAsync(ct);
+        if (order.Status != OrderLifecycleStatus.Pending) return Outcome.AlreadyDone;
+        var work = await db.ReceivedWork.AsNoTracking().Where(item => item.Id == id)
+            .Select(item => new { item.Body, item.RepSubject }).SingleAsync(ct);
+        string body = work.Body;
         int last = await db.OrderLifecycleEvents.Where(step => step.OrderId == id).MaxAsync(step => (int?)step.Sequence, ct) ?? 0;
+
+        if (order.ReceiveCheckedUtc is null)
+        {
+            CapturedWorkVerdict verdict = await check.CheckOrderAsync(work.RepSubject, OrderReleaseRequest.Captured(order, body), ct);
+            order.MarkReceiveChecked(now);
+            if (verdict.Outcome != CapturedWorkOutcome.Passed)
+                return await HoldAsync(order, verdict, last, now, ct);
+        }
 
         order.Accept(now);
         db.OrderLifecycleEvents.Add(OrderLifecycleEvent.Accepted(order, last));
@@ -68,7 +88,7 @@ public sealed class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cu
         }
         catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || SqlServerErrors.IsUniqueViolation(error))
         {
-            return false; // Another run accepted it first.
+            return Outcome.AlreadyDone; // Another run accepted it first.
         }
         if (release is null)
             logger.LogInformation("Order {OrderId} accepted at {AcceptedUtc} for its {CutOffUtc} cut-off with every line removed; nothing is sent.",
@@ -76,6 +96,30 @@ public sealed class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cu
         else
             logger.LogInformation("Order {OrderId} accepted at {AcceptedUtc} for its {CutOffUtc} cut-off; release {ReleaseId} is waiting to be sent.",
                 id, order.AcceptedUtc, order.DueUtc, release.Id);
-        return true;
+        return Outcome.Accepted;
+    }
+
+    // Holds, rather than releases, an order the check finds fault with. A Location or product outside the rep's snapshot would
+    // have been refused at receipt; a price it never offered would have been held. Either way head office decides now.
+    private async Task<Outcome> HoldAsync(ReceivedOrder order, CapturedWorkVerdict verdict, int last, DateTimeOffset now,
+        CancellationToken ct)
+    {
+        string advice = verdict.Outcome == CapturedWorkOutcome.Refused
+            ? " Reject it unless the rep was entitled to it."
+            : "";
+        order.Hold($"Held at its cut-off. {verdict.Detail} It was received before uploads were checked against the rep's snapshot.{advice}",
+            ReceivedOrder.CutOffCheckActor, now);
+        db.OrderLifecycleEvents.Add(OrderLifecycleEvent.HeldAtCutOff(order, last));
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || SqlServerErrors.IsUniqueViolation(error))
+        {
+            return Outcome.AlreadyDone; // Another run decided it first.
+        }
+        logger.LogWarning("Order {OrderId}, received before uploads were checked, was held at its {CutOffUtc} cut-off: {Detail}",
+            order.Id, order.DueUtc, verdict.Detail);
+        return Outcome.Held;
     }
 }
