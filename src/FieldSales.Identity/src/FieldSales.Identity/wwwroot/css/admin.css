@@ -474,11 +474,16 @@ body.collapsed .main {
     pointer-events: none;
     z-index: var(--z-tooltip);
     opacity: 0;
-    transition: opacity .12s ease;
+    visibility: hidden;
+    transition: opacity .12s ease, visibility .12s;
 }
 
+/* A shown tip takes the pointer, so it can be hovered without vanishing (WCAG 2.2 SC 1.4.13). A hidden one is
+   visibility: hidden, so a screen reader doesn't find a stale tip at the end of the page. */
 .tip.show {
     opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
 }
 
 .tip::before {

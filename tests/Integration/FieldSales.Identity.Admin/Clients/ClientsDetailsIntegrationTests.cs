@@ -156,6 +156,8 @@ public class ClientsDetailsIntegrationTests : IDisposable
         IElement? backLink = document.QuerySelector("a.back-link");
         Assert.NotNull(backLink);
         Assert.Contains("Back to list", backLink!.TextContent);
+        // WCAG 2.2 SC 1.1.1: the arrow is decoration; the link's name is its text.
+        Assert.Equal("true", backLink.QuerySelector("svg")?.GetAttribute("aria-hidden"));
     }
 
     [Fact]
