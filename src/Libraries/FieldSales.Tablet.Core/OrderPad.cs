@@ -24,7 +24,14 @@ public sealed class OrderPad
     /// <summary>The top-level categories.</summary>
     public IReadOnlyList<OrderPadCategory> Categories { get; }
 
-    public static OrderPad Build(IEnumerable<PadCategory> categories, IEnumerable<ProductSearchResult> products)
+    public static OrderPad Build(IEnumerable<PadCategory> categories, IEnumerable<ProductSearchResult> products) =>
+        Build(categories, products.Select(product =>
+            (product, LocationSearchIndex.Normalize(product.Name), LocationSearchIndex.Normalize(product.Code))));
+
+    /// <summary>Builds the pad from products whose name and code are already normalized (<see cref="ProductSearchIndex"/> keeps
+    /// them), so they aren't normalized again to sort.</summary>
+    internal static OrderPad Build(IEnumerable<PadCategory> categories,
+        IEnumerable<(ProductSearchResult Product, string Name, string Code)> products)
     {
         Dictionary<Guid, PadCategory> byId = [];
         foreach (PadCategory category in categories) byId[category.Id] = category;
@@ -58,8 +65,8 @@ public sealed class OrderPad
                     .OrderBy(child => LocationSearchIndex.Normalize(child.Name), StringComparer.Ordinal).ThenBy(child => child.Id).ToArray()
                 : [];
             ProductSearchResult[] here = direct.TryGetValue(category.Id, out var mine)
-                ? mine.OrderBy(product => LocationSearchIndex.Normalize(product.Name), StringComparer.Ordinal)
-                    .ThenBy(product => LocationSearchIndex.Normalize(product.Code), StringComparer.Ordinal).ThenBy(product => product.Id).ToArray()
+                ? mine.OrderBy(row => row.Name, StringComparer.Ordinal).ThenBy(row => row.Code, StringComparer.Ordinal)
+                    .ThenBy(row => row.Product.Id).Select(row => row.Product).ToArray()
                 : [];
             int beneath = here.Length + subcategories.Sum(child => child.Beneath);
             if (beneath > 0) built[category.Id] = new(category.Id, category.Name, breadcrumbs[category.Id], beneath, subcategories, here);
@@ -83,13 +90,13 @@ public sealed class OrderPad
         return (roots, children);
     }
 
-    private static Dictionary<Guid, List<ProductSearchResult>> GroupProducts(IEnumerable<ProductSearchResult> products,
-        Dictionary<Guid, PadCategory> byId)
+    private static Dictionary<Guid, List<(ProductSearchResult Product, string Name, string Code)>> GroupProducts(
+        IEnumerable<(ProductSearchResult Product, string Name, string Code)> products, Dictionary<Guid, PadCategory> byId)
     {
-        Dictionary<Guid, List<ProductSearchResult>> direct = [];
-        foreach (ProductSearchResult product in products)
-            if (product.CategoryId is Guid category && byId.ContainsKey(category))
-                (direct.TryGetValue(category, out var list) ? list : direct[category] = []).Add(product);
+        Dictionary<Guid, List<(ProductSearchResult Product, string Name, string Code)>> direct = [];
+        foreach (var row in products)
+            if (row.Product.CategoryId is Guid category && byId.ContainsKey(category))
+                (direct.TryGetValue(category, out var list) ? list : direct[category] = []).Add(row);
         return direct;
     }
 }

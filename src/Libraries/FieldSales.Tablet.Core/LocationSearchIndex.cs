@@ -30,14 +30,20 @@ public sealed class LocationSearchIndex
 
     public HomeLocation? Find(Guid id) => rows.FirstOrDefault(row => row.Location.Id == id).Location;
 
+    /// <summary>The text as search and sorting compare it: upper case, without accents, with curly apostrophes made straight.</summary>
     internal static string Normalize(string value)
     {
-        StringBuilder result = new();
-        foreach (Rune rune in value.Normalize(NormalizationForm.FormD).EnumerateRunes())
+        // Most names are plain ASCII, which has no accents or curly quotes to fold.
+        if (Ascii.IsValid(value)) return value.ToUpperInvariant();
+        string decomposed = value.Normalize(NormalizationForm.FormD);
+        StringBuilder result = new(decomposed.Length);
+        Span<char> utf16 = stackalloc char[2];
+        foreach (Rune rune in decomposed.EnumerateRunes())
         {
             UnicodeCategory category = Rune.GetUnicodeCategory(rune);
             if (category is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark) continue;
-            result.Append(rune.Value is 0x2018 or 0x2019 ? "'" : Rune.ToUpperInvariant(rune).ToString());
+            if (rune.Value is 0x2018 or 0x2019) result.Append('\'');
+            else result.Append(utf16[..Rune.ToUpperInvariant(rune).EncodeToUtf16(utf16)]);
         }
         return result.ToString();
     }
