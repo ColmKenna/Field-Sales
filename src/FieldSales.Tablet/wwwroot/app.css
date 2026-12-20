@@ -91,6 +91,9 @@ a { color: var(--brand); }
 .locations .location { box-sizing: border-box; height: 64px; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 0 16px; border-bottom: 1px solid var(--line); overflow: hidden; }
 .locations .location span { color: var(--muted); font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* WCAG 2.2 SC 2.4.1: the first focus stop skips the app bar; it shows only while it has focus. */
+.skip-link { position: absolute; left: 8px; top: -200px; z-index: 30; padding: 12px 16px; background: var(--surface); color: var(--ink); font-weight: 600; }
+.skip-link:focus { top: 8px; }
 #blazor-error-ui { display: none; position: fixed; bottom: 0; left: 0; right: 0; padding: 12px 24px; background: #fff3cd; }
 
 .shop-search, .shop-detail { padding-bottom: 64px; }
@@ -123,7 +126,15 @@ a { color: var(--brand); }
 .recent-list li + li { border-top: 1px solid var(--line); }
 .recent-list a { display: block; padding: 12px 0; min-height: 44px; color: var(--ink); text-decoration: none; }
 
-.new-order { padding-bottom: 120px; }
+/* WCAG 2.2 SC 2.4.11: the fixed order footer never hides the control that has focus. Pages that show it reserve its height
+   at the end, and a control scrolled into view by focus stops above it. The footer's actions wrap on narrow screens. */
+:root { --footer-clearance: 120px; --footer-clearance-wrapped: 220px; }
+html:has(.order-footer) { scroll-padding-bottom: calc(var(--footer-clearance) + 16px); }
+.new-order, .record-call, .saved-call { padding-bottom: var(--footer-clearance); }
+@media (max-width: 600px) {
+    html:has(.order-footer) { scroll-padding-bottom: calc(var(--footer-clearance-wrapped) + 16px); }
+    .new-order, .record-call, .saved-call { padding-bottom: var(--footer-clearance-wrapped); }
+}
 .new-order h1 { margin-top: 24px; }
 .order-shop { margin: 0 0 16px; color: var(--muted); }
 .product-results { list-style: none; margin: 16px 0 0; padding: 0; background: var(--surface); }
@@ -215,10 +226,6 @@ p.rep-flag-set { font-weight: 600; overflow-wrap: anywhere; }
 .pad-on-order { font-weight: 600; }
 .pad-add { min-height: 56px; min-width: 96px; }
 .pad-product .add-line { flex-basis: 100%; margin-top: 8px; }
-/* The fixed footer's two actions wrap on narrow screens; keep the last captured line above them. */
-@media (max-width: 600px) {
-    .new-order { padding-bottom: 220px; }
-}
 
 /* WI-046 (T-5.2.1): changing, reopening and deleting an unsent order. */
 button.danger { background: var(--surface); color: var(--alert); border-color: var(--alert); }

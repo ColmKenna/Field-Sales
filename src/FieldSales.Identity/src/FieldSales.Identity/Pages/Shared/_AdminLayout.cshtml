@@ -23,6 +23,7 @@
         }
     })();
 </script>
+<a class="skip-link" href="#main">Skip to main content</a>
 
 <!-- ===== Sidebar ===== -->
 @if (User.IsInRole(Config.SysAdminRole))
@@ -169,7 +170,7 @@
 </header>
 
 <!-- ===== Main ===== -->
-<main class="main">
+<main class="main" id="main" tabindex="-1">
     @RenderBody()
 </main>
 

@@ -270,7 +270,7 @@ internal sealed class TabletTestRenderer(IServiceProvider services, ILoggerFacto
         return null;
     }
 
-    /// <summary>The rendered tree as HTML-like markup, child components inlined and event handlers left out, for checks on
+    /// <summary>The rendered tree as HTML-like markup, child components inlined and event handlers and Blazor's own flags left out, for checks on
     /// structure such as which elements sit inside a list.</summary>
     public string Markup(int id)
     {
@@ -293,6 +293,7 @@ internal sealed class TabletTestRenderer(IServiceProvider services, ILoggerFacto
                         {
                             if (frames[child].AttributeValue is MulticastDelegate or EventCallback) continue;
                             if (frames[child].AttributeEventHandlerId != 0) continue;
+                            if (frames[child].AttributeName.StartsWith("__internal_", StringComparison.Ordinal)) continue;
                             html.Append(' ').Append(frames[child].AttributeName).Append("=\"").Append(frames[child].AttributeValue).Append('"');
                         }
                         html.Append('>');

@@ -32,6 +32,20 @@ public class AdminLayoutNavigationTests : IClassFixture<AdminWebFactory>
         return activeItems[0].GetAttribute("data-tip");
     }
 
+    [Fact] // WCAG 2.2 SC 2.4.1: the first Tab stop skips the sidebar and header to the page's own content.
+    public async Task Get_AnyAdminPage_OffersASkipLinkToMainBeforeTheSidebar()
+    {
+        IDocument document = await GetDocumentAsync(await _client.GetAsync("/Admin/Clients"));
+
+        IElement first = document.Body!.QuerySelectorAll("a[href], button, input, select, textarea, [tabindex]")
+            .First(element => element.GetAttribute("tabindex") != "-1");
+        Assert.Equal("skip-link", first.ClassName);
+        Assert.Equal("#main", first.GetAttribute("href"));
+        Assert.Equal("Skip to main content", first.TextContent.Trim());
+        IElement main = Assert.Single(document.QuerySelectorAll("main#main"));
+        Assert.Equal("-1", main.GetAttribute("tabindex"));
+    }
+
     [Fact]
     public async Task Get_ClientsListPage_HighlightsClientsNavItem()
     {

@@ -407,6 +407,28 @@ body.collapsed .header {
     background: #fdf0ef;
 }
 
+/* ============ Skip link and focus clearance ============ */
+/* WCAG 2.2 SC 2.4.1: the first Tab stop skips the sidebar and header; it shows only while it has focus. */
+.skip-link {
+    position: absolute;
+    left: 8px;
+    top: -200px;
+    z-index: calc(var(--z-tooltip) + 1);
+    padding: 12px 16px;
+    background: var(--bg);
+    color: var(--ink);
+    font-weight: 600;
+}
+
+.skip-link:focus {
+    top: 8px;
+}
+
+/* WCAG 2.2 SC 2.4.11: a control scrolled into view by focus or a fragment link stops below the fixed header. */
+html {
+    scroll-padding-top: calc(var(--header-h) + 16px);
+}
+
 /* ============ Main ============ */
 .main {
     margin-left: var(--sidebar-w);

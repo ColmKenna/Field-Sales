@@ -71,3 +71,34 @@ public sealed class TabletFocusRingTests
         Contrast.AtLeast(Contrast.NonText, halo, App.Token("--brand"), "Halo on the app bar");
     }
 }
+
+/// <summary>The tablet's skip link (WCAG 2.2 SC 2.4.1) and the room kept above its fixed order footer, so a focused
+/// control is never hidden behind it (SC 2.4.11).</summary>
+public sealed class TabletFocusClearanceTests
+{
+    private static readonly Stylesheet App = Stylesheet.Load("src/FieldSales.Tablet/wwwroot/app.css");
+
+    [Theory]
+    [InlineData(".new-order")]
+    [InlineData(".record-call")]
+    [InlineData(".saved-call")]
+    public void Should_ReserveTheFootersHeightAtTheEnd_When_APageShowsTheOrderFooter(string page) =>
+        Assert.Equal(["var(--footer-clearance)", "var(--footer-clearance-wrapped)"], App.DeclaredAll(page, "padding-bottom"));
+
+    [Fact]
+    public void Should_StopScrollingAboveTheFooter_When_FocusMovesToAControl()
+    {
+        Assert.Equal("fixed", App.Value(".order-footer", "position"));
+        Assert.Equal(["calc(var(--footer-clearance) + 16px)", "calc(var(--footer-clearance-wrapped) + 16px)"],
+            App.DeclaredAll("html:has(.order-footer)", "scroll-padding-bottom"));
+        Assert.True(int.Parse(App.Token("--footer-clearance-wrapped").TrimEnd('p', 'x')) > int.Parse(App.Token("--footer-clearance").TrimEnd('p', 'x')));
+    }
+
+    [Fact]
+    public void Should_ShowTheSkipLinkOnlyWhileFocused_When_ItIsReadable()
+    {
+        Assert.StartsWith("-", App.Value(".skip-link", "top"));
+        Assert.Equal("8px", App.Value(".skip-link:focus", "top"));
+        Contrast.AtLeast(Contrast.Text, App.Value(".skip-link", "color"), App.Value(".skip-link", "background"), "Skip link");
+    }
+}

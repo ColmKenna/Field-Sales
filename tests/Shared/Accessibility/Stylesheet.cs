@@ -43,6 +43,16 @@ internal sealed partial class Stylesheet
     public string Value(string selector, string property) =>
         Find(selector, property) ?? throw new KeyNotFoundException($"No {property} for {selector}");
 
+    /// <summary>The value of <paramref name="property"/> as written, <c>var()</c> references kept, for rules that must be
+    /// tied to a token rather than to the number it holds today.</summary>
+    public string Declared(string selector, string property) =>
+        DeclaredAll(selector, property).LastOrDefault() ?? throw new KeyNotFoundException($"No {property} for {selector}");
+
+    /// <summary>Every value of <paramref name="property"/> as written, in source order: the base rule first, then any
+    /// <c>@media</c> overrides.</summary>
+    public IReadOnlyList<string> DeclaredAll(string selector, string property) =>
+        [.. Declarations(selector).Where(pair => pair.Key == property).Select(pair => pair.Value)];
+
     public string? Find(string selector, string property) =>
         Declarations(selector).LastOrDefault(pair => pair.Key == property).Value is { } value ? Resolve(value) : null;
 
