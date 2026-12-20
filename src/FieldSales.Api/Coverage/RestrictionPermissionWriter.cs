@@ -17,18 +17,22 @@ public sealed class RestrictionPermissionWriter(CatalogueDbContext db)
             is [var entry] ? entry : null;
 
     /// <summary>Applies the same change to each selected rep in order, reading the group, the current grants and the
-    /// latest changes once. The first rep whose permission changed, or who can't take the change, refuses the batch;
-    /// the caller's transaction then rolls back every rep saved before it.</summary>
+    /// latest changes once. All selections are validated before any entity is staged, then persisted in a single
+    /// <see cref="DbContext.SaveChangesAsync(CancellationToken)"/> call within the caller's transaction.</summary>
     /// <returns>The appended changes in selection order, or null when the Restriction Group does not exist.</returns>
     public async Task<IReadOnlyList<RestrictionPermissionChange>?> ApplyManyAsync(RestrictionPermissionChangeKind change,
         IReadOnlyList<PermissionSelection> selections, Guid restrictionGroupId, HistoryStaffSnapshot staff,
         DateTimeOffset changedAt, string? reason, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(selections);
         if (db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("Restriction permission changes require the caller's write transaction.");
         var group = await db.RestrictionGroups.SingleOrDefaultAsync(item => item.Id == restrictionGroupId, ct);
         if (group is null) return null;
+        if (selections.Count == 0) return [];
         string[] reps = selections.Select(selection => selection.RepSubject).ToArray();
+        if (reps.Distinct(StringComparer.Ordinal).Count() != reps.Length)
+            throw new CoverageValidationException("Reps", "Select each rep only once.");
         var current = await db.RestrictionPermissions
             .Where(item => item.RestrictionGroupId == restrictionGroupId && reps.Contains(item.RepSubject))
             .ToDictionaryAsync(item => item.RepSubject, StringComparer.Ordinal, ct);
@@ -36,7 +40,9 @@ public sealed class RestrictionPermissionWriter(CatalogueDbContext db)
                 .Where(item => item.RestrictionGroupId == restrictionGroupId && reps.Contains(item.RepSubject)))
             .Select(item => new { item.RepSubject, item.Id })
             .ToDictionaryAsync(item => item.RepSubject, item => item.Id, StringComparer.Ordinal, ct);
-        List<RestrictionPermissionChange> entries = [];
+        List<RestrictionPermissionChange> entries = new(selections.Count);
+        List<RestrictionPermission> grantsToAdd = [];
+        List<RestrictionPermission> grantsToRemove = [];
         foreach (var selection in selections)
         {
             var held = current.GetValueOrDefault(selection.RepSubject);
@@ -48,12 +54,16 @@ public sealed class RestrictionPermissionWriter(CatalogueDbContext db)
             if (change == RestrictionPermissionChangeKind.Granted && group.IsArchived)
                 throw new CoverageValidationException("RestrictionGroupId", "Choose an active Restriction Group.");
             var entry = RestrictionPermissionChange.Capture(change, selection.RepSubject, group, staff, changedAt, reason);
-            db.RestrictionPermissionChanges.Add(entry);
-            if (held is null) db.RestrictionPermissions.Add(RestrictionPermission.Grant(entry.RepSubject, group.Id));
-            else db.RestrictionPermissions.Remove(held);
-            // One save per rep: a later rep's refusal rolls back the whole transaction, saved reps included.
-            await db.SaveChangesAsync(ct);
             entries.Add(entry);
+            if (held is null) grantsToAdd.Add(RestrictionPermission.Grant(entry.RepSubject, group.Id));
+            else grantsToRemove.Add(held);
+        }
+        if (entries.Count > 0)
+        {
+            db.RestrictionPermissionChanges.AddRange(entries);
+            if (grantsToAdd.Count > 0) db.RestrictionPermissions.AddRange(grantsToAdd);
+            if (grantsToRemove.Count > 0) db.RestrictionPermissions.RemoveRange(grantsToRemove);
+            await db.SaveChangesAsync(ct);
         }
         return entries;
     }

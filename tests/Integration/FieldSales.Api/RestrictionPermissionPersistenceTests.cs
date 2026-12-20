@@ -21,6 +21,7 @@ public sealed class RestrictionPermissionPersistenceTests(CatalogueTestDatabase 
     private static readonly DateTimeOffset At = new(2026, 9, 15, 15, 2, 30, TimeSpan.FromHours(1));
     private static readonly HistoryStaffSnapshot Staff = new("niamh", [
         new("niamh", "Niamh Byrne", [BusinessRoles.SalesManager, BusinessRoles.HeadOfficeUser], true),
+        new("aoife", "Aoife", [BusinessRoles.FieldSalesperson], true),
         new("colm", "Colm", [BusinessRoles.FieldSalesperson], true)]);
     private bool _initialized;
 
@@ -172,6 +173,43 @@ public sealed class RestrictionPermissionPersistenceTests(CatalogueTestDatabase 
         var entries = await restarted.RestrictionPermissionChanges.AsNoTracking().OrderBy(row => row.Sequence).ToArrayAsync();
         Assert.Equal([granted.Id, removed.Id], entries.Select(row => row.Id));
         Assert.All(entries, row => Assert.Equal((group.Id, "Pharmacy-only medicines"), (row.RestrictionGroupId, row.RestrictionGroupName)));
+    }
+
+    [Fact]
+    public async Task Should_ValidateBatchWithoutDirtyingContext_When_SelectionsAreEmptyDuplicateOrConflicting()
+    {
+        await using var db = CreateContext();
+        var group = await AddGroupAsync(db, "Pharmacy-only medicines");
+
+        await using (var emptyTx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable))
+        {
+            var empty = await new RestrictionPermissionWriter(db).ApplyManyAsync(Granted, [], group.Id, Staff, At, null, default);
+            Assert.NotNull(empty);
+            Assert.Empty(empty);
+            await emptyTx.CommitAsync();
+        }
+        Assert.False(await db.RestrictionPermissionChanges.AnyAsync());
+        Assert.False(await db.RestrictionPermissions.AnyAsync());
+
+        await using (var dupTx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable))
+        {
+            var dupError = await Assert.ThrowsAsync<CoverageValidationException>(() =>
+                new RestrictionPermissionWriter(db).ApplyManyAsync(Granted,
+                    [new("colm", null), new("colm", null)], group.Id, Staff, At, null, default));
+            Assert.Equal("Reps", dupError.Field);
+            Assert.Empty(db.ChangeTracker.Entries<RestrictionPermissionChange>());
+            Assert.Empty(db.ChangeTracker.Entries<RestrictionPermission>());
+        }
+
+        await using (var conflictTx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable))
+        {
+            await Assert.ThrowsAsync<CoverageConflictException>(() =>
+                new RestrictionPermissionWriter(db).ApplyManyAsync(Granted,
+                    [new("aoife", null), new("colm", Guid.NewGuid())], group.Id, Staff, At, null, default));
+            Assert.Empty(db.ChangeTracker.Entries<RestrictionPermissionChange>());
+            Assert.DoesNotContain(db.ChangeTracker.Entries<RestrictionPermission>(),
+                entry => entry.State is EntityState.Added or EntityState.Deleted or EntityState.Modified);
+        }
     }
 
     private CatalogueDbContext CreateContext() => catalogue.Create();
