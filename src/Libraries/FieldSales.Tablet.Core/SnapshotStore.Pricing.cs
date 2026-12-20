@@ -9,8 +9,9 @@ public sealed partial class SnapshotStore
 {
     /// <summary>What <paramref name="locationId"/> prices with on <paramref name="today"/> (WI-064 D2): its customer's tiers and every
     /// product's quantity breaks, read from one active generation, on the price day (WI-059 D2). A shop the snapshot doesn't carry,
-    /// or whose customer holds no tier, prices at list price and breaks.</summary>
-    public LocationPrices ReadLocationPrices(Guid locationId, DateOnly today)
+    /// or whose customer holds no tier, prices at list price and breaks. With <paramref name="productId"/>, only that product's tier
+    /// terms and breaks are read, which is all a caller pricing one product needs.</summary>
+    public LocationPrices ReadLocationPrices(Guid locationId, DateOnly today, Guid? productId = null)
     {
         using SqliteConnection connection = Open();
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
@@ -23,7 +24,7 @@ public sealed partial class SnapshotStore
             transaction.Commit();
             return new(day, [], new Dictionary<Guid, IReadOnlyList<QuantityBreak>>());
         }
-        LocationPrices prices = ReadLocationPrices(command, generation, locationId, day);
+        LocationPrices prices = ReadLocationPrices(command, generation, locationId, day, productId);
         transaction.Commit();
         return prices;
     }
@@ -33,14 +34,17 @@ public sealed partial class SnapshotStore
     {
         command.Parameters.AddWithValue("$g", generation);
         command.Parameters.AddWithValue("$location", locationId.ToString());
+        if (productId is Guid filter) command.Parameters.AddWithValue("$product", filter.ToString());
+        // Filtering in the join keeps a tier whose terms don't name the product, so its own percentage still applies.
+        string onlyProduct = productId is null ? "" : " AND t.product_id=$product";
 
         // The customer's tiers and their terms, one row per term (or one with no term for a tier that has none).
-        command.CommandText = """
+        command.CommandText = $"""
             SELECT r.id, r.name, r.shape, r.percent_off, t.product_id, t.percent_off, t.fixed_price
             FROM locations l
             JOIN customer_tiers c ON c.generation=l.generation AND c.customer_id=l.customer_id
             JOIN price_tiers r ON r.generation=c.generation AND r.id=c.tier_id
-            LEFT JOIN price_tier_terms t ON t.generation=r.generation AND t.tier_id=r.id
+            LEFT JOIN price_tier_terms t ON t.generation=r.generation AND t.tier_id=r.id{onlyProduct}
             WHERE l.generation=$g AND l.id=$location
             """;
         Dictionary<string, (string Name, string Shape, decimal? PercentOff, Dictionary<Guid, (decimal? PercentOff, decimal? FixedPrice)> Terms)> held = [];
@@ -58,12 +62,8 @@ public sealed partial class SnapshotStore
             : new PercentageTier(tier.Name, tier.PercentOff ?? 0m, tier.Terms.ToDictionary(term => term.Key,
                 term => new TierOverride(term.Value.PercentOff, term.Value.FixedPrice))))];
 
-        command.CommandText = "SELECT product_id, from_quantity, price FROM quantity_breaks WHERE generation=$g";
-        if (productId is Guid productFilter)
-        {
-            command.CommandText += " AND product_id=$product";
-            command.Parameters.AddWithValue("$product", productFilter.ToString());
-        }
+        command.CommandText = "SELECT product_id, from_quantity, price FROM quantity_breaks WHERE generation=$g"
+            + (productId is null ? "" : " AND product_id=$product");
         Dictionary<Guid, List<QuantityBreak>> breaks = [];
         using (SqliteDataReader reader = command.ExecuteReader())
             while (reader.Read())
