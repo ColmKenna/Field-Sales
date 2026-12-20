@@ -288,5 +288,7 @@ public sealed class TabletWorkReceiver(OrderingDbContext db, TimeProvider clock,
         snapshot is not null && !string.IsNullOrWhiteSpace(snapshot.Version) && snapshot.Version.Length <= 20 && snapshot.BuiltUtc != default;
 
     private static bool IsLine(OrderLine? line) => line is not null && line.Id != Guid.Empty && line.ProductId != Guid.Empty
-        && line.Quantity > 0 && !string.IsNullOrWhiteSpace(line.Unit) && line.Price is { Amount: >= 0 } && IsSnapshot(line.Snapshot);
+        && !string.IsNullOrWhiteSpace(line.ProductCode) && line.Quantity > 0
+        && FieldSales.Quantities.UnitOfMeasureExtensions.TryParse(line.Unit, out _)
+        && line.Price is { Amount: >= 0 } && IsSnapshot(line.Snapshot);
 }

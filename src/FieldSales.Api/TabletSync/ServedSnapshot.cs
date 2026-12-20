@@ -27,16 +27,18 @@ public sealed class ServedSnapshot
     };
 }
 
-/// <summary>What a served snapshot let the rep capture: its Locations (with their customers, for pricing), its products and
-/// everything the price engine priced them with.</summary>
+/// <summary>What a served snapshot let the rep capture: its Locations (with their customers, for pricing), its products (with their
+/// canonical code and unit) and everything the price engine priced them with.</summary>
 public sealed record ServedSnapshotFacts(DateOnly BuildDate, IReadOnlyList<ServedLocation> Locations, IReadOnlyList<Guid> Products,
     IReadOnlyList<SnapshotBasePrice> BasePrices, IReadOnlyList<SnapshotPriceTier> PriceTiers, IReadOnlyList<SnapshotPriceTierTerm> PriceTierTerms,
-    IReadOnlyList<SnapshotCustomerTier> CustomerTiers, IReadOnlyList<SnapshotQuantityBreak> QuantityBreaks)
+    IReadOnlyList<SnapshotCustomerTier> CustomerTiers, IReadOnlyList<SnapshotQuantityBreak> QuantityBreaks,
+    IReadOnlyList<ServedProduct>? ServedProducts = null)
 {
     public static ServedSnapshotFacts From(TabletSnapshot snapshot) => new(snapshot.Manifest.BuildDate,
         [.. snapshot.Locations.Select(location => new ServedLocation(location.Id, location.CustomerId))],
         [.. snapshot.Products.Select(product => product.Id)], snapshot.BasePrices, snapshot.PriceTiers ?? [],
-        snapshot.PriceTierTerms ?? [], snapshot.CustomerTiers ?? [], snapshot.QuantityBreaks ?? []);
+        snapshot.PriceTierTerms ?? [], snapshot.CustomerTiers ?? [], snapshot.QuantityBreaks ?? [],
+        [.. snapshot.Products.Select(product => new ServedProduct(product.Id, product.Code, product.Unit))]);
 
     internal static byte[] Compress(ServedSnapshotFacts facts)
     {
@@ -55,6 +57,8 @@ public sealed record ServedSnapshotFacts(DateOnly BuildDate, IReadOnlyList<Serve
 }
 
 public sealed record ServedLocation(Guid Id, Guid CustomerId);
+
+public sealed record ServedProduct(Guid Id, string Code, string Unit);
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
 [JsonSerializable(typeof(ServedSnapshotFacts))]
