@@ -188,7 +188,7 @@ public sealed class NeedsAttentionTests : IDisposable
         using (SqliteConnection connection = SqliteEngine.Open(tablet.Workspace().UnsentPath))
         {
             SqliteEngine.Execute(connection, "DROP TABLE told; DROP TABLE upload_claims; DROP TABLE work_faults;");
-            if (format == 1) SqliteEngine.Execute(connection, "DROP TABLE sent;");
+            SqliteEngine.Execute(connection, format == 1 ? "DROP TABLE sent;" : UnsentFormats.DropSentKeys);
             SqliteEngine.Execute(connection, $"PRAGMA user_version={format};");
         }
 

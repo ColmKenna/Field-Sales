@@ -244,3 +244,13 @@ public sealed class TestTablet : IDisposable
         try { Directory.Delete(Root, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 }
+
+/// <summary>SQL that turns a current Unsent database back into an older format, for upgrade tests.</summary>
+internal static class UnsentFormats
+{
+    /// <summary>Removes format 6's sent keys and their indexes, leaving the sent table as format 5 had it.</summary>
+    public const string DropSentKeys = """
+        DROP INDEX sent_location; DROP INDEX sent_work_date;
+        ALTER TABLE sent DROP COLUMN location_id; ALTER TABLE sent DROP COLUMN work_date;
+        """;
+}

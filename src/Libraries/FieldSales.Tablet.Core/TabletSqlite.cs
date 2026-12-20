@@ -50,8 +50,10 @@ public sealed record SqliteEngine(string Version, string SourceId, string Journa
         command.ExecuteNonQuery();
     }
 
-    /// <summary>Applies a store's schema once, and refuses a database written by a newer app.</summary>
-    internal static void EnsureSchema(SqliteConnection connection, int version, string schema, string? upgradeFromPrevious = null)
+    /// <summary>Applies a store's schema once, and refuses a database written by a newer app. <paramref name="backfill"/> fills an
+    /// upgraded database's new columns from its existing rows, in the upgrade's transaction.</summary>
+    internal static void EnsureSchema(SqliteConnection connection, int version, string schema, string? upgradeFromPrevious = null,
+        Action<SqliteConnection, SqliteTransaction>? backfill = null)
     {
         using var command = connection.CreateCommand();
         command.CommandText = "PRAGMA user_version";
@@ -67,6 +69,7 @@ public sealed record SqliteEngine(string Version, string SourceId, string Journa
         if (current != 0 && (current != version - 1 || upgradeFromPrevious is null))
             throw new InvalidOperationException($"This tablet's local data uses format {current}; this app reads format {version}.");
         Execute(connection, current == 0 ? schema : upgradeFromPrevious!, transaction);
+        if (current != 0) backfill?.Invoke(connection, transaction);
         Execute(connection, $"PRAGMA user_version={version}", transaction);
         transaction.Commit();
     }
