@@ -111,7 +111,7 @@ public sealed partial class TabletSessionScreenTests
         await using Screen disposing = screen;
         await OpenLowTabAsync(screen);
 
-        await screen.ClickLabelled($"Add {Lozenges.Name} to order");
+        await screen.ClickLabelled($"Add to order: {Lozenges.Name}");
         RenderedDialog popover = OpenDialog(screen, "quantity-popover-heading", null, "Cancel");
         Assert.Equal(["#popover-quantity"], popover.Autofocus);
 

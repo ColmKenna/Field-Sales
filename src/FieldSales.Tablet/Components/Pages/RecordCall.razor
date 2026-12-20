@@ -6,6 +6,7 @@
 @using FieldSales.Calls.Contracts
 @using FieldSales.Ordering.Contracts
 @using FieldSales.Tablet.Components.Shared
+<PageTitle>Record a call · Field Sales</PageTitle>
 
 @* T-06 · Record call (T-5.3.1): one scrolling page (T6.1); the channel first, as two unselected options (T6.2); the save review
    is a dialog (T6.4). The stock check (T-5.4.1) starts from the shop's Suggested List; on Phone the same rows read as "Stock
@@ -484,7 +485,7 @@
         @if (OnOrder(line.Product) is { } quantity) { <span class="stock-on-order">On order (@quantity)</span> }
         else
         {
-            <button type="button" class="secondary" aria-label="@($"Add {line.Product.Name} to order")" disabled="@(busy || !line.Product.Availability.IsOrderable)"
+            <button type="button" class="secondary" aria-label="@($"Add to order: {line.Product.Name}")" disabled="@(busy || !line.Product.Availability.IsOrderable)"
                     @onclick="() => OpenOrdering(line)">Add to order</button>
         }
     </text>;

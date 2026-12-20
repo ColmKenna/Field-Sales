@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.RenderTree;
+using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 
@@ -23,6 +24,8 @@ internal sealed class DialogJsRuntime : IJSRuntime
 {
     private readonly HashSet<string> open = [];
     public List<string> Calls { get; } = [];
+    /// <summary>The element ids tablet-focus.js was asked to focus, in order.</summary>
+    public List<string> Focused { get; } = [];
     public bool IsOpen => open.Count > 0;
     public IReadOnlyCollection<string> OpenIds => open;
 
@@ -34,6 +37,7 @@ internal sealed class DialogJsRuntime : IJSRuntime
         string id = args?.FirstOrDefault()?.ToString() ?? "";
         if (identifier == "tabletDialog.open") open.Add(id);
         else if (identifier == "tabletDialog.close") open.Remove(id);
+        else if (identifier == "tabletFocus.to") Focused.Add(id);
         return ValueTask.FromResult(default(TValue)!);
     }
 }
@@ -266,6 +270,48 @@ internal sealed class TabletTestRenderer(IServiceProvider services, ILoggerFacto
         return null;
     }
 
+    /// <summary>The rendered tree as HTML-like markup, child components inlined and event handlers left out, for checks on
+    /// structure such as which elements sit inside a list.</summary>
+    public string Markup(int id)
+    {
+        System.Text.StringBuilder html = new();
+        RenderTreeFrame[] frames = Frames(id);
+        Write(0, frames.Length);
+        return html.ToString();
+
+        void Write(int from, int to)
+        {
+            for (int at = from; at < to; at++)
+            {
+                RenderTreeFrame frame = frames[at];
+                switch (frame.FrameType)
+                {
+                    case RenderTreeFrameType.Element:
+                        html.Append('<').Append(frame.ElementName);
+                        int end = at + frame.ElementSubtreeLength, child = at + 1;
+                        for (; child < end && frames[child].FrameType == RenderTreeFrameType.Attribute; child++)
+                        {
+                            if (frames[child].AttributeValue is MulticastDelegate or EventCallback) continue;
+                            if (frames[child].AttributeEventHandlerId != 0) continue;
+                            html.Append(' ').Append(frames[child].AttributeName).Append("=\"").Append(frames[child].AttributeValue).Append('"');
+                        }
+                        html.Append('>');
+                        Write(child, end);
+                        html.Append("</").Append(frame.ElementName).Append('>');
+                        at = end - 1;
+                        break;
+                    case RenderTreeFrameType.Text: html.Append(frame.TextContent); break;
+                    case RenderTreeFrameType.Markup: html.Append(frame.MarkupContent); break;
+                    case RenderTreeFrameType.Component: html.Append(Markup(frame.ComponentId)); break;
+                }
+            }
+        }
+    }
+
+    /// <summary>Raises a keydown on the button whose text is <paramref name="text"/>.</summary>
+    public Task KeyDown(int id, string text, string key) => DispatchEventAsync(
+        Handlers(id, "button", "onkeydown").First(e => e.Text == text).Event, null, new KeyboardEventArgs { Key = key });
+
     /// <summary>Every rendered &lt;dialog&gt;, child components included: its attributes, and the text of the buttons it marks
     /// data-dialog-cancel (what Escape takes) and autofocus (what has focus when it opens).</summary>
     public IReadOnlyList<RenderedDialog> Dialogs(int id)
@@ -295,14 +341,16 @@ internal sealed class TabletTestRenderer(IServiceProvider services, ILoggerFacto
         return dialogs;
     }
 
-    private IEnumerable<(string Text, ulong Event)> Events(int id, string element = "button")
+    private IEnumerable<(string Text, ulong Event)> Events(int id, string element = "button") => Handlers(id, element, "onclick");
+
+    private IEnumerable<(string Text, ulong Event)> Handlers(int id, string element, string handler)
     {
         RenderTreeFrame[] frames = Frames(id);
         for (int index = 0; index < frames.Length; index++)
         {
             if (frames[index].FrameType == RenderTreeFrameType.Component)
             {
-                foreach ((string Text, ulong Event) child in Events(frames[index].ComponentId, element))
+                foreach ((string Text, ulong Event) child in Handlers(frames[index].ComponentId, element, handler))
                 {
                     yield return child;
                 }
@@ -314,7 +362,7 @@ internal sealed class TabletTestRenderer(IServiceProvider services, ILoggerFacto
             }
 
             RenderTreeFrame[] children = frames.Skip(index + 1).Take(frames[index].ElementSubtreeLength - 1).ToArray();
-            RenderTreeFrame[] click = [.. children.Where(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "onclick")];
+            RenderTreeFrame[] click = [.. children.Where(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == handler)];
             if (click.Length == 1)
             {
                 yield return (TextOf(children), click[0].AttributeEventHandlerId);

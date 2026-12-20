@@ -12,6 +12,7 @@
 @using Microsoft.Extensions.DependencyInjection
 @using Microsoft.JSInterop
 @inject IServiceProvider Services
+<PageTitle>Order · Field Sales</PageTitle>
 
 @* T-07 · Order entry: the Order Pad by category (T7.3) and search, and the Low tab (T-5.1.4, T7.1). Review comes later.
    T-5.2.1: the same screen opens a saved order by id; OrderTransitions decides which controls its standing gets.
@@ -42,50 +43,47 @@
         @if (CanAdd)
         {
             @* T7.1: the Low list is a tab, its count always in view. "Search all" joins when Ranges split the pad from the catalogue. *@
-            <div class="order-tabs" role="tablist" aria-label="Order entry">
-                <button type="button" role="tab" aria-selected="@(lowTab ? "false" : "true")" @onclick="ShowPad">Order pad</button>
-                <button type="button" role="tab" aria-selected="@(lowTab ? "true" : "false")" @onclick="ShowLow">Low (@Low.Outstanding)</button>
-            </div>
-        }
-        @if (CanAdd && lowTab) { @LowTab }
-        else
-        {
-            @if (CanAdd)
-            {
-                <div class="search-field">
-                    <label for="product-search">Find a product</label>
-                    <input id="product-search" type="search" value="@query" @oninput="SearchAsync" autocomplete="off" />
-                </div>
-            }
-            @if (CanAdd && !string.IsNullOrWhiteSpace(query))
-            {
-                <div role="status" aria-live="polite">
-                    @if (results.Total == 0) { <p>No products match '@query.Trim()'</p> }
-                    else if (results.Total > results.Results.Count) { <p>Showing @results.Results.Count of @results.Total matching products. Keep typing to narrow the list.</p> }
-                    else { <p>@results.Total matching @(results.Total == 1 ? "product" : "products")</p> }
-                </div>
-                <ul class="product-results">
-                    @foreach (ProductSearchResult product in results.Results)
+            <TabStrip Class="order-tabs" Label="Order entry" PanelId="order-entry-panel" Tabs="OrderTabs" Selected="@(lowTab ? 1 : 0)"
+                      SelectedChanged="ChooseTab" />
+            <div id="order-entry-panel" role="tabpanel" aria-labelledby="@(lowTab ? "order-tab-low" : "order-tab-pad")">
+                @if (lowTab) { @LowTab }
+                else
+                {
+                    <div class="search-field">
+                        <label for="product-search">Find a product</label>
+                        <input id="product-search" type="search" value="@query" @oninput="SearchAsync" autocomplete="off" />
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(query))
                     {
-                        <li @key="product.Id">
-                            <button type="button" class="product-result" disabled="@(!product.Availability.IsOrderable)" @onclick="() => Select(product)">
-                                <strong>@product.Name</strong>
-                                @Availability(product.Availability)
-                                <span>@product.Code · @product.Breadcrumb</span>
-                                <span class="product-price">@(product.Price is decimal price ? Money(price) + PerUnit(product.Unit) : "No price yet")</span>
-                            </button>
-                        </li>
+                        <div role="status" aria-live="polite">
+                            @if (results.Total == 0) { <p>No products match '@query.Trim()'</p> }
+                            else if (results.Total > results.Results.Count) { <p>Showing @results.Results.Count of @results.Total matching products. Keep typing to narrow the list.</p> }
+                            else { <p>@results.Total matching @(results.Total == 1 ? "product" : "products")</p> }
+                        </div>
+                        <ul class="product-results">
+                            @foreach (ProductSearchResult product in results.Results)
+                            {
+                                <li @key="product.Id">
+                                    <button type="button" class="product-result" disabled="@(!product.Availability.IsOrderable)" @onclick="() => Select(product)">
+                                        <strong>@product.Name</strong>
+                                        @Availability(product.Availability)
+                                        <span>@product.Code · @product.Breadcrumb</span>
+                                        <span class="product-price">@(product.Price is decimal price ? Money(price) + PerUnit(product.Unit) : "No price yet")</span>
+                                    </button>
+                                </li>
+                            }
+                        </ul>
+                        @if (selected is not null) { @AddLine }
                     }
-                </ul>
-                @if (selected is not null) { @AddLine }
-            }
-            else if (CanAdd && index is not null)
-            {
-                <section class="order-pad" aria-label="Order pad">
-                    @if (index.Pad.Categories.Count == 0) { <p>No products in your downloaded day.</p> }
-                    @foreach (OrderPadCategory category in index.Pad.Categories) { @PadSection(category) }
-                </section>
-            }
+                    else if (index is not null)
+                    {
+                        <section class="order-pad" aria-label="Order pad">
+                            @if (index.Pad.Categories.Count == 0) { <p>No products in your downloaded day.</p> }
+                            @foreach (OrderPadCategory category in index.Pad.Categories) { @PadSection(category) }
+                        </section>
+                    }
+                }
+            </div>
         }
         @if (lowProduct is { } adding && lowEntry is { } marked)
         {
@@ -450,7 +448,7 @@
                         <span class="@(item.State is LowItemState.NotAdded or LowItemState.CantAdd ? "low-state low-open" : "low-state")">@item.StateText</span>
                         @if (item.CanAdd && index?.Find(item.Entry.ProductId) is { } product)
                         {
-                            <button type="button" class="secondary" aria-label="@($"Add {item.Entry.ProductName} to order")" disabled="@busy"
+                            <button type="button" class="secondary" aria-label="@($"Add to order: {item.Entry.ProductName}")" disabled="@busy"
                                     @onclick="() => OpenLow(item, product)">Add</button>
                         }
                         else if (item.CanAdd) { <span class="captured-line-notice">@OrderStore.NoLongerAvailable</span> }
@@ -484,6 +482,10 @@
         sentSummary = null; sentRemovals = null; visitTold = null;
         savedCall = null; carried = null; orderedQuantities = NoQuantities; ResetEntry();
     }
+
+    private IReadOnlyList<TabStrip.Tab> OrderTabs => [new("order-tab-pad", "Order pad"), new("order-tab-low", $"Low ({Low.Outstanding})")];
+
+    private void ChooseTab(int tab) { if (tab == 1) ShowLow(); else ShowPad(); }
 
     private void ShowPad() { lowTab = false; CloseLow(); }
 

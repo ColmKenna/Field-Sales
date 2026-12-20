@@ -81,7 +81,7 @@ public sealed partial class TabletSessionScreenTests
         Assert.Equal("3", screen.Renderer.InputValue(screen.Id, $"count-{product.Id}"));
         Assert.Contains(expected, screen.Renderer.Text(screen.Id));
         Assert.Contains("ⓧ", screen.Renderer.Text(screen.Id));
-        Assert.Contains("disabled", screen.Renderer.LabelledButton(screen.Id, $"Add {product.Name} to order").Keys);
+        Assert.Contains("disabled", screen.Renderer.LabelledButton(screen.Id, $"Add to order: {product.Name}").Keys);
         Assert.Empty(orders.Adds);
     }
 }

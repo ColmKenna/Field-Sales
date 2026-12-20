@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.RegularExpressions;
 using FieldSales.Tablet.Components.Shared;
 using FieldSales.Tablet.Core;
 using Microsoft.AspNetCore.Components;
@@ -30,6 +31,22 @@ public sealed class HomeRecordComponentTests
         Assert.Contains($"/locations/{Nolans.Id}", html);
         Assert.Contains("Unsent: 3", html);
         Assert.True(html.IndexOf("Murphy's", StringComparison.Ordinal) < html.IndexOf("Nolan's", StringComparison.Ordinal));
+    }
+
+    [Fact] // WCAG 2.2 SC 1.3.1: a town's heading introduces its own list; a list holds only its rows.
+    public async Task Should_PutEachTownsHeadingBeforeItsOwnList_When_ShopsAreInSeveralTowns()
+    {
+        HomeLocation wicklow = new(Guid.NewGuid(), "Quinn's Centra", "Wicklow", "Quinn's");
+        HomeDayRecord record = new(new(2026, 9, 22), [], [new("today", "Today",
+            [new(Murphys, false, [], []), new(Nolans, false, [], []), new(wicklow, false, [], [])], "No visits scheduled today")]);
+
+        string html = await Render(record);
+
+        Assert.Equal(2, Regex.Matches(html, "role=\"list\"").Count);
+        Assert.Matches("<h3 class=\"home-town\">Rathdrum</h3>\\s*<div class=\"home-record-rows\" role=\"list\">", html);
+        Assert.Matches("<h3 class=\"home-town\">Wicklow</h3>\\s*<div class=\"home-record-rows\" role=\"list\">", html);
+        foreach (Match list in Regex.Matches(html, "role=\"list\">(?<rows>.*?)</a>\\s*</div>\\s*</div>", RegexOptions.Singleline))
+            Assert.DoesNotContain("<h3", list.Groups["rows"].Value);
     }
 
     [Fact]

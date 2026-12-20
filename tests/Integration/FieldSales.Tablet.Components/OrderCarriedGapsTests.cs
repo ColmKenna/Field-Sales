@@ -129,7 +129,7 @@ public sealed partial class TabletSessionScreenTests
         await using Screen disposing = screen;
         await OpenLowTabAsync(screen);
 
-        await screen.ClickLabelled($"Add {Lozenges.Name} to order");
+        await screen.ClickLabelled($"Add to order: {Lozenges.Name}");
         Assert.True(PopoverOpen(screen));
         Assert.Contains("marked Low 15 Sep", screen.Renderer.Text(screen.Id));
         await screen.Type("popover-quantity", "12");

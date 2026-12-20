@@ -132,9 +132,9 @@ public sealed partial class TabletSessionScreenTests
         Assert.Contains("counted 3", text);
         Assert.Contains("not counted", text);
         Assert.Contains("you took this off the order", text);
-        Assert.False(Labelled(screen, $"Add {ColdFlu.Name} to order")); // ADDED is changed on the order's line.
-        Assert.True(Labelled(screen, $"Add {Lozenges.Name} to order"));
-        Assert.True(Labelled(screen, $"Add {Sudocrem125.Name} to order"));
+        Assert.False(Labelled(screen, $"Add to order: {ColdFlu.Name}")); // ADDED is changed on the order's line.
+        Assert.True(Labelled(screen, $"Add to order: {Lozenges.Name}"));
+        Assert.True(Labelled(screen, $"Add to order: {Sudocrem125.Name}"));
     }
 
     // Scenario 3 (S8).
@@ -163,7 +163,7 @@ public sealed partial class TabletSessionScreenTests
         await OpenLowTabAsync(screen);
 
         Assert.Equal(["Cold & Flu Relief 16s: REMOVED", "Throat Lozenges 36s: not added"], LowRows(screen));
-        Assert.True(Labelled(screen, $"Add {ColdFlu.Name} to order"));
+        Assert.True(Labelled(screen, $"Add to order: {ColdFlu.Name}"));
         Assert.Equal("Low (1)", LowTabLabel(screen));
         Assert.Equal([ColdFlu.Id], screen.Tablet.CallDrafts.Read("colm", 0, MurphysId)!.TakenOff);
     }
@@ -177,7 +177,7 @@ public sealed partial class TabletSessionScreenTests
         await using Screen disposing = screen;
         await OpenLowTabAsync(screen);
 
-        await screen.ClickLabelled($"Add {Lozenges.Name} to order");
+        await screen.ClickLabelled($"Add to order: {Lozenges.Name}");
 
         Assert.True(PopoverOpen(screen));
         Assert.True(string.IsNullOrEmpty(screen.Renderer.Value(screen.Id, "popover-quantity")));
@@ -205,7 +205,7 @@ public sealed partial class TabletSessionScreenTests
         await using Screen disposing = screen;
         await OpenLowTabAsync(screen);
 
-        await screen.ClickLabelled($"Add {Lozenges.Name} to order");
+        await screen.ClickLabelled($"Add to order: {Lozenges.Name}");
         Assert.Contains("€2.76 · Tier B", screen.Renderer.Text(screen.Id)); // At 1: 8% off €3.00.
         await screen.Type("popover-quantity", "9");
         Assert.Contains("€2.76 · Tier B", screen.Renderer.Text(screen.Id));
@@ -224,7 +224,7 @@ public sealed partial class TabletSessionScreenTests
         await OpenLowTabAsync(screen);
         Assert.Equal(["Cold & Flu Relief 16s: REMOVED"], LowRows(screen));
 
-        await screen.ClickLabelled($"Add {ColdFlu.Name} to order");
+        await screen.ClickLabelled($"Add to order: {ColdFlu.Name}");
         Assert.True(string.IsNullOrEmpty(screen.Renderer.Value(screen.Id, "popover-quantity")));
         await screen.Type("popover-quantity", "24");
         await screen.ClickLabelled("Add to order");

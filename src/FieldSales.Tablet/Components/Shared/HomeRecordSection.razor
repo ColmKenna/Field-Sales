@@ -7,15 +7,13 @@
     @if (Section.Locations.Count == 0) { <p class="home-empty">@Section.EmptyText</p> }
     else
     {
-        string? town = null;
-        <div class="home-record-rows" role="list">
-            @foreach (HomeDayLocation row in Section.Locations)
+        @* Each town's heading sits before its own list, so a list holds only its rows (WCAG 2.2 SC 1.3.1). *@
+        @foreach ((string? town, IReadOnlyList<HomeDayLocation> rows) in Towns())
+        {
+            @if (!string.IsNullOrEmpty(town)) { <h3 class="home-town">@town</h3> }
+            <div class="home-record-rows" role="list">
+            @foreach (HomeDayLocation row in rows)
             {
-                @if (row.Location.TownName != town)
-                {
-                    town = row.Location.TownName;
-                    @if (!string.IsNullOrEmpty(town)) { <h3 class="home-town">@town</h3> }
-                }
                 <div role="listitem" @key="row.Location.Id">
                     <a class="home-record-row" href="@($"/locations/{row.Location.Id}")">
                         <div class="home-row-identity"><strong>@row.Location.Name</strong>@if (row.Done) {<span class="home-done">Done</span>}</div>
@@ -31,10 +29,23 @@
                     </a>
                 </div>
             }
-        </div>
+            </div>
+        }
     }
 </section>
 
 @code {
     [Parameter, EditorRequired] public HomeDaySection Section { get; set; } = null!;
+
+    // Runs of rows in the same town, in the section's order.
+    private List<(string? Town, IReadOnlyList<HomeDayLocation> Rows)> Towns()
+    {
+        List<(string? Town, IReadOnlyList<HomeDayLocation> Rows)> towns = [];
+        foreach (HomeDayLocation row in Section.Locations)
+        {
+            if (towns.Count == 0 || towns[^1].Town != row.Location.TownName) towns.Add((row.Location.TownName, new List<HomeDayLocation>()));
+            ((List<HomeDayLocation>)towns[^1].Rows).Add(row);
+        }
+        return towns;
+    }
 }
