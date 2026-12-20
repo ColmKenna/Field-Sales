@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO.Compression;
-using System.Security.Cryptography;
 using System.Text.Json;
 using FieldSales.Snapshot.Contracts;
 using Microsoft.Data.Sqlite;
@@ -32,7 +31,9 @@ public sealed class SnapshotHooks
 /// </remarks>
 public sealed partial class SnapshotStore
 {
-    internal const int BatchRows = 128;
+    /// <summary>Rows per staged import transaction. The staged rows are written with synchronous NORMAL: nothing reads a staged
+    /// generation, a crash can lose only its rows, and the next open retires it. Activation runs with FULL.</summary>
+    internal const int BatchRows = 2000;
     internal const int PurgeBatchRows = 2000;
     internal const long MaximumPlainBytes = 1L << 30;
     internal static readonly int[] ReadableMajors = [SnapshotContract.CurrentMajor];
@@ -210,7 +211,6 @@ public sealed partial class SnapshotStore
 
     private ActiveSnapshot Apply(string gzipPath, ExpectedSnapshot expected, SnapshotHooks hooks, CancellationToken ct)
     {
-        VerifyDownloadHash(gzipPath, expected.GzipSha256);
         using SqliteConnection connection = Open();
         string generation = Guid.NewGuid().ToString("N");
         SnapshotManifest? manifest = null;
@@ -219,12 +219,16 @@ public sealed partial class SnapshotStore
         Dictionary<string, int> counts = SnapshotDocumentReader.Families.ToDictionary(family => family, _ => 0);
         SqliteTransaction? batch = null;
         int rows = 0, minor = 0;
+        using ImportCommands commands = new(connection, generation);
         try
         {
+            // The download is hashed as it is decompressed, in the one pass over the file.
             using (FileStream file = File.OpenRead(gzipPath))
-            using (GZipStream gzip = new(file, CompressionMode.Decompress))
+            using (HashingReadStream compressed = new(file, long.MaxValue))
+            using (GZipStream gzip = new(compressed, CompressionMode.Decompress))
             using (HashingReadStream plain = new(gzip, MaximumPlainBytes))
             {
+                SqliteEngine.Execute(connection, "PRAGMA synchronous=NORMAL");
                 try
                 {
                     new SnapshotDocumentReader(plain).Read(received =>
@@ -240,7 +244,7 @@ public sealed partial class SnapshotStore
                     {
                         ct.ThrowIfCancellationRequested();
                         batch ??= connection.BeginTransaction();
-                        Insert(connection, batch, generation, minor, family, entity, contactReplacements, availability);
+                        Insert(commands, batch, minor, family, entity, contactReplacements, availability);
                         counts[family]++;
                         if (++rows % BatchRows == 0)
                         {
@@ -249,8 +253,17 @@ public sealed partial class SnapshotStore
                         }
                     }, ct);
                 }
-                catch (JsonException malformed) { throw new InvalidDataException("The downloaded snapshot is malformed.", malformed); }
+                catch (Exception failure) when (failure is JsonException or InvalidDataException)
+                {
+                    // A download that isn't the one the server hashed is reported as that, whatever it failed on.
+                    batch?.Dispose(); batch = null;
+                    if (!DownloadMatches(compressed, expected.GzipSha256)) throw DownloadHashMismatch(failure);
+                    if (failure is JsonException) throw new InvalidDataException("The downloaded snapshot is malformed.", failure);
+                    throw;
+                }
                 batch?.Commit(); batch?.Dispose(); batch = null;
+                SqliteEngine.Execute(connection, "PRAGMA synchronous=FULL");
+                if (!DownloadMatches(compressed, expected.GzipSha256)) throw DownloadHashMismatch(null);
                 if (plain.FinishHash() != expected.PlainSha256)
                     throw new InvalidDataException("The downloaded snapshot does not match its content hash.");
             }
@@ -279,11 +292,35 @@ public sealed partial class SnapshotStore
         finally { batch?.Dispose(); }
     }
 
-    private static void VerifyDownloadHash(string gzipPath, string expectedSha256)
+    /// <summary>Reads what is left of the download, so the hash covers the whole file, and compares it. Call once.</summary>
+    private static bool DownloadMatches(HashingReadStream compressed, string expectedSha256)
     {
-        using FileStream compressed = File.OpenRead(gzipPath);
-        if (Convert.ToHexStringLower(SHA256.HashData(compressed)) != expectedSha256)
-            throw new InvalidDataException("The downloaded snapshot does not match its hash.");
+        compressed.CopyTo(Stream.Null);
+        return compressed.FinishHash() == expectedSha256;
+    }
+
+    private static InvalidDataException DownloadHashMismatch(Exception? failure) =>
+        new("The downloaded snapshot does not match its hash.", failure);
+
+    /// <summary>One insert command per family for a staged import, reused row after row so SQLite prepares each statement once.
+    /// Each row gets fresh parameters; a family always sets the same command text, which keeps its prepared statement.</summary>
+    private sealed class ImportCommands(SqliteConnection connection, string generation) : IDisposable
+    {
+        private readonly Dictionary<string, SqliteCommand> commands = [];
+
+        public SqliteCommand For(string family, SqliteTransaction transaction)
+        {
+            if (!commands.TryGetValue(family, out SqliteCommand? command)) commands[family] = command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.Parameters.Clear();
+            command.Parameters.AddWithValue("$g", generation);
+            return command;
+        }
+
+        public void Dispose()
+        {
+            foreach (SqliteCommand command in commands.Values) command.Dispose();
+        }
     }
 
     private static void VerifyCounts(SnapshotCounts declared, Dictionary<string, int> counts)
@@ -442,17 +479,15 @@ public sealed partial class SnapshotStore
         || (minor < 7 && (counts.SentOrders != 0 || counts.OrderDespatches != 0))
         || (minor < 9 && counts.RemovedLines != 0);
 
-    private static void Insert(SqliteConnection connection, SqliteTransaction transaction, string generation, int minor, string family,
+    private static void Insert(ImportCommands commands, SqliteTransaction transaction, int minor, string family,
         JsonElement entity, Dictionary<Guid, SnapshotMainContactReplacement> contactReplacements,
         Dictionary<Guid, StoredAvailability> availability)
     {
-        using SqliteCommand insert = connection.CreateCommand();
-        insert.Transaction = transaction;
-        insert.Parameters.AddWithValue("$g", generation);
+        SqliteCommand insert = commands.For(family, transaction);
         switch (family)
         {
             case "lastStockCheckLines" or "recentOrderLines":
-                InsertStockHistoryLine(connection, transaction, insert, generation, minor, family, entity);
+                InsertStockHistoryLine(commands, transaction, insert, minor, family, entity);
                 return;
             case "lastCallLowLines": InsertLastCallLowLine(insert, entity); return;
             case "sentOrders": InsertSentOrder(insert, entity); return;
@@ -551,8 +586,8 @@ public sealed partial class SnapshotStore
         Add(insert, "$amount", Number(price.Amount));
     }
 
-    private static void InsertStockHistoryLine(SqliteConnection connection, SqliteTransaction transaction, SqliteCommand insert,
-        string generation, int minor, string family, JsonElement entity)
+    private static void InsertStockHistoryLine(ImportCommands commands, SqliteTransaction transaction, SqliteCommand insert,
+        int minor, string family, JsonElement entity)
     {
         if (!entity.TryGetProperty("locationId", out _) || !entity.TryGetProperty("productId", out _))
             throw new InvalidDataException("A stock history row is missing a required field.");
@@ -563,7 +598,7 @@ public sealed partial class SnapshotStore
             """;
         Add(insert, "$location", line.LocationId.ToString()); Add(insert, "$product", line.ProductId.ToString());
         Run(insert, "A stock history row is repeated.");
-        if (family == "recentOrderLines") InsertQuantities(connection, transaction, generation, minor, entity, line);
+        if (family == "recentOrderLines") InsertQuantities(commands, transaction, minor, entity, line);
     }
 
     private static void InsertLastCallLowLine(SqliteCommand insert, JsonElement entity)
@@ -678,7 +713,7 @@ public sealed partial class SnapshotStore
     }
 
     // 1.5 (T-5.1.6): a recent order product's quantities, newest first. Required from 1.5 on, refused before it.
-    private static void InsertQuantities(SqliteConnection connection, SqliteTransaction transaction, string generation, int minor,
+    private static void InsertQuantities(ImportCommands commands, SqliteTransaction transaction, int minor,
         JsonElement entity, SnapshotStockCheckLine line)
     {
         bool present = entity.TryGetProperty("quantities", out JsonElement json) && json.ValueKind != JsonValueKind.Null;
@@ -690,13 +725,11 @@ public sealed partial class SnapshotStore
             throw new InvalidDataException("A recent order row's quantities are invalid.");
         for (int position = 0; position < quantities.Count; position++)
         {
-            using SqliteCommand insert = connection.CreateCommand();
-            insert.Transaction = transaction;
+            SqliteCommand insert = commands.For("recentOrderQuantities", transaction);
             insert.CommandText = """
                 INSERT INTO recent_order_quantities(generation, location_id, product_id, position, quantity, unit)
                 VALUES($g, $location, $product, $position, $quantity, $unit)
                 """;
-            insert.Parameters.AddWithValue("$g", generation);
             insert.Parameters.AddWithValue("$location", line.LocationId.ToString());
             insert.Parameters.AddWithValue("$product", line.ProductId.ToString());
             insert.Parameters.AddWithValue("$position", position);
