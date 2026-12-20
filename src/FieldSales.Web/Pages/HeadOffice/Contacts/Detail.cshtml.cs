@@ -22,14 +22,12 @@ public sealed class DetailModel(DirectoryApiClient directory) : ContactFormPageM
     public ContactDetails Contact { get; private set; } = null!;
     public ContactLocationSummary? UnlinkLocation { get; private set; }
     public IReadOnlyList<ContactChoice> Replacements { get; private set; } = [];
-    public async Task<IActionResult> OnGetAsync(Guid id)
+    public Task<IActionResult> OnGetAsync(Guid id) => ShowAsync(id, () =>
     {
-        if (await ReadAsync(id) is { } failure) return failure;
         ShowSaved();
         RemoveContactVersion = Contact.Version;
         AffectedLocations = Contact.Locations.Select(location => new ContactLocationVersion(location.LocationId, location.LocationVersion)).ToList();
-        return await LoadReplacementAsync();
-    }
+    });
     public async Task<IActionResult> OnPostAsync(Guid id)
     {
         if (ModelState.IsValid)
@@ -39,7 +37,7 @@ public sealed class DetailModel(DirectoryApiClient directory) : ContactFormPageM
             var failure = AddSaveError(result); if (failure is not null) return failure;
         }
         // After a refused edit the form keeps what the user typed.
-        return await ReadAsync(id) ?? await LoadReplacementAsync();
+        return await ShowAsync(id);
     }
     public async Task<IActionResult> OnPostRemoveAsync(Guid id)
     {
@@ -87,36 +85,35 @@ public sealed class DetailModel(DirectoryApiClient directory) : ContactFormPageM
         }
         return await ReloadAsync(id);
     }
-    private async Task<IActionResult> ReloadAsync(Guid id)
+    private Task<IActionResult> ReloadAsync(Guid id) => ShowAsync(id, ShowSaved);
+    /// <summary>The contact, the roster of the location it is being unlinked from and the type choices don't depend on each
+    /// other, so they are read at the same time. Failures are still reported in that order; <paramref name="fillForm"/>
+    /// runs once the contact is read.</summary>
+    private async Task<IActionResult> ShowAsync(Guid id, Action? fillForm = null)
     {
-        if (await ReadAsync(id) is { } failure) return failure;
-        ShowSaved();
-        return await LoadReplacementAsync();
-    }
-    private async Task<IActionResult?> ReadAsync(Guid id)
-    {
-        var read = await Directory.ContactAsync(id, HttpContext.RequestAborted);
+        var contact = Directory.ContactAsync(id, HttpContext.RequestAborted);
+        var roster = UnlinkLocationId is Guid locationId ? Directory.LocationContactsAsync(locationId, false, HttpContext.RequestAborted) : null;
+        var types = ReadTypeChoicesAsync();
+        await Task.WhenAll(contact, types, (Task?)roster ?? Task.CompletedTask);
+        var read = await contact;
         if (!read.Success) return read.FailureResult();
         Contact = read.Value!;
-        return null;
+        fillForm?.Invoke();
+        if (roster is not null)
+        {
+            UnlinkLocation = Contact.Locations.SingleOrDefault(location => location.LocationId == UnlinkLocationId);
+            if (UnlinkLocation is null) return NotFound();
+            var contacts = await roster;
+            if (!contacts.Success) return contacts.FailureResult();
+            Replacements = contacts.Value!.Contacts.Where(link => link.Contact.Id != Contact.Id && link.Contact.Status == ContactStatus.Active)
+                .Select(link => link.Contact).ToArray();
+            if (HttpMethods.IsGet(Request.Method)) LocationVersion = UnlinkLocation.LocationVersion;
+        }
+        return await FormAsync(types, Contact.Type);
     }
     private void ShowSaved()
     {
         Name = Contact.Name; ContactTypeId = Contact.Type.Id; Phone = Contact.Phone; Email = Contact.Email;
         Status = Contact.Status; Version = Contact.Version;
-    }
-    private async Task<IActionResult> LoadReplacementAsync()
-    {
-        if (UnlinkLocationId is Guid id)
-        {
-            UnlinkLocation = Contact.Locations.SingleOrDefault(location => location.LocationId == id);
-            if (UnlinkLocation is null) return NotFound();
-            var roster = await Directory.LocationContactsAsync(id, false, HttpContext.RequestAborted);
-            if (!roster.Success) return roster.FailureResult();
-            Replacements = roster.Value!.Contacts.Where(link => link.Contact.Id != Contact.Id && link.Contact.Status == ContactStatus.Active)
-                .Select(link => link.Contact).ToArray();
-            if (HttpMethods.IsGet(Request.Method)) LocationVersion = UnlinkLocation.LocationVersion;
-        }
-        return await FormAsync(Contact.Type);
     }
 }

@@ -10,13 +10,7 @@ public sealed class DetailModel(DirectoryApiClient directory) : LocationFormPage
     public LocationDetails Location { get; private set; } = null!;
     [BindProperty(SupportsGet = true)] public bool ShowInactive { get; set; }
     public LocationContactsPage Contacts { get; private set; } = null!;
-    public async Task<IActionResult> OnGetAsync(Guid id)
-    {
-        if (await ReadAsync(id) is { } failure) return failure;
-        Name = Location.Name; TownId = Location.Town.Id; Eircode = Location.Eircode; Version = Location.Version;
-        LocationTypeId = Location.Type?.Id;
-        return await LoadContactsAsync(id);
-    }
+    public Task<IActionResult> OnGetAsync(Guid id) => ShowAsync(id, fillForm: true);
     public Task<IActionResult> OnPostAsync(Guid id) => SaveAsync(id, false);
     public Task<IActionResult> OnPostConfirmAsync(Guid id) => SaveAsync(id, true);
     private async Task<IActionResult> SaveAsync(Guid id, bool confirmed)
@@ -29,20 +23,27 @@ public sealed class DetailModel(DirectoryApiClient directory) : LocationFormPage
             if (failure is not null) return failure;
         }
         // After a refused edit the form keeps what the user typed.
-        return await ReadAsync(id) ?? await LoadContactsAsync(id);
+        return await ShowAsync(id, fillForm: false);
     }
-    private async Task<IActionResult?> ReadAsync(Guid id)
+    /// <summary>The location, its contacts and the form's choices don't depend on each other, so they are read at the same
+    /// time. A failure is still reported in that order.</summary>
+    private async Task<IActionResult> ShowAsync(Guid id, bool fillForm)
     {
-        var read = await Directory.LocationAsync(id, HttpContext.RequestAborted);
+        var location = Directory.LocationAsync(id, HttpContext.RequestAborted);
+        var contacts = Directory.LocationContactsAsync(id, ShowInactive, HttpContext.RequestAborted);
+        ChoiceReads choices = ReadChoices();
+        await Task.WhenAll(location, contacts, choices.Completion);
+        var read = await location;
         if (!read.Success) return read.FailureResult();
         Location = read.Value!;
-        return null;
-    }
-    private async Task<IActionResult> LoadContactsAsync(Guid id)
-    {
-        var contacts = await Directory.LocationContactsAsync(id, ShowInactive, HttpContext.RequestAborted);
-        if (!contacts.Success) return contacts.FailureResult();
-        Contacts = contacts.Value!;
-        return await FormAsync(Location.Town, Location.Type);
+        if (fillForm)
+        {
+            Name = Location.Name; TownId = Location.Town.Id; Eircode = Location.Eircode; Version = Location.Version;
+            LocationTypeId = Location.Type?.Id;
+        }
+        var roster = await contacts;
+        if (!roster.Success) return roster.FailureResult();
+        Contacts = roster.Value!;
+        return await FormAsync(choices, Location.Town, Location.Type);
     }
 }

@@ -13,10 +13,28 @@ internal static class StaffApiTransport
     /// in which case the caller answers 401 without calling the API.</summary>
     public static async Task<bool> AuthorizeAsync(HttpRequestMessage request, HttpContext? context)
     {
-        string? token = context is null ? null : await context.GetTokenAsync(StaffTokenNames.AccessToken);
+        string? token = context is null ? null : await RequestTokenAsync(context);
         if (string.IsNullOrWhiteSpace(token)) return false;
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return true;
+    }
+
+    private static readonly object TokenKey = new();
+
+    /// <summary>The request's access token, read once however many API calls the page makes at the same time. Reading it
+    /// runs the request's authentication handlers, which are not safe to run concurrently, so the first call's read is
+    /// shared with the rest.</summary>
+    private static Task<string?> RequestTokenAsync(HttpContext context)
+    {
+        lock (context.Items)
+        {
+            if (context.Items[TokenKey] is not Task<string?> token)
+            {
+                token = context.GetTokenAsync(StaffTokenNames.AccessToken);
+                context.Items[TokenKey] = token;
+            }
+            return token;
+        }
     }
 
     /// <summary>The API refused the change and said why (400 or 409). Any other failure carries only its status.</summary>

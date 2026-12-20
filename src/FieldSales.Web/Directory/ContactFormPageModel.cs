@@ -11,9 +11,15 @@ public abstract class ContactFormPageModel(DirectoryApiClient directory) : Direc
     [BindProperty] public string? Email { get; set; }
     public IReadOnlyList<DirectoryTypeChoice> Types { get; private set; } = [];
 
-    protected async Task<IActionResult> FormAsync(DirectoryTypeChoice? existingType = null)
+    /// <summary>Starts reading the form's type choices, so a page can read them alongside its own record.</summary>
+    protected Task<DirectoryResult<DirectoryTypeChoice[]>> ReadTypeChoicesAsync() =>
+        Directory.ContactTypeChoicesAsync(HttpContext.RequestAborted);
+
+    protected Task<IActionResult> FormAsync(DirectoryTypeChoice? existingType = null) => FormAsync(ReadTypeChoicesAsync(), existingType);
+
+    protected async Task<IActionResult> FormAsync(Task<DirectoryResult<DirectoryTypeChoice[]>> choices, DirectoryTypeChoice? existingType = null)
     {
-        var result = await Directory.ContactTypeChoicesAsync(HttpContext.RequestAborted);
+        var result = await choices;
         if (!result.Success) return result.FailureResult();
         Types = Including(result.Value!, existingType, type => type.Id);
         return Page();
