@@ -1,7 +1,7 @@
 namespace FieldSales.Api.Ordering;
 
-/// <summary>Why an order moved in its lifecycle. <see cref="ReceiveCheck"/> is the hold an order is given as it is received when a
-/// price isn't one its snapshot offered (upload snapshot check).</summary>
+/// <summary>Why an order moved in its lifecycle. <see cref="ReceiveCheck"/> is the hold the upload snapshot check gives an order:
+/// as it is received, or at its cut-off for an order received before uploads were checked.</summary>
 public enum OrderLifecycleCause { TabletUpload, CutOff, HeadOffice, ReceiveCheck }
 
 /// <summary>One step an order took in its lifecycle, kept for audit (T-7.1.1). Events are only ever appended: the
@@ -37,6 +37,14 @@ public sealed class OrderLifecycleEvent
     {
         OrderId = order.Id, Sequence = FirstSequence + 1, FromStatus = OrderLifecycleStatus.Pending, ToStatus = OrderLifecycleStatus.Held,
         Cause = OrderLifecycleCause.ReceiveCheck,
+        OccurredUtc = order.HeldUtc ?? throw new InvalidOperationException($"Order {order.Id} hasn't been held.")
+    };
+
+    /// <summary>The hold the upload snapshot check gives, at its cut-off, an order received before uploads were checked.</summary>
+    public static OrderLifecycleEvent HeldAtCutOff(ReceivedOrder order, int lastSequence) => new()
+    {
+        OrderId = order.Id, Sequence = Math.Max(lastSequence + 1, FirstSequence + 1), FromStatus = OrderLifecycleStatus.Pending,
+        ToStatus = OrderLifecycleStatus.Held, Cause = OrderLifecycleCause.ReceiveCheck,
         OccurredUtc = order.HeldUtc ?? throw new InvalidOperationException($"Order {order.Id} hasn't been held.")
     };
 

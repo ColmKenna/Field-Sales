@@ -66,7 +66,7 @@ public sealed class CapturedWorkCheck(ServedSnapshots served, TabletSnapshotBuil
     {
         string named = string.Join(", ", codes.Take(NamedLines));
         string more = codes.Count > NamedLines ? $" and {codes.Count - NamedLines} more" : "";
-        return $"Held as received: the price on {named}{more} isn't one the rep's snapshot offered this shop. "
+        return $"The price on {named}{more} isn't one the rep's snapshot offered this shop. "
             + "Check the prices before releasing the order.";
     }
 

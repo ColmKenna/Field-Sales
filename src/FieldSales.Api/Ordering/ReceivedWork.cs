@@ -71,10 +71,15 @@ public sealed class ReceivedOrder
     /// <summary>Who an order held as it was received (upload snapshot check) reads as held by. Not a staff subject, so it
     /// shows as written.</summary>
     public const string ReceiveCheckActor = "Automatic price check";
+    /// <summary>Who an order held at its cut-off by the upload check it missed on receipt reads as held by.</summary>
+    public const string CutOffCheckActor = "Automatic upload check";
 
     /// <summary>Head office's internal note on why the order was held; never shown to the rep or customer. Kept after the order is
     /// released or rejected, as the record of the hold.</summary>
     public string? HoldNote { get; private set; }
+    /// <summary>When the order was judged against the rep's snapshot (upload snapshot check): at receipt, or at its cut-off
+    /// for an order received before uploads were checked. Null until then.</summary>
+    public DateTimeOffset? ReceiveCheckedUtc { get; private set; }
     public DateTimeOffset? HeldUtc { get; private set; }
     public string? HeldBy { get; private set; }
     /// <summary>Why head office rejected the order; the rep and customer see it.</summary>
@@ -87,8 +92,17 @@ public sealed class ReceivedOrder
         Id = order.Id, Status = OrderLifecycleStatus.Pending, LocationId = order.LocationId, OrderedById = order.OrderedById,
         CapturingRep = order.CapturingRep, TakenOn = order.TakenOn, CallId = order.CallId,
         SnapshotVersion = order.Snapshot.Version, SnapshotBuiltUtc = order.Snapshot.BuiltUtc,
-        ReceivedUtc = receivedUtc.ToUniversalTime(), DueUtc = dueUtc?.ToUniversalTime()
+        ReceivedUtc = receivedUtc.ToUniversalTime(), DueUtc = dueUtc?.ToUniversalTime(),
+        // Every order received now is judged as it arrives (TabletWorkReceiver).
+        ReceiveCheckedUtc = receivedUtc.ToUniversalTime()
     };
+
+    /// <summary>Records that an order received before uploads were checked has now been judged, at its cut-off.</summary>
+    public void MarkReceiveChecked(DateTimeOffset at)
+    {
+        Require(OrderLifecycleStatus.Pending, "checked");
+        ReceiveCheckedUtc = at.ToUniversalTime();
+    }
 
     /// <summary>Accepts the order at or after its cut-off, without a person (BR-NEW-009). The caller records the step in
     /// the lifecycle and saves the warehouse release in the same transaction.</summary>

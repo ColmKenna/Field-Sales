@@ -63,11 +63,11 @@ internal static class OrderingTestSupport
     /// <summary>One acceptance run at the clock's time, against the company schedule, in its own context as the job's
     /// scope would be. Availability comes from <paramref name="availability"/>, or the catalogue knows none of the products.</summary>
     public static async Task<OrderAcceptanceRun> AcceptDueAsync(OrderingDbContext db, TimeProvider clock, int newLocationOrders = 3,
-        IOrderProductAvailability? availability = null)
+        IOrderProductAvailability? availability = null, ICapturedWorkCheck? check = null)
     {
         await using OrderingDbContext own = Another(db);
-        return await new OrderAcceptance(own, Company, Records(own, availability, newLocationOrders), clock, NullLogger<OrderAcceptance>.Instance)
-            .RunAsync(CancellationToken.None);
+        return await new OrderAcceptance(own, Company, Records(own, availability, newLocationOrders), check ?? PassingCapturedWorkCheck.Instance,
+            clock, NullLogger<OrderAcceptance>.Instance).RunAsync(CancellationToken.None);
     }
 
     /// <summary>Head office's decisions over <paramref name="own"/>, with availability as for <see cref="AcceptDueAsync"/>.</summary>
