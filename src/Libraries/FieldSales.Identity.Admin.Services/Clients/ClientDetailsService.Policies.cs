@@ -14,6 +14,11 @@ public sealed partial class ClientDetailsService
         return grantTypes.Any(g => g != GrantTypeClientCredentials);
     }
 
+    private readonly record struct PresetExpectation(
+        bool RequirePkce,
+        bool RequireClientSecret,
+        string[] GrantTypes);
+
     private static (bool HasDrifted, string? DriftDetails) EvaluatePresetDrift(Client entity,
         List<string> currentGrantTypes)
     {
@@ -21,31 +26,51 @@ public sealed partial class ClientDetailsService
         if (string.IsNullOrWhiteSpace(preset))
             return (false, null);
 
-        (bool expectedPkce, bool expectedSecret, string[] expectedGrantTypes) = preset switch
-        {
-            "m2m" => (false, true, new[] { GrantTypeClientCredentials }),
-            "spa-nobff" => (true, false, new[] { GrantTypeAuthorizationCode }),
-            _ => (true, true, new[] { GrantTypeAuthorizationCode })
-        };
-
-        var mismatches = new List<string>();
-        if (entity.RequirePkce != expectedPkce)
-            mismatches.Add(
-                $"PKCE is {(entity.RequirePkce ? "required" : "optional")}, preset '{preset}' expects {(expectedPkce ? "required" : "optional")}");
-
-        if (entity.RequireClientSecret != expectedSecret)
-            mismatches.Add(
-                $"Client secret is {(entity.RequireClientSecret ? "required" : "not required")}, preset '{preset}' expects {(expectedSecret ? "required" : "not required")}");
-
-        var expectedSorted = expectedGrantTypes.OrderBy(g => g, StringComparer.Ordinal).ToList();
-        if (!currentGrantTypes.SequenceEqual(expectedSorted, StringComparer.Ordinal))
-            mismatches.Add(
-                $"Grant types are [{string.Join(", ", currentGrantTypes)}], preset '{preset}' expects [{string.Join(", ", expectedSorted)}]");
+        PresetExpectation expected = GetPresetExpectation(preset);
+        List<string> mismatches = CollectPresetMismatches(entity, preset, currentGrantTypes, expected);
 
         return mismatches.Count > 0
             ? (true, string.Join("; ", mismatches))
             : (false, null);
     }
+
+    private static PresetExpectation GetPresetExpectation(string preset) => preset switch
+    {
+        "m2m" => new(false, true, [GrantTypeClientCredentials]),
+        "spa-nobff" => new(true, false, [GrantTypeAuthorizationCode]),
+        _ => new(true, true, [GrantTypeAuthorizationCode])
+    };
+
+    private static List<string> CollectPresetMismatches(
+        Client entity,
+        string preset,
+        List<string> currentGrantTypes,
+        PresetExpectation expected)
+    {
+        var mismatches = new List<string>();
+        if (entity.RequirePkce != expected.RequirePkce)
+            mismatches.Add(FormatRequirementMismatch(
+                "PKCE", entity.RequirePkce, expected.RequirePkce, preset, "required", "optional"));
+
+        if (entity.RequireClientSecret != expected.RequireClientSecret)
+            mismatches.Add(FormatRequirementMismatch(
+                "Client secret", entity.RequireClientSecret, expected.RequireClientSecret, preset, "required", "not required"));
+
+        if (!currentGrantTypes.SequenceEqual(expected.GrantTypes, StringComparer.Ordinal))
+            mismatches.Add(
+                $"Grant types are [{string.Join(", ", currentGrantTypes)}], preset '{preset}' expects [{string.Join(", ", expected.GrantTypes)}]");
+
+        return mismatches;
+    }
+
+    private static string FormatRequirementMismatch(
+        string setting,
+        bool actual,
+        bool expected,
+        string preset,
+        string trueLabel,
+        string falseLabel) =>
+        $"{setting} is {(actual ? trueLabel : falseLabel)}, preset '{preset}' expects {(expected ? trueLabel : falseLabel)}";
 
     private static (bool CanDelete, string? BlockReason) EvaluateDeleteEligibility(Client entity, DateTimeOffset utcNow)
     {

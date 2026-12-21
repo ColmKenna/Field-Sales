@@ -171,6 +171,134 @@ public sealed class SecretRevealServiceTests : IDisposable
         Assert.Empty(_dbContext.SecretRevealRecords);
     }
 
+    [Fact]
+    public async Task Issue_UndefinedPurpose_ThrowsArgumentOutOfRangeException()
+    {
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => _service.IssueAsync(
+            new SecretRevealTarget((SecretRevealPurpose)999, "client-a"), "secret"));
+        Assert.Empty(_dbContext.SecretRevealRecords);
+    }
+
+    [Fact]
+    public async Task Issue_DigestCollisionThenSuccess_RetriesAndIssuesTicket()
+    {
+        int attempts = 0;
+        var stubStore = new StubSecretRevealStore(
+            tryInsert: (_, _, _, _, _, _) =>
+            {
+                attempts++;
+                return Task.FromResult(attempts == 1
+                    ? SecretRevealInsertStatus.DigestCollision
+                    : SecretRevealInsertStatus.Inserted);
+            });
+        SecretRevealService service = CreateServiceWithStore(stubStore);
+
+        SecretRevealTicket ticket = await service.IssueAsync(
+            new SecretRevealTarget(SecretRevealPurpose.ClientCreated, "client-retry"), "retry-secret");
+
+        Assert.Equal(2, attempts);
+        Assert.False(string.IsNullOrWhiteSpace(ticket.Handle.Value));
+        Assert.Contains(_auditWriter.Events, audit =>
+            audit.Action == AuditAction.Issue
+            && audit.Outcome == AuditOutcome.Succeeded
+            && audit.ReasonCode == AuditReasonCode.Succeeded
+            && audit.TargetId == "client-retry");
+    }
+
+    [Fact]
+    public async Task Issue_AllHandleAttemptsCollide_AuditsFailureAndThrows()
+    {
+        int attempts = 0;
+        var stubStore = new StubSecretRevealStore(
+            tryInsert: (_, _, _, _, _, _) =>
+            {
+                attempts++;
+                return Task.FromResult(SecretRevealInsertStatus.DigestCollision);
+            });
+        SecretRevealService service = CreateServiceWithStore(stubStore);
+
+        InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() => service.IssueAsync(
+            new SecretRevealTarget(SecretRevealPurpose.ClientCreated, "client-collide"), "secret"));
+
+        Assert.Equal(3, attempts);
+        Assert.Equal("Unable to allocate a secret reveal handle.", ex.Message);
+        Assert.Contains(_auditWriter.Events, audit =>
+            audit.Action == AuditAction.Issue
+            && audit.Outcome == AuditOutcome.Failed
+            && audit.ReasonCode == AuditReasonCode.PersistenceFailure
+            && audit.TargetId == "client-collide"
+            && audit.Details == "Secret reveal handle allocation failed.");
+    }
+
+    [Fact]
+    public async Task Issue_StoreInsertThrows_AuditsFailureAndRethrows()
+    {
+        var stubStore = new StubSecretRevealStore(
+            tryInsert: (_, _, _, _, _, _) => throw new InvalidOperationException("Simulated DB failure"));
+        SecretRevealService service = CreateServiceWithStore(stubStore);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => service.IssueAsync(
+            new SecretRevealTarget(SecretRevealPurpose.ClientCreated, "client-fail"), "secret"));
+
+        Assert.Contains(_auditWriter.Events, audit =>
+            audit.Action == AuditAction.Issue
+            && audit.Outcome == AuditOutcome.Failed
+            && audit.ReasonCode == AuditReasonCode.PersistenceFailure
+            && audit.TargetId == "client-fail"
+            && audit.Details == "Secret reveal issuance failed (InvalidOperationException).");
+    }
+
+    [Fact]
+    public async Task Issue_CleanupThrows_LogsWarningAndStillReturnsTicket()
+    {
+        var stubStore = new StubSecretRevealStore(
+            tryInsert: (_, _, _, _, _, _) => Task.FromResult(SecretRevealInsertStatus.Inserted),
+            cleanup: (_, _, _) => throw new InvalidOperationException("Cleanup boom"));
+        SecretRevealService service = CreateServiceWithStore(stubStore);
+
+        SecretRevealTicket ticket = await service.IssueAsync(
+            new SecretRevealTarget(SecretRevealPurpose.ClientCreated, "client-cleanup"), "secret");
+
+        Assert.False(string.IsNullOrWhiteSpace(ticket.Handle.Value));
+        Assert.Contains(_logger.Messages, m => m.Contains("Expired secret reveal cleanup failed", StringComparison.Ordinal));
+    }
+
+    private SecretRevealService CreateServiceWithStore(ISecretRevealStore store) =>
+        new(
+            store,
+            new EphemeralDataProtectionProvider(),
+            _httpContextAccessor,
+            _timeProvider,
+            _auditWriter,
+            _logger);
+
+    private sealed class StubSecretRevealStore(
+        Func<byte[], SecretSecurityContext, string, DateTimeOffset, DateTimeOffset, CancellationToken,
+            Task<SecretRevealInsertStatus>>? tryInsert = null,
+        Func<DateTimeOffset, int, CancellationToken, Task>? cleanup = null) : ISecretRevealStore
+    {
+        public Task<SecretRevealInsertStatus> TryInsertAsync(
+            byte[] handleDigest,
+            SecretSecurityContext securityContext,
+            string protectedPayload,
+            DateTimeOffset createdUtc,
+            DateTimeOffset expiresUtc,
+            CancellationToken cancellationToken = default) =>
+            tryInsert is not null
+                ? tryInsert(handleDigest, securityContext, protectedPayload, createdUtc, expiresUtc, cancellationToken)
+                : Task.FromResult(SecretRevealInsertStatus.Inserted);
+
+        public Task<SecretRevealLookup> ConsumeAsync(
+            byte[] handleDigest,
+            SecretSecurityContext securityContext,
+            DateTimeOffset now,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(SecretRevealLookup.NotFound());
+
+        public Task CleanupExpiredAsync(DateTimeOffset now, int batchSize, CancellationToken cancellationToken = default) =>
+            cleanup is not null ? cleanup(now, batchSize, cancellationToken) : Task.CompletedTask;
+    }
+
     private void SetActor(string subjectId)
     {
         _httpContextAccessor.HttpContext = new DefaultHttpContext
