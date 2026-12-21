@@ -1,3 +1,6 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using FieldSales.Snapshot.Contracts;
 
 namespace FieldSales.Tablet.Core.Tests;
@@ -111,5 +114,154 @@ public sealed class SnapshotImportTests : IDisposable
 
         await Store().PurgeRetiredAsync();
         Assert.DoesNotContain(Store().Generations(), row => row.Generation == active.Generation);
+    }
+
+    private async Task<ActiveSnapshot> ApplyJsonAsync(JsonObject json, string version)
+    {
+        EncodedSnapshot encoded = EncodedSnapshot.FromJson(Encoding.UTF8.GetBytes(json.ToJsonString()), version);
+        string gzip = Path.Combine(tablet.Root, $"{Guid.NewGuid():N}.gz");
+        Directory.CreateDirectory(tablet.Root);
+        await File.WriteAllBytesAsync(gzip, encoded.Gzip);
+        return await Store().ApplyAsync(gzip, encoded.Expected);
+    }
+
+    private static TabletSnapshot SnapshotWithRequiredFieldFamilies()
+    {
+        TabletSnapshot baseline = Snapshots.Build("colm", locations: 1, products: 1, pricesPerProduct: 1, version: SnapshotContract.CurrentVersion);
+        Guid locationId = baseline.Locations[0].Id;
+        Guid productId = baseline.Products[0].Id;
+        return baseline with
+        {
+            ProductAttributes = [new(productId, 0, "Pack", "Box", false)],
+            LastStockCheckLines = [new(locationId, productId)],
+            RecentOrderLines = [new(locationId, productId, [new(6m, "Each")])],
+            LastCallLowLines = [new(locationId, Guid.NewGuid(), new DateOnly(2026, 9, 28), productId)],
+            Manifest = baseline.Manifest with
+            {
+                Counts = baseline.Manifest.Counts with
+                {
+                    ProductAttributes = 1,
+                    LastStockCheckLines = 1,
+                    RecentOrderLines = 1,
+                    LastCallLowLines = 1
+                }
+            }
+        };
+    }
+
+    [Theory]
+    [InlineData("productAttributes", "productId", "An attribute row is missing a required field.")]
+    [InlineData("productAttributes", "position", "An attribute row is missing a required field.")]
+    [InlineData("productAttributes", "isArchived", "An attribute row is missing a required field.")]
+    [InlineData("lastStockCheckLines", "locationId", "A stock history row is missing a required field.")]
+    [InlineData("lastStockCheckLines", "productId", "A stock history row is missing a required field.")]
+    [InlineData("recentOrderLines", "locationId", "A stock history row is missing a required field.")]
+    [InlineData("recentOrderLines", "productId", "A stock history row is missing a required field.")]
+    [InlineData("lastCallLowLines", "locationId", "A last Call gap row is missing a required field.")]
+    [InlineData("lastCallLowLines", "callId", "A last Call gap row is missing a required field.")]
+    [InlineData("lastCallLowLines", "calledOn", "A last Call gap row is missing a required field.")]
+    [InlineData("lastCallLowLines", "productId", "A last Call gap row is missing a required field.")]
+    public async Task Should_RefuseSnapshot_When_ARequiredValueTypeFieldIsOmitted(string family, string omittedField, string expectedMessage)
+    {
+        JsonObject json = JsonSerializer.SerializeToNode(SnapshotWithRequiredFieldFamilies(), SnapshotContract.JsonOptions)!.AsObject();
+        json[family]![0]!.AsObject().Remove(omittedField);
+
+        InvalidDataException refused = await Assert.ThrowsAsync<InvalidDataException>(() => ApplyJsonAsync(json, SnapshotContract.CurrentVersion));
+
+        Assert.Equal(expectedMessage, refused.Message);
+    }
+
+    [Theory]
+    [InlineData("missing-isInactive", "A main-contact replacement must identify an outgoing contact and no active Main.")]
+    [InlineData("null-isInactive", "The downloaded snapshot is malformed.")]
+    [InlineData("string-isInactive", "The downloaded snapshot is malformed.")]
+    [InlineData("wrong-case-container", "A main-contact replacement must identify an outgoing contact and no active Main.")]
+    public async Task Should_RefuseSnapshot_When_MainContactReplacementIsInactiveIsInvalid(string fault, string expectedMessage)
+    {
+        TabletSnapshot baseline = Snapshots.Build("colm", locations: 1, products: 1, pricesPerProduct: 1, version: "1.2");
+        TabletSnapshot withGap = baseline with
+        {
+            Locations = [baseline.Locations[0] with
+            {
+                MainContact = null,
+                MainContactReplacement = new(baseline.Locations[0].MainContact!.Id, "Mary Walsh", true)
+            }]
+        };
+        JsonObject json = JsonSerializer.SerializeToNode(withGap, SnapshotContract.JsonOptions)!.AsObject();
+        JsonObject location = json["locations"]![0]!.AsObject();
+        JsonObject replacement = location["mainContactReplacement"]!.AsObject();
+        switch (fault)
+        {
+            case "missing-isInactive": replacement.Remove("isInactive"); break;
+            case "null-isInactive": replacement["isInactive"] = null; break;
+            case "string-isInactive": replacement["isInactive"] = "true"; break;
+            case "wrong-case-container":
+                location.Remove("mainContactReplacement");
+                location["MainContactReplacement"] = replacement;
+                break;
+        }
+
+        InvalidDataException refused = await Assert.ThrowsAsync<InvalidDataException>(() => ApplyJsonAsync(json, "1.2"));
+
+        Assert.Equal(expectedMessage, refused.Message);
+    }
+
+    [Theory]
+    [InlineData("1.4", "omitted", null)]
+    [InlineData("1.4", "null", null)]
+    [InlineData("1.4", "present", "A recent order row has quantities this version doesn't carry.")]
+    [InlineData("1.5", "omitted", "A recent order row is missing its quantities.")]
+    [InlineData("1.5", "null", "A recent order row is missing its quantities.")]
+    [InlineData("1.5", "empty", "A recent order row's quantities are invalid.")]
+    [InlineData("1.5", "present", null)]
+    public async Task Should_EnforceRecentOrderQuantitiesContract_When_ImportingVersion14Versus15(string version, string quantitiesState, string? expectedError)
+    {
+        TabletSnapshot baseline = Snapshots.Build("colm", locations: 1, products: 1, pricesPerProduct: 1, version: version);
+        Guid locationId = baseline.Locations[0].Id;
+        Guid productId = baseline.Products[0].Id;
+        TabletSnapshot snapshot = baseline with
+        {
+            RecentOrderLines = [new(locationId, productId, [new(12m, "Each"), new(6m, "Each")])],
+            Manifest = baseline.Manifest with { Counts = baseline.Manifest.Counts with { RecentOrderLines = 1 } }
+        };
+        JsonObject json = JsonSerializer.SerializeToNode(snapshot, SnapshotContract.JsonOptions)!.AsObject();
+        JsonObject row = json["recentOrderLines"]![0]!.AsObject();
+        switch (quantitiesState)
+        {
+            case "omitted": row.Remove("quantities"); break;
+            case "null": row["quantities"] = null; break;
+            case "empty": row["quantities"] = new JsonArray(); break;
+        }
+
+        if (expectedError is not null)
+        {
+            InvalidDataException refused = await Assert.ThrowsAsync<InvalidDataException>(() => ApplyJsonAsync(json, version));
+            Assert.Equal(expectedError, refused.Message);
+            return;
+        }
+
+        ActiveSnapshot active = await ApplyJsonAsync(json, version);
+        IReadOnlyDictionary<Guid, IReadOnlyList<OrderedQuantity>> stored = Store().ReadOrderedQuantities(active.Generation, locationId);
+        if (version == "1.4")
+            Assert.Empty(stored);
+        else
+            Assert.Equal([new OrderedQuantity(12m, "Each"), new OrderedQuantity(6m, "Each")], stored[productId]);
+    }
+
+    [Fact]
+    public async Task Should_RefuseNonObjectEntryAndSkipUnknownAdditiveFields_When_StreamingUtf8Rows()
+    {
+        TabletSnapshot baseline = Snapshots.Build("colm", locations: 1, products: 1, pricesPerProduct: 1, version: SnapshotContract.CurrentVersion);
+        JsonObject validWithFutureFields = JsonSerializer.SerializeToNode(baseline, SnapshotContract.JsonOptions)!.AsObject();
+        validWithFutureFields["futureScalar"] = "ignored";
+        validWithFutureFields["futureArray"] = new JsonArray(new JsonObject { ["id"] = 1, ["nested"] = new JsonArray(1, 2, 3) });
+
+        ActiveSnapshot active = await ApplyJsonAsync(validWithFutureFields, SnapshotContract.CurrentVersion);
+        Assert.Equal(baseline.Manifest.Counts, active.Manifest.Counts);
+
+        JsonObject nonObjectEntry = JsonSerializer.SerializeToNode(baseline, SnapshotContract.JsonOptions)!.AsObject();
+        nonObjectEntry["products"]!.AsArray()[0] = 42;
+        InvalidDataException refused = await Assert.ThrowsAsync<InvalidDataException>(() => ApplyJsonAsync(nonObjectEntry, SnapshotContract.CurrentVersion));
+        Assert.Equal("A snapshot entry must be an object.", refused.Message);
     }
 }

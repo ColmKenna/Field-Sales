@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using FieldSales.Snapshot.Contracts;
 using Microsoft.Data.Sqlite;
 
@@ -38,7 +39,7 @@ internal sealed class SnapshotImporter(RepWorkspace workspace, TimeProvider cloc
                         using SqliteCommand create = connection.CreateCommand();
                         create.CommandText = "INSERT INTO generations(id, state, manifest) VALUES($id, 'staged', $manifest)";
                         create.Parameters.AddWithValue("$id", generation);
-                        create.Parameters.AddWithValue("$manifest", JsonSerializer.Serialize(received, SnapshotContract.JsonOptions));
+                        create.Parameters.AddWithValue("$manifest", JsonSerializer.Serialize(received, SnapshotJsonContext.Default.SnapshotManifest));
                         create.ExecuteNonQuery();
                     }, (family, entity) =>
                     {
@@ -102,25 +103,162 @@ internal sealed class SnapshotImporter(RepWorkspace workspace, TimeProvider cloc
     private static InvalidDataException DownloadHashMismatch(Exception? failure) =>
         new("The downloaded snapshot does not match its hash.", failure);
 
-    /// <summary>One insert command per family for a staged import, reused row after row so SQLite prepares each statement once.
-    /// Each row gets fresh parameters; a family always sets the same command text, which keeps its prepared statement.</summary>
+    private static readonly object BoxedZero = 0;
+    private static readonly object BoxedOne = 1;
+
+    /// <summary>One pre-built insert command and reusable parameter set per table for a staged import,
+    /// created on first use so SQLite prepares each statement once without per-row parameter allocations.</summary>
     private sealed class ImportCommands(SqliteConnection connection, string generation) : IDisposable
     {
-        private readonly Dictionary<string, SqliteCommand> commands = [];
+        private PreparedInsert? locations, categories, products, productAttributes, basePrices,
+            lastStockCheckLines, recentOrderLines, recentOrderQuantities, lastCallLowLines,
+            priceTiers, priceTierTerms, customerTiers, quantityBreaks,
+            sentOrders, orderDespatches, removedLines;
 
-        public SqliteCommand For(string family, SqliteTransaction transaction)
-        {
-            if (!commands.TryGetValue(family, out SqliteCommand? command)) commands[family] = command = connection.CreateCommand();
-            command.Transaction = transaction;
-            command.Parameters.Clear();
-            command.Parameters.AddWithValue("$g", generation);
-            return command;
-        }
+        public PreparedInsert Locations => locations ??= Create(
+            """
+            INSERT INTO locations(generation, id, name, customer_id, customer_name, town_id, town_name, county_name, eircode, main_contact)
+            VALUES($g, $id, $name, $customer, $customerName, $town, $townName, $county, $eircode, $contact)
+            """,
+            "$id", "$name", "$customer", "$customerName", "$town", "$townName", "$county", "$eircode", "$contact");
+
+        public PreparedInsert Categories => categories ??= Create(
+            "INSERT INTO categories(generation, id, parent_id, name) VALUES($g, $id, $parent, $name)",
+            "$id", "$parent", "$name");
+
+        public PreparedInsert Products => products ??= Create(
+            """
+            INSERT INTO products(generation, id, code, name, category_id, unit, quantity_step, minimum_quantity, parent_product_id)
+            VALUES($g, $id, $code, $name, $category, $unit, $step, $minimum, $parent)
+            """,
+            "$id", "$code", "$name", "$category", "$unit", "$step", "$minimum", "$parent");
+
+        public PreparedInsert ProductAttributes => productAttributes ??= Create(
+            """
+            INSERT INTO product_attributes(generation, product_id, position, name, value, is_archived)
+            VALUES($g, $product, $position, $name, $value, $archived)
+            """,
+            "$product", "$position", "$name", "$value", "$archived");
+
+        public PreparedInsert BasePrices => basePrices ??= Create(
+            "INSERT INTO base_prices(generation, product_id, effective_from, amount) VALUES($g, $product, $from, $amount)",
+            "$product", "$from", "$amount");
+
+        public PreparedInsert LastStockCheckLines => lastStockCheckLines ??= Create(
+            "INSERT INTO last_stock_check_lines(generation, location_id, product_id) VALUES($g, $location, $product)",
+            "$location", "$product");
+
+        public PreparedInsert RecentOrderLines => recentOrderLines ??= Create(
+            "INSERT INTO recent_order_lines(generation, location_id, product_id) VALUES($g, $location, $product)",
+            "$location", "$product");
+
+        public PreparedInsert RecentOrderQuantities => recentOrderQuantities ??= Create(
+            """
+            INSERT INTO recent_order_quantities(generation, location_id, product_id, position, quantity, unit)
+            VALUES($g, $location, $product, $position, $quantity, $unit)
+            """,
+            "$location", "$product", "$position", "$quantity", "$unit");
+
+        public PreparedInsert LastCallLowLines => lastCallLowLines ??= Create(
+            """
+            INSERT INTO last_call_low_lines(generation, location_id, call_id, called_on, product_id)
+            VALUES($g, $location, $call, $on, $product)
+            """,
+            "$location", "$call", "$on", "$product");
+
+        public PreparedInsert PriceTiers => priceTiers ??= Create(
+            "INSERT INTO price_tiers(generation, id, name, shape, percent_off) VALUES($g, $id, $name, $shape, $percent)",
+            "$id", "$name", "$shape", "$percent");
+
+        public PreparedInsert PriceTierTerms => priceTierTerms ??= Create(
+            """
+            INSERT INTO price_tier_terms(generation, tier_id, product_id, percent_off, fixed_price)
+            VALUES($g, $tier, $product, $percent, $fixed)
+            """,
+            "$tier", "$product", "$percent", "$fixed");
+
+        public PreparedInsert CustomerTiers => customerTiers ??= Create(
+            "INSERT INTO customer_tiers(generation, customer_id, tier_id) VALUES($g, $customer, $tier)",
+            "$customer", "$tier");
+
+        public PreparedInsert QuantityBreaks => quantityBreaks ??= Create(
+            "INSERT INTO quantity_breaks(generation, product_id, from_quantity, price) VALUES($g, $product, $from, $price)",
+            "$product", "$from", "$price");
+
+        public PreparedInsert SentOrders => sentOrders ??= Create(
+            """
+            INSERT INTO sent_orders(generation, order_id, location_id, status, rejection_reason, taken_on)
+            VALUES($g, $order, $location, $status, $reason, $taken)
+            """,
+            "$order", "$location", "$status", "$reason", "$taken");
+
+        public PreparedInsert OrderDespatches => orderDespatches ??= Create(
+            "INSERT INTO order_despatches(generation, order_id, line_id, despatched_on, quantity) VALUES($g, $order, $line, $on, $quantity)",
+            "$order", "$line", "$on", "$quantity");
+
+        public PreparedInsert RemovedLines => removedLines ??= Create(
+            """
+            INSERT INTO removed_lines(generation, order_id, line_id, product_name, reason, removed_utc, told_utc)
+            VALUES($g, $order, $line, $product, $reason, $removed, $told)
+            """,
+            "$order", "$line", "$product", "$reason", "$removed", "$told");
+
+        private PreparedInsert Create(string sql, params ReadOnlySpan<string> parameterNames) =>
+            new(connection, generation, sql, parameterNames);
 
         public void Dispose()
         {
-            foreach (SqliteCommand command in commands.Values) command.Dispose();
+            locations?.Dispose();
+            categories?.Dispose();
+            products?.Dispose();
+            productAttributes?.Dispose();
+            basePrices?.Dispose();
+            lastStockCheckLines?.Dispose();
+            recentOrderLines?.Dispose();
+            recentOrderQuantities?.Dispose();
+            lastCallLowLines?.Dispose();
+            priceTiers?.Dispose();
+            priceTierTerms?.Dispose();
+            customerTiers?.Dispose();
+            quantityBreaks?.Dispose();
+            sentOrders?.Dispose();
+            orderDespatches?.Dispose();
+            removedLines?.Dispose();
         }
+    }
+
+    private sealed class PreparedInsert : IDisposable
+    {
+        private readonly SqliteCommand command;
+        private readonly SqliteParameter[] parameters;
+
+        public PreparedInsert(SqliteConnection connection, string generation, string sql, params ReadOnlySpan<string> parameterNames)
+        {
+            command = connection.CreateCommand();
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("$g", generation);
+            parameters = new SqliteParameter[parameterNames.Length];
+            for (int i = 0; i < parameterNames.Length; i++)
+            {
+                SqliteParameter parameter = command.CreateParameter();
+                parameter.ParameterName = parameterNames[i];
+                parameter.Value = DBNull.Value;
+                command.Parameters.Add(parameter);
+                parameters[i] = parameter;
+            }
+            command.Prepare();
+        }
+
+        public SqliteCommand For(SqliteTransaction transaction)
+        {
+            command.Transaction = transaction;
+            return command;
+        }
+
+        public void Set(int index, object? value) => parameters[index].Value = value ?? DBNull.Value;
+        public void SetBoolAsInt(int index, bool value) => parameters[index].Value = value ? BoxedOne : BoxedZero;
+
+        public void Dispose() => command.Dispose();
     }
 
     private static void VerifyCounts(SnapshotCounts declared, Dictionary<string, int> counts)
@@ -234,18 +372,110 @@ internal sealed class SnapshotImporter(RepWorkspace workspace, TimeProvider cloc
     }
 
     /// <summary>Checks a Location's main-contact replacement and records it. A Location may carry at most one.</summary>
-    private static void RegisterContactReplacement(JsonElement entity, SnapshotLocation location,
+    private static void RegisterContactReplacement(ReadOnlySpan<byte> entity, SnapshotLocation location,
         Dictionary<Guid, SnapshotMainContactReplacement> contactReplacements)
     {
         if (location.MainContactReplacement is not { } replacement) return;
-        if (!entity.TryGetProperty("mainContactReplacement", out JsonElement replacementJson)
-            || replacementJson.ValueKind != JsonValueKind.Object
-            || !replacementJson.TryGetProperty("isInactive", out JsonElement status)
-            || status.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
-            || location.MainContact is not null || replacement.ContactId == Guid.Empty || string.IsNullOrWhiteSpace(replacement.Name))
+        if (location.MainContact is not null || replacement.ContactId == Guid.Empty || string.IsNullOrWhiteSpace(replacement.Name)
+            || !HasValidMainContactReplacementStatus(entity))
             throw new InvalidDataException("A main-contact replacement must identify an outgoing contact and no active Main.");
         if (!contactReplacements.TryAdd(location.Id, replacement))
             throw new InvalidDataException("A main-contact replacement Location is repeated.");
+    }
+
+    private static bool HasValidMainContactReplacementStatus(ReadOnlySpan<byte> entity)
+    {
+        var reader = new Utf8JsonReader(entity);
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return false;
+        bool valid = false;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            if (reader.TokenType != JsonTokenType.PropertyName) return false;
+            bool isReplacement = reader.ValueTextEquals("mainContactReplacement"u8);
+            if (!reader.Read()) return false;
+            if (!isReplacement)
+            {
+                reader.Skip();
+                continue;
+            }
+            if (reader.TokenType != JsonTokenType.StartObject)
+            {
+                valid = false;
+                reader.Skip();
+                continue;
+            }
+            bool hasBooleanIsInactive = false;
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+            {
+                if (reader.TokenType != JsonTokenType.PropertyName) return false;
+                bool isStatus = reader.ValueTextEquals("isInactive"u8);
+                if (!reader.Read()) return false;
+                if (isStatus)
+                    hasBooleanIsInactive = reader.TokenType is JsonTokenType.True or JsonTokenType.False;
+                reader.Skip();
+            }
+            valid = hasBooleanIsInactive;
+        }
+        return valid;
+    }
+
+    private static bool HasProductAttributeFields(ReadOnlySpan<byte> entity)
+    {
+        const int All = 0b11111;
+        int mask = 0;
+        var reader = new Utf8JsonReader(entity);
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return false;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            if (reader.TokenType != JsonTokenType.PropertyName) return false;
+            if (reader.ValueTextEquals("productId"u8)) mask |= 1 << 0;
+            else if (reader.ValueTextEquals("position"u8)) mask |= 1 << 1;
+            else if (reader.ValueTextEquals("name"u8)) mask |= 1 << 2;
+            else if (reader.ValueTextEquals("value"u8)) mask |= 1 << 3;
+            else if (reader.ValueTextEquals("isArchived"u8)) mask |= 1 << 4;
+            if (mask == All) return true;
+            if (!reader.Read()) return false;
+            reader.Skip();
+        }
+        return mask == All;
+    }
+
+    private static bool HasStockHistoryFields(ReadOnlySpan<byte> entity)
+    {
+        const int All = 0b11;
+        int mask = 0;
+        var reader = new Utf8JsonReader(entity);
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return false;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            if (reader.TokenType != JsonTokenType.PropertyName) return false;
+            if (reader.ValueTextEquals("locationId"u8)) mask |= 1 << 0;
+            else if (reader.ValueTextEquals("productId"u8)) mask |= 1 << 1;
+            if (mask == All) return true;
+            if (!reader.Read()) return false;
+            reader.Skip();
+        }
+        return mask == All;
+    }
+
+    private static bool HasLastCallLowLineFields(ReadOnlySpan<byte> entity)
+    {
+        const int All = 0b1111;
+        int mask = 0;
+        var reader = new Utf8JsonReader(entity);
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return false;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            if (reader.TokenType != JsonTokenType.PropertyName) return false;
+            if (reader.ValueTextEquals("locationId"u8)) mask |= 1 << 0;
+            else if (reader.ValueTextEquals("callId"u8)) mask |= 1 << 1;
+            else if (reader.ValueTextEquals("calledOn"u8)) mask |= 1 << 2;
+            else if (reader.ValueTextEquals("productId"u8)) mask |= 1 << 3;
+            if (mask == All) return true;
+            if (!reader.Read()) return false;
+            reader.Skip();
+        }
+        return mask == All;
     }
 
     /// <summary>Checks the manifest and returns the snapshot's minor version.</summary>
@@ -280,229 +510,222 @@ internal sealed class SnapshotImporter(RepWorkspace workspace, TimeProvider cloc
         || (minor < 9 && counts.RemovedLines != 0);
 
     private static void Insert(ImportCommands commands, SqliteTransaction transaction, int minor, string family,
-        JsonElement entity, Dictionary<Guid, SnapshotMainContactReplacement> contactReplacements,
+        ReadOnlySpan<byte> entity, Dictionary<Guid, SnapshotMainContactReplacement> contactReplacements,
         Dictionary<Guid, StoredAvailability> availability)
     {
-        SqliteCommand insert = commands.For(family, transaction);
         switch (family)
         {
-            case "lastStockCheckLines" or "recentOrderLines":
-                InsertStockHistoryLine(commands, transaction, insert, minor, family, entity);
-                return;
-            case "lastCallLowLines": InsertLastCallLowLine(insert, entity); return;
-            case "sentOrders": InsertSentOrder(insert, entity); return;
-            case "orderDespatches": InsertOrderDespatch(insert, entity); return;
-            case "removedLines": InsertRemovedLine(insert, entity); return;
+            case "lastStockCheckLines": InsertLastStockCheckLine(commands.LastStockCheckLines, transaction, entity); return;
+            case "recentOrderLines": InsertRecentOrderLine(commands, transaction, minor, entity); return;
+            case "lastCallLowLines": InsertLastCallLowLine(commands.LastCallLowLines, transaction, entity); return;
+            case "sentOrders": InsertSentOrder(commands.SentOrders, transaction, entity); return;
+            case "orderDespatches": InsertOrderDespatch(commands.OrderDespatches, transaction, entity); return;
+            case "removedLines": InsertRemovedLine(commands.RemovedLines, transaction, entity); return;
             case "products":
-                SnapshotProduct product = Entity<SnapshotProduct>(entity);
+                SnapshotProduct product = Entity(entity, SnapshotJsonContext.Default.SnapshotProduct);
                 SnapshotStore.CollectAvailability(product, minor, availability);
-                InsertProduct(insert, product);
-                insert.ExecuteNonQuery();
+                InsertProduct(commands.Products, transaction, product);
                 return;
-            default:
-                PrepareReferenceInsert(insert, family, entity, contactReplacements);
-                insert.ExecuteNonQuery();
-                return;
-        }
-    }
-
-    private static void PrepareReferenceInsert(SqliteCommand insert, string family, JsonElement entity,
-        Dictionary<Guid, SnapshotMainContactReplacement> contactReplacements)
-    {
-        switch (family)
-        {
-            case "locations": InsertLocation(insert, entity, contactReplacements); break;
-            case "categories": InsertCategory(insert, entity); break;
-            case "productAttributes": InsertProductAttribute(insert, entity); break;
-            case "basePrices": InsertBasePrice(insert, entity); break;
-            case "priceTiers": InsertPriceTier(insert, entity); break;
-            case "priceTierTerms": InsertPriceTierTerm(insert, entity); break;
-            case "customerTiers": InsertCustomerTier(insert, entity); break;
-            case "quantityBreaks": InsertQuantityBreak(insert, entity); break;
+            case "locations": InsertLocation(commands.Locations, transaction, entity, contactReplacements); return;
+            case "categories": InsertCategory(commands.Categories, transaction, entity); return;
+            case "productAttributes": InsertProductAttribute(commands.ProductAttributes, transaction, entity); return;
+            case "basePrices": InsertBasePrice(commands.BasePrices, transaction, entity); return;
+            case "priceTiers": InsertPriceTier(commands.PriceTiers, transaction, entity); return;
+            case "priceTierTerms": InsertPriceTierTerm(commands.PriceTierTerms, transaction, entity); return;
+            case "customerTiers": InsertCustomerTier(commands.CustomerTiers, transaction, entity); return;
+            case "quantityBreaks": InsertQuantityBreak(commands.QuantityBreaks, transaction, entity); return;
             default: throw new InvalidDataException("Unknown snapshot family.");
         }
     }
 
-    private static void Add(SqliteCommand insert, string name, object? value) =>
-        insert.Parameters.AddWithValue(name, value ?? DBNull.Value);
-
     private static string? Number(decimal? value) => value?.ToString(CultureInfo.InvariantCulture);
 
-    private static void InsertLocation(SqliteCommand insert, JsonElement entity,
+    private static void InsertLocation(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity,
         Dictionary<Guid, SnapshotMainContactReplacement> contactReplacements)
     {
-        SnapshotLocation location = Entity<SnapshotLocation>(entity);
+        SnapshotLocation location = Entity(entity, SnapshotJsonContext.Default.SnapshotLocation);
         // The serializer doesn't enforce non-nullable members, so a row without its town arrives with a null Town.
         if (location.Town is null) throw new InvalidDataException("A Location row is missing its town.");
         RegisterContactReplacement(entity, location, contactReplacements);
-        insert.CommandText = """
-            INSERT INTO locations(generation, id, name, customer_id, customer_name, town_id, town_name, county_name, eircode, main_contact)
-            VALUES($g, $id, $name, $customer, $customerName, $town, $townName, $county, $eircode, $contact)
-            """;
-        Add(insert, "$id", location.Id.ToString()); Add(insert, "$name", location.Name); Add(insert, "$customer", location.CustomerId.ToString());
-        Add(insert, "$customerName", location.CustomerName); Add(insert, "$town", location.Town.Id.ToString()); Add(insert, "$townName", location.Town.Name);
-        Add(insert, "$county", location.Town.CountyName); Add(insert, "$eircode", location.Eircode);
-        Add(insert, "$contact", location.MainContact is null ? null : JsonSerializer.Serialize(location.MainContact, SnapshotContract.JsonOptions));
+        insert.Set(0, location.Id.ToString());
+        insert.Set(1, location.Name);
+        insert.Set(2, location.CustomerId.ToString());
+        insert.Set(3, location.CustomerName);
+        insert.Set(4, location.Town.Id.ToString());
+        insert.Set(5, location.Town.Name);
+        insert.Set(6, location.Town.CountyName);
+        insert.Set(7, location.Eircode);
+        insert.Set(8, location.MainContact is null ? null : JsonSerializer.Serialize(location.MainContact, SnapshotJsonContext.Default.SnapshotContact));
+        insert.For(transaction).ExecuteNonQuery();
     }
 
-    private static void InsertCategory(SqliteCommand insert, JsonElement entity)
+    private static void InsertCategory(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
     {
-        SnapshotCategory category = Entity<SnapshotCategory>(entity);
-        insert.CommandText = "INSERT INTO categories(generation, id, parent_id, name) VALUES($g, $id, $parent, $name)";
-        Add(insert, "$id", category.Id.ToString()); Add(insert, "$parent", category.ParentId?.ToString()); Add(insert, "$name", category.Name);
+        SnapshotCategory category = Entity(entity, SnapshotJsonContext.Default.SnapshotCategory);
+        insert.Set(0, category.Id.ToString());
+        insert.Set(1, category.ParentId?.ToString());
+        insert.Set(2, category.Name);
+        insert.For(transaction).ExecuteNonQuery();
     }
 
-    private static void InsertProduct(SqliteCommand insert, SnapshotProduct product)
+    private static void InsertProduct(PreparedInsert insert, SqliteTransaction transaction, SnapshotProduct product)
     {
-        insert.CommandText = """
-            INSERT INTO products(generation, id, code, name, category_id, unit, quantity_step, minimum_quantity, parent_product_id)
-            VALUES($g, $id, $code, $name, $category, $unit, $step, $minimum, $parent)
-            """;
-        Add(insert, "$id", product.Id.ToString()); Add(insert, "$code", product.Code); Add(insert, "$name", product.Name);
-        Add(insert, "$category", product.CategoryId.ToString()); Add(insert, "$unit", product.Unit); Add(insert, "$step", Number(product.QuantityStep));
-        Add(insert, "$minimum", Number(product.MinimumQuantity)); Add(insert, "$parent", product.ParentProductId?.ToString());
+        insert.Set(0, product.Id.ToString());
+        insert.Set(1, product.Code);
+        insert.Set(2, product.Name);
+        insert.Set(3, product.CategoryId.ToString());
+        insert.Set(4, product.Unit);
+        insert.Set(5, Number(product.QuantityStep));
+        insert.Set(6, Number(product.MinimumQuantity));
+        insert.Set(7, product.ParentProductId?.ToString());
+        insert.For(transaction).ExecuteNonQuery();
     }
 
-    private static void InsertProductAttribute(SqliteCommand insert, JsonElement entity)
+    private static void InsertProductAttribute(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
     {
-        if (new[] { "productId", "position", "name", "value", "isArchived" }.Any(field => !entity.TryGetProperty(field, out _)))
+        if (!HasProductAttributeFields(entity))
             throw new InvalidDataException("An attribute row is missing a required field.");
-        SnapshotProductAttribute attribute = Entity<SnapshotProductAttribute>(entity);
+        SnapshotProductAttribute attribute = Entity(entity, SnapshotJsonContext.Default.SnapshotProductAttribute);
         if (string.IsNullOrWhiteSpace(attribute.Name) || attribute.Value is null || attribute.Position < 0)
             throw new InvalidDataException("An attribute row is invalid.");
-        insert.CommandText = """
-            INSERT INTO product_attributes(generation, product_id, position, name, value, is_archived)
-            VALUES($g, $product, $position, $name, $value, $archived)
-            """;
-        Add(insert, "$product", attribute.ProductId.ToString()); Add(insert, "$position", attribute.Position);
-        Add(insert, "$name", attribute.Name); Add(insert, "$value", attribute.Value); Add(insert, "$archived", attribute.IsArchived ? 1 : 0);
+        insert.Set(0, attribute.ProductId.ToString());
+        insert.Set(1, attribute.Position);
+        insert.Set(2, attribute.Name);
+        insert.Set(3, attribute.Value);
+        insert.SetBoolAsInt(4, attribute.IsArchived);
+        insert.For(transaction).ExecuteNonQuery();
     }
 
-    private static void InsertBasePrice(SqliteCommand insert, JsonElement entity)
+    private static void InsertBasePrice(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
     {
-        SnapshotBasePrice price = Entity<SnapshotBasePrice>(entity);
-        insert.CommandText = "INSERT INTO base_prices(generation, product_id, effective_from, amount) VALUES($g, $product, $from, $amount)";
-        Add(insert, "$product", price.ProductId.ToString()); Add(insert, "$from", price.EffectiveFrom.ToString("O", CultureInfo.InvariantCulture));
-        Add(insert, "$amount", Number(price.Amount));
+        SnapshotBasePrice price = Entity(entity, SnapshotJsonContext.Default.SnapshotBasePrice);
+        insert.Set(0, price.ProductId.ToString());
+        insert.Set(1, price.EffectiveFrom.ToString("O", CultureInfo.InvariantCulture));
+        insert.Set(2, Number(price.Amount));
+        insert.For(transaction).ExecuteNonQuery();
     }
 
-    private static void InsertStockHistoryLine(ImportCommands commands, SqliteTransaction transaction, SqliteCommand insert,
-        int minor, string family, JsonElement entity)
+    private static void InsertLastStockCheckLine(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
     {
-        if (!entity.TryGetProperty("locationId", out _) || !entity.TryGetProperty("productId", out _))
+        if (!HasStockHistoryFields(entity))
             throw new InvalidDataException("A stock history row is missing a required field.");
-        SnapshotStockCheckLine line = Entity<SnapshotStockCheckLine>(entity);
-        insert.CommandText = $"""
-            INSERT INTO {(family == "lastStockCheckLines" ? "last_stock_check_lines" : "recent_order_lines")}(generation, location_id, product_id)
-            VALUES($g, $location, $product)
-            """;
-        Add(insert, "$location", line.LocationId.ToString()); Add(insert, "$product", line.ProductId.ToString());
-        Run(insert, "A stock history row is repeated.");
-        if (family == "recentOrderLines") InsertQuantities(commands, transaction, minor, entity, line);
+        SnapshotStockCheckLine line = Entity(entity, SnapshotJsonContext.Default.SnapshotStockCheckLine);
+        insert.Set(0, line.LocationId.ToString());
+        insert.Set(1, line.ProductId.ToString());
+        Run(insert.For(transaction), "A stock history row is repeated.");
     }
 
-    private static void InsertLastCallLowLine(SqliteCommand insert, JsonElement entity)
+    private static void InsertRecentOrderLine(ImportCommands commands, SqliteTransaction transaction, int minor, ReadOnlySpan<byte> entity)
     {
-        if (new[] { "locationId", "callId", "calledOn", "productId" }.Any(field => !entity.TryGetProperty(field, out _)))
+        if (!HasStockHistoryFields(entity))
+            throw new InvalidDataException("A stock history row is missing a required field.");
+        SnapshotRecentOrderLine line = Entity(entity, SnapshotJsonContext.Default.SnapshotRecentOrderLine);
+        string locationId = line.LocationId.ToString();
+        string productId = line.ProductId.ToString();
+        PreparedInsert insert = commands.RecentOrderLines;
+        insert.Set(0, locationId);
+        insert.Set(1, productId);
+        Run(insert.For(transaction), "A stock history row is repeated.");
+        InsertQuantities(commands, transaction, minor, line, locationId, productId);
+    }
+
+    private static void InsertLastCallLowLine(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
+    {
+        if (!HasLastCallLowLineFields(entity))
             throw new InvalidDataException("A last Call gap row is missing a required field.");
-        SnapshotLastCallLowLine gap = Entity<SnapshotLastCallLowLine>(entity);
+        SnapshotLastCallLowLine gap = Entity(entity, SnapshotJsonContext.Default.SnapshotLastCallLowLine);
         if (gap.CallId == Guid.Empty) throw new InvalidDataException("A last Call gap row is invalid.");
-        insert.CommandText = """
-            INSERT INTO last_call_low_lines(generation, location_id, call_id, called_on, product_id)
-            VALUES($g, $location, $call, $on, $product)
-            """;
-        Add(insert, "$location", gap.LocationId.ToString()); Add(insert, "$call", gap.CallId.ToString());
-        Add(insert, "$on", gap.CalledOn.ToString("O", CultureInfo.InvariantCulture)); Add(insert, "$product", gap.ProductId.ToString());
-        Run(insert, "A last Call gap row is repeated.");
+        insert.Set(0, gap.LocationId.ToString());
+        insert.Set(1, gap.CallId.ToString());
+        insert.Set(2, gap.CalledOn.ToString("O", CultureInfo.InvariantCulture));
+        insert.Set(3, gap.ProductId.ToString());
+        Run(insert.For(transaction), "A last Call gap row is repeated.");
     }
 
-    private static void InsertPriceTier(SqliteCommand insert, JsonElement entity)
+    private static void InsertPriceTier(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
     {
-        SnapshotPriceTier tier = Entity<SnapshotPriceTier>(entity);
+        SnapshotPriceTier tier = Entity(entity, SnapshotJsonContext.Default.SnapshotPriceTier);
         bool percentage = tier.Shape == SnapshotTierShapes.Percentage;
         if (tier.Id == Guid.Empty || string.IsNullOrWhiteSpace(tier.Name)
             || !(percentage ? tier.PercentOff is > 0m and < 100m : tier.Shape == SnapshotTierShapes.PriceList && tier.PercentOff is null))
             throw new InvalidDataException("A price tier row is invalid.");
-        insert.CommandText = "INSERT INTO price_tiers(generation, id, name, shape, percent_off) VALUES($g, $id, $name, $shape, $percent)";
-        Add(insert, "$id", tier.Id.ToString()); Add(insert, "$name", tier.Name); Add(insert, "$shape", tier.Shape); Add(insert, "$percent", Number(tier.PercentOff));
+        insert.Set(0, tier.Id.ToString());
+        insert.Set(1, tier.Name);
+        insert.Set(2, tier.Shape);
+        insert.Set(3, Number(tier.PercentOff));
+        insert.For(transaction).ExecuteNonQuery();
     }
 
-    private static void InsertPriceTierTerm(SqliteCommand insert, JsonElement entity)
+    private static void InsertPriceTierTerm(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
     {
-        SnapshotPriceTierTerm term = Entity<SnapshotPriceTierTerm>(entity);
+        SnapshotPriceTierTerm term = Entity(entity, SnapshotJsonContext.Default.SnapshotPriceTierTerm);
         if ((term.PercentOff is null) == (term.FixedPrice is null) || term.PercentOff is <= 0m or >= 100m || term.FixedPrice is <= 0m)
             throw new InvalidDataException("A tier term row is invalid.");
-        insert.CommandText = """
-            INSERT INTO price_tier_terms(generation, tier_id, product_id, percent_off, fixed_price)
-            VALUES($g, $tier, $product, $percent, $fixed)
-            """;
-        Add(insert, "$tier", term.TierId.ToString()); Add(insert, "$product", term.ProductId.ToString());
-        Add(insert, "$percent", Number(term.PercentOff)); Add(insert, "$fixed", Number(term.FixedPrice));
+        insert.Set(0, term.TierId.ToString());
+        insert.Set(1, term.ProductId.ToString());
+        insert.Set(2, Number(term.PercentOff));
+        insert.Set(3, Number(term.FixedPrice));
+        insert.For(transaction).ExecuteNonQuery();
     }
 
-    private static void InsertCustomerTier(SqliteCommand insert, JsonElement entity)
+    private static void InsertCustomerTier(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
     {
-        SnapshotCustomerTier held = Entity<SnapshotCustomerTier>(entity);
-        insert.CommandText = "INSERT INTO customer_tiers(generation, customer_id, tier_id) VALUES($g, $customer, $tier)";
-        Add(insert, "$customer", held.CustomerId.ToString()); Add(insert, "$tier", held.TierId.ToString());
+        SnapshotCustomerTier held = Entity(entity, SnapshotJsonContext.Default.SnapshotCustomerTier);
+        insert.Set(0, held.CustomerId.ToString());
+        insert.Set(1, held.TierId.ToString());
+        insert.For(transaction).ExecuteNonQuery();
     }
 
-    private static void InsertQuantityBreak(SqliteCommand insert, JsonElement entity)
+    private static void InsertQuantityBreak(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
     {
-        SnapshotQuantityBreak quantityBreak = Entity<SnapshotQuantityBreak>(entity);
+        SnapshotQuantityBreak quantityBreak = Entity(entity, SnapshotJsonContext.Default.SnapshotQuantityBreak);
         if (quantityBreak.FromQuantity <= 0m || quantityBreak.Price <= 0m) throw new InvalidDataException("A quantity break row is invalid.");
-        insert.CommandText = "INSERT INTO quantity_breaks(generation, product_id, from_quantity, price) VALUES($g, $product, $from, $price)";
-        Add(insert, "$product", quantityBreak.ProductId.ToString());
-        Add(insert, "$from", quantityBreak.FromQuantity.ToString("0.############", CultureInfo.InvariantCulture));
-        Add(insert, "$price", Number(quantityBreak.Price));
+        insert.Set(0, quantityBreak.ProductId.ToString());
+        insert.Set(1, quantityBreak.FromQuantity.ToString("0.############", CultureInfo.InvariantCulture));
+        insert.Set(2, Number(quantityBreak.Price));
+        insert.For(transaction).ExecuteNonQuery();
     }
 
-    private static void InsertSentOrder(SqliteCommand insert, JsonElement entity)
+    private static void InsertSentOrder(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
     {
-        SnapshotSentOrder sent = Entity<SnapshotSentOrder>(entity);
+        SnapshotSentOrder sent = Entity(entity, SnapshotJsonContext.Default.SnapshotSentOrder);
         if (sent.OrderId == Guid.Empty || !SnapshotOrderStatuses.All.Contains(sent.Status)
             || (sent.RejectionReason is not null && (sent.Status != SnapshotOrderStatuses.Rejected || string.IsNullOrWhiteSpace(sent.RejectionReason)
                 || sent.RejectionReason.Length > SnapshotStore.MaximumRejectionReasonLength)))
             throw new InvalidDataException("A sent order row is invalid.");
-        insert.CommandText = """
-            INSERT INTO sent_orders(generation, order_id, location_id, status, rejection_reason, taken_on)
-            VALUES($g, $order, $location, $status, $reason, $taken)
-            """;
-        Add(insert, "$order", sent.OrderId.ToString()); Add(insert, "$location", sent.LocationId.ToString()); Add(insert, "$status", sent.Status);
-        Add(insert, "$reason", sent.RejectionReason);
-        Add(insert, "$taken", sent.TakenOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        Run(insert, "A sent order row is repeated.");
+        insert.Set(0, sent.OrderId.ToString());
+        insert.Set(1, sent.LocationId.ToString());
+        insert.Set(2, sent.Status);
+        insert.Set(3, sent.RejectionReason);
+        insert.Set(4, sent.TakenOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        Run(insert.For(transaction), "A sent order row is repeated.");
     }
 
-    private static void InsertOrderDespatch(SqliteCommand insert, JsonElement entity)
+    private static void InsertOrderDespatch(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
     {
-        SnapshotOrderDespatch despatch = Entity<SnapshotOrderDespatch>(entity);
+        SnapshotOrderDespatch despatch = Entity(entity, SnapshotJsonContext.Default.SnapshotOrderDespatch);
         if (despatch.LineId == Guid.Empty || despatch.DespatchedOn == default || despatch.Quantity <= 0m)
             throw new InvalidDataException("An order despatch row is invalid.");
-        insert.CommandText = """
-            INSERT INTO order_despatches(generation, order_id, line_id, despatched_on, quantity) VALUES($g, $order, $line, $on, $quantity)
-            """;
-        Add(insert, "$order", despatch.OrderId.ToString()); Add(insert, "$line", despatch.LineId.ToString());
-        Add(insert, "$on", despatch.DespatchedOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        Add(insert, "$quantity", despatch.Quantity.ToString("0.############", CultureInfo.InvariantCulture));
-        Run(insert, "An order despatch row is repeated.");
+        insert.Set(0, despatch.OrderId.ToString());
+        insert.Set(1, despatch.LineId.ToString());
+        insert.Set(2, despatch.DespatchedOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        insert.Set(3, despatch.Quantity.ToString("0.############", CultureInfo.InvariantCulture));
+        Run(insert.For(transaction), "An order despatch row is repeated.");
     }
 
-    private static void InsertRemovedLine(SqliteCommand insert, JsonElement entity)
+    private static void InsertRemovedLine(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
     {
-        SnapshotRemovedLine removed = Entity<SnapshotRemovedLine>(entity);
+        SnapshotRemovedLine removed = Entity(entity, SnapshotJsonContext.Default.SnapshotRemovedLine);
         if (removed.OrderId == Guid.Empty || removed.LineId == Guid.Empty || string.IsNullOrWhiteSpace(removed.ProductName)
             || string.IsNullOrWhiteSpace(removed.Reason) || removed.RemovedUtc == default || removed.ToldUtc == default(DateTimeOffset))
             throw new InvalidDataException("A removed line row is invalid.");
-        insert.CommandText = """
-            INSERT INTO removed_lines(generation, order_id, line_id, product_name, reason, removed_utc, told_utc)
-            VALUES($g, $order, $line, $product, $reason, $removed, $told)
-            """;
-        Add(insert, "$order", removed.OrderId.ToString()); Add(insert, "$line", removed.LineId.ToString());
-        Add(insert, "$product", removed.ProductName); Add(insert, "$reason", removed.Reason);
-        Add(insert, "$removed", removed.RemovedUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
-        Add(insert, "$told", removed.ToldUtc?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
-        Run(insert, "A removed line row is repeated.");
+        insert.Set(0, removed.OrderId.ToString());
+        insert.Set(1, removed.LineId.ToString());
+        insert.Set(2, removed.ProductName);
+        insert.Set(3, removed.Reason);
+        insert.Set(4, removed.RemovedUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
+        insert.Set(5, removed.ToldUtc?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
+        Run(insert.For(transaction), "A removed line row is repeated.");
     }
 
     // A row the snapshot repeats breaks a key: that is a damaged snapshot, not a storage fault.
@@ -514,31 +737,34 @@ internal sealed class SnapshotImporter(RepWorkspace workspace, TimeProvider cloc
 
     // 1.5 (T-5.1.6): a recent order product's quantities, newest first. Required from 1.5 on, refused before it.
     private static void InsertQuantities(ImportCommands commands, SqliteTransaction transaction, int minor,
-        JsonElement entity, SnapshotStockCheckLine line)
+        SnapshotRecentOrderLine line, string locationId, string productId)
     {
-        bool present = entity.TryGetProperty("quantities", out JsonElement json) && json.ValueKind != JsonValueKind.Null;
+        bool present = line.Quantities is not null;
         if (present != (minor >= 5))
             throw new InvalidDataException(minor >= 5 ? "A recent order row is missing its quantities." : "A recent order row has quantities this version doesn't carry.");
         if (!present) return;
-        IReadOnlyList<SnapshotOrderedQuantity> quantities = Entity<SnapshotRecentOrderLine>(entity).Quantities ?? [];
-        if (quantities.Count == 0 || quantities.Any(each => each is null || each.Quantity <= 0m || string.IsNullOrWhiteSpace(each.Unit)))
+        IReadOnlyList<SnapshotOrderedQuantity> quantities = line.Quantities!;
+        if (quantities.Count == 0)
             throw new InvalidDataException("A recent order row's quantities are invalid.");
+        for (int i = 0; i < quantities.Count; i++)
+        {
+            SnapshotOrderedQuantity each = quantities[i];
+            if (each is null || each.Quantity <= 0m || string.IsNullOrWhiteSpace(each.Unit))
+                throw new InvalidDataException("A recent order row's quantities are invalid.");
+        }
+        PreparedInsert insert = commands.RecentOrderQuantities;
+        SqliteCommand command = insert.For(transaction);
+        insert.Set(0, locationId);
+        insert.Set(1, productId);
         for (int position = 0; position < quantities.Count; position++)
         {
-            SqliteCommand insert = commands.For("recentOrderQuantities", transaction);
-            insert.CommandText = """
-                INSERT INTO recent_order_quantities(generation, location_id, product_id, position, quantity, unit)
-                VALUES($g, $location, $product, $position, $quantity, $unit)
-                """;
-            insert.Parameters.AddWithValue("$location", line.LocationId.ToString());
-            insert.Parameters.AddWithValue("$product", line.ProductId.ToString());
-            insert.Parameters.AddWithValue("$position", position);
-            insert.Parameters.AddWithValue("$quantity", quantities[position].Quantity.ToString(CultureInfo.InvariantCulture));
-            insert.Parameters.AddWithValue("$unit", quantities[position].Unit);
-            insert.ExecuteNonQuery();
+            insert.Set(2, position);
+            insert.Set(3, quantities[position].Quantity.ToString(CultureInfo.InvariantCulture));
+            insert.Set(4, quantities[position].Unit);
+            command.ExecuteNonQuery();
         }
     }
 
-    private static T Entity<T>(JsonElement entity) =>
-        entity.Deserialize<T>(SnapshotContract.JsonOptions) ?? throw new InvalidDataException("A snapshot entry is empty.");
+    private static T Entity<T>(ReadOnlySpan<byte> entity, JsonTypeInfo<T> typeInfo) =>
+        JsonSerializer.Deserialize(entity, typeInfo) ?? throw new InvalidDataException("A snapshot entry is empty.");
 }
