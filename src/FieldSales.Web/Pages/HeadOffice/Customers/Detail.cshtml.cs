@@ -35,12 +35,12 @@ public sealed class DetailModel(DirectoryApiClient directory, CatalogueApiClient
 
     public async Task<IActionResult> OnPostTiersAsync(Guid id)
     {
-        PriceTierSaveResult result = await catalogue.SaveCustomerTiersAsync(id, TierIds, HttpContext.RequestAborted);
+        CatalogueSaveResult result = await catalogue.SaveCustomerTiersAsync(id, TierIds, HttpContext.RequestAborted);
         switch (result.Status)
         {
-            case PriceTierSaveStatus.Saved: return RedirectToPage("Detail", new { id });
-            case PriceTierSaveStatus.Missing: return NotFound();
-            case PriceTierSaveStatus.Invalid when result.Errors is not null:
+            case CatalogueSaveStatus.Saved: return RedirectToPage("Detail", new { id });
+            case CatalogueSaveStatus.Missing: return NotFound();
+            case CatalogueSaveStatus.Invalid when result.Errors is not null:
                 ModelState.AddErrors(result.Errors, _ => string.Empty);
                 return await ShowAsync(id, ticked: true);
             default: return StatusCode(StatusCodes.Status503ServiceUnavailable);

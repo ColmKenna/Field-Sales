@@ -294,7 +294,7 @@ public sealed class CatalogueHttpContractTests
             (await client.AddProductBasePriceAsync(Guid.NewGuid(), 1m, new(2026, 1, 1), CancellationToken.None)).Status);
         Assert.Equal(CreateProductStatus.Unavailable,
             (await client.CreateProductAsync("code", "name", Guid.NewGuid(), 1m, CancellationToken.None)).Status);
-        Assert.Equal(ReferenceSaveStatus.Unavailable,
+        Assert.Equal(CatalogueSaveStatus.Unavailable,
             (await client.SaveReferenceNameAsync("brands", null, "name", CancellationToken.None)).Status);
     }
 

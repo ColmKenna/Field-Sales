@@ -37,13 +37,13 @@ public sealed class ShapeModel(CatalogueApiClient catalogue) : PageModel
     {
         if (await ReadAsync(id) is { } failure) return failure;
         if (!ToPriceList && !ModelState.IsValid) return Page();
-        PriceTierSaveResult result = await catalogue.ChangePriceTierShapeAsync(id,
+        CatalogueSaveResult result = await catalogue.ChangePriceTierShapeAsync(id,
             ToPriceList ? PriceTierShapes.PriceList : PriceTierShapes.Percentage, ToPriceList ? null : PercentOff, HttpContext.RequestAborted);
         switch (result.Status)
         {
-            case PriceTierSaveStatus.Saved: return RedirectToPage("Detail", new { id });
-            case PriceTierSaveStatus.Missing: return NotFound();
-            case PriceTierSaveStatus.Invalid when result.Errors is not null:
+            case CatalogueSaveStatus.Saved: return RedirectToPage("Detail", new { id });
+            case CatalogueSaveStatus.Missing: return NotFound();
+            case CatalogueSaveStatus.Invalid when result.Errors is not null:
                 // A refused percentage goes back to its box; anything else (the tier changed shape meanwhile) to the summary.
                 ModelState.AddErrors(result.Errors,
                     field => field == nameof(PercentOff) && !ToPriceList ? nameof(PercentOff) : string.Empty);
