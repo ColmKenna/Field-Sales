@@ -13,9 +13,107 @@ public sealed record OfflineProductPage(IReadOnlyList<OfflineProductRow> Product
 public sealed record OfflineProductDetail(SnapshotProduct Product, IReadOnlyList<string> Breadcrumb,
     IReadOnlyList<SnapshotProductAttribute> Attributes);
 
+/// <summary>Targeted metadata for a specific set of products from one active snapshot generation, without scanning or sorting
+/// the full catalogue.</summary>
+public sealed class SnapshotProductLookup
+{
+    private readonly IReadOnlyDictionary<Guid, ProductSearchResult> products;
+
+    public SnapshotProductLookup(string? generation, IReadOnlyDictionary<Guid, ProductSearchResult> products)
+    {
+        Generation = generation;
+        this.products = products;
+    }
+
+    public static SnapshotProductLookup Empty { get; } = new(null, new Dictionary<Guid, ProductSearchResult>());
+
+    public string? Generation { get; }
+    public int Count => products.Count;
+    public bool Contains(Guid productId) => products.ContainsKey(productId);
+    public ProductSearchResult? Find(Guid productId) => products.GetValueOrDefault(productId);
+}
+
 public sealed partial class SnapshotStore
 {
     public const int ProductPageSize = 50;
+    private const int ProductLookupChunkSize = 500;
+
+    /// <summary>Reads active generation metadata, product fields and availability (plus today's base price when
+    /// <paramref name="priceDay"/> is given) for only <paramref name="productIds"/> in one deferred transaction, using the
+    /// <c>PRIMARY KEY(generation, id)</c> index on <c>products</c>.</summary>
+    public SnapshotProductLookup ReadProductLookup(IReadOnlyCollection<Guid> productIds, DateOnly? priceDay = null)
+    {
+        using SqliteConnection connection = Open();
+        using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT generation FROM active";
+        string? generation = command.ExecuteScalar() as string;
+        if (generation is null)
+        {
+            transaction.Commit();
+            return SnapshotProductLookup.Empty;
+        }
+
+        Guid[] distinctIds = [.. productIds.Distinct()];
+        if (distinctIds.Length == 0)
+        {
+            transaction.Commit();
+            return new(generation, new Dictionary<Guid, ProductSearchResult>());
+        }
+
+        var availability = ReadAvailability(command);
+        string? todayText = priceDay is DateOnly requested
+            ? PriceDay(command, requested).ToString("O", CultureInfo.InvariantCulture)
+            : null;
+        Dictionary<Guid, ProductSearchResult> found = new(distinctIds.Length);
+
+        for (int offset = 0; offset < distinctIds.Length; offset += ProductLookupChunkSize)
+        {
+            int count = Math.Min(ProductLookupChunkSize, distinctIds.Length - offset);
+            command.Parameters.Clear();
+            command.Parameters.AddWithValue("$g", generation);
+            if (todayText is not null) command.Parameters.AddWithValue("$today", todayText);
+
+            string[] placeholders = new string[count];
+            for (int i = 0; i < count; i++)
+            {
+                string parameter = $"$p{i}";
+                placeholders[i] = parameter;
+                command.Parameters.AddWithValue(parameter, distinctIds[offset + i].ToString());
+            }
+
+            string inClause = string.Join(", ", placeholders);
+            command.CommandText = todayText is null
+                ? $"""
+                    SELECT p.id, p.code, p.name, p.unit, p.quantity_step, p.minimum_quantity
+                    FROM products p
+                    WHERE p.generation=$g AND p.id IN ({inClause})
+                    """
+                : $"""
+                    SELECT p.id, p.code, p.name, p.unit, p.quantity_step, p.minimum_quantity,
+                           (SELECT b.amount FROM base_prices b WHERE b.generation=p.generation AND b.product_id=p.id AND b.effective_from <= $today
+                            ORDER BY b.effective_from DESC LIMIT 1)
+                    FROM products p
+                    WHERE p.generation=$g AND p.id IN ({inClause})
+                    """;
+
+            using SqliteDataReader rows = command.ExecuteReader();
+            while (rows.Read())
+            {
+                Guid id = Guid.Parse(rows.GetString(0));
+                decimal? price = todayText is null ? null : Number(rows, 6);
+                found[id] = new(id, rows.GetString(1), rows.GetString(2), "", rows.GetString(3), price,
+                    QuantityStep: Number(rows, 4), MinimumQuantity: Number(rows, 5))
+                {
+                    Availability = availability.GetValueOrDefault(id, StoredAvailability.Active).Orderability
+                };
+            }
+        }
+
+        transaction.Commit();
+        return new(generation, found);
+    }
 
     /// <summary>Product identities in one active generation, excluding retained recovery copies.</summary>
     public IReadOnlySet<Guid> ReadProductIds()

@@ -33,8 +33,11 @@ public sealed class NotSuppliedOrders(RepWorkspace workspace, TimeProvider clock
     /// <summary>The orders still to tell, oldest taken first.</summary>
     public IReadOnlyList<NotSuppliedOrder> Read()
     {
-        IReadOnlyList<NotSuppliedOrder> orders = Untold(ReadRemoved(), new UnsentStore(workspace).ReadTold());
-        HashSet<Guid> sent = new UnsentStore(workspace).SentOrderIds([.. orders.Select(order => order.OrderId)]);
+        IReadOnlyList<OrderWithRemovedLines> removed = ReadRemoved();
+        if (removed.Count == 0) return [];
+        UnsentStore unsent = new(workspace);
+        IReadOnlyList<NotSuppliedOrder> orders = Untold(removed, unsent.ReadToldForOrders([.. removed.Select(order => order.OrderId)]));
+        HashSet<Guid> sent = unsent.SentOrderIds([.. orders.Select(order => order.OrderId)]);
         return [.. orders.Select(order => order with { OnThisTablet = sent.Contains(order.OrderId) })];
     }
 
@@ -42,11 +45,13 @@ public sealed class NotSuppliedOrders(RepWorkspace workspace, TimeProvider clock
     /// instance when a Call at the shop has just told them.</summary>
     public TabletTold? Tell(Guid orderId)
     {
-        if (Untold(ReadRemoved(), new UnsentStore(workspace).ReadTold()).FirstOrDefault(order => order.OrderId == orderId) is not { } order)
+        if (ReadRemoved().FirstOrDefault(order => order.OrderId == orderId) is not { } removed) return null;
+        UnsentStore unsent = new(workspace);
+        if (Untold([removed], unsent.ReadToldForOrders([orderId])).FirstOrDefault() is not { } order)
             return null;
         DateTimeOffset now = clock.GetUtcNow();
         TabletTold told = Told(order, now, null);
-        new UnsentStore(workspace).SaveTold([told], now);
+        unsent.SaveTold([told], now);
         return told;
     }
 
@@ -69,7 +74,7 @@ public sealed class NotSuppliedOrders(RepWorkspace workspace, TimeProvider clock
         if (ReadRemoved().FirstOrDefault(order => order.OrderId == orderId) is not { } order)
             return new Dictionary<Guid, SentRemoval>();
 
-        var newest = LatestTimes(new UnsentStore(workspace).ReadTold());
+        var newest = LatestTimes(new UnsentStore(workspace).ReadToldForOrders([orderId]));
         return order.Lines.ToDictionary(line => line.LineId, line =>
         {
             DateTimeOffset? at = newest.GetValueOrDefault((orderId, line.LineId), line.ToldUtc);
@@ -105,10 +110,13 @@ public sealed class NotSuppliedOrders(RepWorkspace workspace, TimeProvider clock
     }
 
     /// <summary>The told records a Call at this shop makes (S14): one per order there with untold lines, recorded at the Call's save.</summary>
-    internal IReadOnlyList<TabletTold> ToldByCall(Guid locationId, Guid callId, DateTimeOffset savedUtc) =>
-        [.. Untold(ReadRemoved(), new UnsentStore(workspace).ReadTold())
-            .Where(order => order.LocationId == locationId)
-            .Select(order => Told(order, savedUtc, callId))];
+    internal IReadOnlyList<TabletTold> ToldByCall(Guid locationId, Guid callId, DateTimeOffset savedUtc)
+    {
+        OrderWithRemovedLines[] removed = [.. ReadRemoved().Where(order => order.LocationId == locationId)];
+        if (removed.Length == 0) return [];
+        IReadOnlyList<StoredTold> told = new UnsentStore(workspace).ReadToldForOrders([.. removed.Select(order => order.OrderId)]);
+        return [.. Untold(removed, told).Select(order => Told(order, savedUtc, callId))];
+    }
 
     internal TabletTold Told(NotSuppliedOrder order, DateTimeOffset at, Guid? callId) =>
         new(ToldContract.Schema, ToldContract.CurrentVersion, Guid.NewGuid(), ToldKind.Told, workspace.RepSubject, order.OrderId,

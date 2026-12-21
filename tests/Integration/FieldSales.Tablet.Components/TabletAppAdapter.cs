@@ -64,6 +64,8 @@ public sealed class TabletApp
         (_, _) => new Dictionary<Guid, IReadOnlyList<OrderedQuantity>>();
     public IReadOnlyDictionary<Guid, IReadOnlyList<OrderedQuantity>> ReadOrderedQuantities(string rep, Guid locationId,
         ProductSearchIndex index) => FindQuantities(rep, locationId);
+    public IReadOnlyDictionary<Guid, IReadOnlyList<OrderedQuantity>> ReadOrderedQuantities(string rep, Guid locationId,
+        string? generation) => FindQuantities(rep, locationId);
     public Func<string, Guid, Guid, OrderResult> LinkWork { get; set; } = (_, _, _) => new OrderResult(null, "Not set up in this test.");
     public OrderResult LinkOrderToCall(string rep, Guid orderId, Guid callId) => LinkWork(rep, orderId, callId);
     /// <summary>The shop's carried gaps for an order with no Call (rep, shop, order on screen); none by default.</summary>
@@ -138,6 +140,16 @@ public sealed class TabletApp
     public int CountWaitingToSend(string rep) => CountWaiting(rep);
     public Task<int> CountWaitingToSendAsync(string rep) => Task.FromResult(CountWaiting(rep));
     public ProductSearchIndex ReadProductIndex(string rep) => ReadIndex(rep);
+    public Func<string, IReadOnlyCollection<Guid>, bool, SnapshotProductLookup>? ReadProductsByIds { get; set; }
+    public SnapshotProductLookup ReadProductLookup(string rep, IReadOnlyCollection<Guid> productIds, bool includePrices = false)
+    {
+        if (ReadProductsByIds is { } read) return read(rep, productIds, includePrices);
+        ProductSearchIndex index = ReadIndex(rep);
+        Dictionary<Guid, ProductSearchResult> found = [];
+        foreach (Guid id in productIds)
+            if (index.Find(id) is { } product) found[id] = product;
+        return new(index.Generation, found);
+    }
     public Func<string, Guid, StockCheckStart> ReadStock { get; set; } = (_, _) => StockCheckStart.Empty;
     public StockCheckStart ReadStockCheckStart(string rep, Guid locationId) => ReadStock(rep, locationId);
     public OrderResult AddOrderLine(string rep, Guid orderId, Guid locationId, Guid productId, decimal quantity) =>

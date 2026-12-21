@@ -160,12 +160,36 @@ public sealed class ProductSearchIntegrationTests(ProductApplication app) : ICla
         await using var website = app.CreateWebsite();
         using var browser = website.CreateBrowser();
         await SignInAsync(browser);
-        string html = await PageAsync(browser, $"/HeadOffice/Products?categoryId={seed.Suncare}");
-        Assert.Contains("180 products", html);
-        Assert.Equal(180, Regex.Matches(html, "data-product-result").Count);
-        Assert.Contains("Suncare > Sprays > Travel > Mini > Pocket", html);
-        Assert.DoesNotContain($"href=\"/HeadOffice/Products/{seed.Other}\"", html);
-        Assert.Contains("BULK-177", html);
+
+        string page1 = await PageAsync(browser, $"/HeadOffice/Products?categoryId={seed.Suncare}");
+        Assert.Contains("180 products", page1);
+        Assert.Equal(50, Regex.Matches(page1, "data-product-result").Count);
+        Assert.Contains("Suncare > Sprays > Travel > Mini > Pocket", page1);
+        Assert.DoesNotContain($"href=\"/HeadOffice/Products/{seed.Other}\"", page1);
+        Assert.DoesNotContain(">Previous</a>", page1);
+        Assert.Contains(">Next</a>", page1);
+        Assert.Contains($"CategoryId={seed.Suncare}", page1);
+        Assert.Contains("p=2", page1);
+
+        string page2 = await PageAsync(browser, $"/HeadOffice/Products?categoryId={seed.Suncare}&p=2");
+        Assert.Contains("180 products", page2);
+        Assert.Equal(50, Regex.Matches(page2, "data-product-result").Count);
+        Assert.Contains(">Previous</a>", page2);
+        Assert.Contains(">Next</a>", page2);
+        Assert.Contains("p=1", page2);
+        Assert.Contains("p=3", page2);
+
+        string page4 = await PageAsync(browser, $"/HeadOffice/Products?categoryId={seed.Suncare}&p=4");
+        Assert.Contains("180 products", page4);
+        Assert.Equal(30, Regex.Matches(page4, "data-product-result").Count);
+        Assert.Contains(">Previous</a>", page4);
+        Assert.DoesNotContain(">Next</a>", page4);
+        Assert.Contains("BULK-177", page4);
+
+        string filtered = await PageAsync(browser, $"/HeadOffice/Products?query=Sun&categoryId={seed.Suncare}&p=2");
+        Assert.Contains("180 products", filtered);
+        Assert.Contains("Query=Sun", filtered);
+        Assert.Contains($"CategoryId={seed.Suncare}", filtered);
     }
 
     [Fact]

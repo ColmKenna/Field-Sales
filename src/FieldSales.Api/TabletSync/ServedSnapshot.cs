@@ -64,9 +64,15 @@ public sealed record ServedProduct(Guid Id, string Code, string Unit);
 [JsonSerializable(typeof(ServedSnapshotFacts))]
 internal sealed partial class ServedSnapshotJsonContext : JsonSerializerContext;
 
+internal interface IServedSnapshotReader
+{
+    Task<ServedSnapshotFacts?> ReadAsync(string repSubject, DateTimeOffset builtUtc, CancellationToken ct);
+}
+
 /// <summary>Keeps each snapshot served to a rep for <see cref="TabletSnapshotOptions.ServedSnapshotDays"/> days, so work captured
 /// against it is judged against what it held (upload snapshot check, BR-NEW-006).</summary>
 public sealed class ServedSnapshots(OrderingDbContext db, IOptions<TabletSnapshotOptions> options, TimeProvider clock)
+    : IServedSnapshotReader
 {
     /// <summary>Records <paramref name="snapshot"/> as served, and forgets the rep's snapshots older than the retention period.</summary>
     public async Task RecordAsync(TabletSnapshot snapshot, CancellationToken ct)

@@ -94,7 +94,7 @@ public sealed class SentKeysTests : IDisposable
         Dictionary<Guid, (string?, string?)> keyed = Keys();
         var before = Screens();
         using (SqliteConnection connection = SqliteEngine.Open(tablet.Workspace().UnsentPath))
-            SqliteEngine.Execute(connection, UnsentFormats.DropSentKeys + "PRAGMA user_version=5;");
+            SqliteEngine.Execute(connection, UnsentFormats.DropToldIndexes + UnsentFormats.DropSentKeys + "PRAGMA user_version=5;");
 
         var after = Screens();
 
@@ -104,6 +104,6 @@ public sealed class SentKeysTests : IDisposable
         using SqliteConnection check = SqliteEngine.Open(tablet.Workspace().UnsentPath);
         using SqliteCommand version = check.CreateCommand();
         version.CommandText = "PRAGMA user_version";
-        Assert.Equal(6L, (long)version.ExecuteScalar()!);
+        Assert.Equal(7L, (long)version.ExecuteScalar()!);
     }
 }

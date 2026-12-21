@@ -29,6 +29,55 @@ public sealed partial class SnapshotStore
         return retained is null ? null : new(retained, false, hasOrder);
     }
 
+    /// <summary>Reads only shop names for the requested IDs under one gate acquisition, one SQLite connection,
+    /// and at most one retention read.</summary>
+    internal IReadOnlyDictionary<Guid, string> ReadLocationNames(IReadOnlySet<Guid> ids)
+    {
+        if (ids.Count == 0) return new Dictionary<Guid, string>();
+        Gate.Wait();
+        try { return ReadLocationNamesHeld(ids); }
+        finally { Gate.Release(); }
+    }
+
+    /// <summary><see cref="ReadLocationNames"/> for a caller that already holds the store's gate.</summary>
+    internal IReadOnlyDictionary<Guid, string> ReadLocationNamesHeld(IReadOnlySet<Guid> ids)
+    {
+        if (ids.Count == 0) return new Dictionary<Guid, string>();
+        Dictionary<Guid, string> names = new(ids.Count);
+        using (SqliteConnection connection = Open())
+        using (SqliteCommand command = connection.CreateCommand())
+        {
+            command.CommandText = """
+                SELECT l.id, l.name
+                FROM locations l JOIN active a ON a.generation=l.generation
+                WHERE l.id IN (SELECT value FROM json_each($ids))
+                """;
+            command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids));
+            using SqliteDataReader reader = command.ExecuteReader();
+            while (reader.Read()) names[Guid.Parse(reader.GetString(0))] = reader.GetString(1);
+        }
+
+        bool hasMissing = false;
+        foreach (Guid id in ids)
+        {
+            if (id != Guid.Empty && !names.ContainsKey(id))
+            {
+                hasMissing = true;
+                break;
+            }
+        }
+        if (hasMissing)
+        {
+            Dictionary<Guid, SnapshotLocation> retained = LocationRetention.Read(workspace);
+            foreach (Guid id in ids)
+            {
+                if (id != Guid.Empty && !names.ContainsKey(id) && retained.TryGetValue(id, out SnapshotLocation? location))
+                    names[id] = location.Name;
+            }
+        }
+        return names;
+    }
+
     // One statement binds the active pointer and the entire identity to the same generation.
     internal static SnapshotLocation? ReadAssignedLocation(SqliteConnection connection, Guid id)
     {

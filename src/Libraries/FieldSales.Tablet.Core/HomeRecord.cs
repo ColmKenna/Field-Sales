@@ -38,7 +38,9 @@ public sealed class HomeRecordReader(RepWorkspace workspace, TimeProvider clock)
         int attention = work.Count(row => row.SentUtc is null && row.Item.Rejection is not null);
         SnapshotStore? snapshot = File.Exists(workspace.SnapshotPath) ? new(workspace, clock) : null;
         // T-8.5.1 (S8, S11): orders with lines the rep hasn't told the shop about, shown only while there are some.
-        int notSupplied = NotSuppliedOrders.Untold(snapshot?.ReadRemovedLines() ?? [], new UnsentStore(workspace).ReadTold()).Count;
+        IReadOnlyList<OrderWithRemovedLines> removed = snapshot?.ReadRemovedLines() ?? [];
+        int notSupplied = removed.Count == 0 ? 0
+            : NotSuppliedOrders.Untold(removed, new UnsentStore(workspace).ReadToldForOrders([.. removed.Select(order => order.OrderId)])).Count;
         HomeCounter unsent = new("unsent", "Unsent", total, "/sync", attention == 0 ? null
             : attention == 1 ? "1 needs attention" : $"{attention} need attention");
         HomeCounter[] counters = notSupplied == 0 ? [unsent] : [unsent, new("not-supplied", "Not supplied", notSupplied, "/not-supplied")];

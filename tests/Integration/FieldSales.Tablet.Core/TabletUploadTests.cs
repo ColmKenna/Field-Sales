@@ -361,7 +361,7 @@ public sealed class TabletUploadTests : IDisposable
         using SqliteConnection check = SqliteEngine.Open(workspace.UnsentPath);
         using SqliteCommand version = check.CreateCommand();
         version.CommandText = "PRAGMA user_version";
-        Assert.Equal(6L, (long)version.ExecuteScalar()!);
+        Assert.Equal(7L, (long)version.ExecuteScalar()!);
     }
 
     [Fact]

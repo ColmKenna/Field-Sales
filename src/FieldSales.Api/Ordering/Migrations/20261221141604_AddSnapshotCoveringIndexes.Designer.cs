@@ -12,8 +12,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace FieldSales.Api.Ordering.Migrations
 {
     [DbContext(typeof(OrderingDbContext))]
-    [Migration("20261221141746_ScopeProductRetirementImpactIndexes")]
-    partial class ScopeProductRetirementImpactIndexes
+    [Migration("20261221141604_AddSnapshotCoveringIndexes")]
+    partial class AddSnapshotCoveringIndexes
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -438,8 +438,6 @@ namespace FieldSales.Api.Ordering.Migrations
 
                     b.HasKey("CallId", "ProductId");
 
-                    b.HasIndex("ProductId", "Count");
-
                     b.ToTable("ReceivedCallStockEntries", null, t =>
                         {
                             t.HasCheckConstraint("CK_ReceivedCallStockEntries_Entry", "[ProductId] <> '00000000-0000-0000-0000-000000000000' AND LEN([Unit]) > 0 AND ([Count] IS NULL OR [Count] >= 0)");
@@ -528,11 +526,15 @@ namespace FieldSales.Api.Ordering.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CapturingRep", "ReceivedUtc");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("CapturingRep", "ReceivedUtc"), new[] { "LocationId", "Status", "RejectionReason", "TakenOn" });
+
                     b.HasIndex("EffectiveDateUtc", "Status");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("EffectiveDateUtc", "Status"), new[] { "LocationId", "CapturingRep", "ReceivedUtc", "DueUtc" });
 
-                    b.HasIndex("Status", "AcceptedUtc");
+                    b.HasIndex("LocationId", "TakenOn");
 
                     b.HasIndex("Status", "DueUtc");
 

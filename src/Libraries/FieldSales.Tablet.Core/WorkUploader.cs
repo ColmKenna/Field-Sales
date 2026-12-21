@@ -94,9 +94,8 @@ public sealed class WorkUploader(RepWorkspace workspace, HttpClient http, TimePr
     // record for the next Sync without changing what the rep is told about their work.
     private async Task<UploadStop> UploadToldAsync(UnsentStore unsent, string token, CancellationToken ct)
     {
-        foreach (StoredTold row in unsent.ReadTold())
+        foreach (StoredTold row in unsent.ReadPendingTold())
         {
-            if (row.SentUtc is not null || row.Refusal is not null) continue;
             TabletTold told = row.Record;
             using HttpRequestMessage request = Put(TabletUploadContract.ToldRecordPath(told.Id),
                 JsonSerializer.Serialize(told, ToldJsonContext.Default.TabletTold), token);

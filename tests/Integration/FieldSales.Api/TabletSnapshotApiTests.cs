@@ -565,6 +565,7 @@ public sealed class TabletSnapshotApplication(string connectionString) : IAsyncL
     public async Task ResetAsync()
     {
         await (_reset ?? throw new InvalidOperationException("Snapshot schema is not initialized.")).ResetAsync();
+        Api.Services.GetRequiredService<ServedSnapshotCache>().Clear();
         Roles.Reset();
         Staff.Reset();
         JudgeCapturedWork = false;

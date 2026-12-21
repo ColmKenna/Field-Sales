@@ -35,11 +35,12 @@ public sealed record SentItem(UnsentItem Item, DateTimeOffset SentUtc);
 /// references to retain shop details, but never rewrites this database.</summary>
 /// <remarks>Format 2 adds confirmed items. Format 3 adds technical refusals separately from captured payloads. Format 4 adds
 /// upload claims (T-5.2.1). Format 5 adds the rep's told records (T-8.5.1), apart from captured work so they never count as Unsent.
-/// Format 6 keys each sent item by its shop and day, so screens read only the sent work they show. Confirmation moves work to Sent
+/// Format 6 keys each sent item by its shop and day, so screens read only the sent work they show. Format 7 indexes told records
+/// by order and pending upload status, so screens and Sync skip historical told rows. Confirmation moves work to Sent
 /// in one transaction and also removes its fault and claim.</remarks>
 public sealed partial class UnsentStore(RepWorkspace workspace)
 {
-    private const int SchemaVersion = 6;
+    private const int SchemaVersion = 7;
     private const string SentTable = """
         CREATE TABLE sent(id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('Call','Order','ScheduleChange')),
             saved_utc TEXT NOT NULL, sent_utc TEXT NOT NULL, json TEXT NOT NULL);
@@ -47,7 +48,7 @@ public sealed partial class UnsentStore(RepWorkspace workspace)
     private const string Schema = """
         CREATE TABLE work(id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('Call','Order','ScheduleChange')),
             saved_utc TEXT NOT NULL, json TEXT NOT NULL);
-        """ + SentTable + FaultTable + ClaimTable + ToldTable + SentKeys;
+        """ + SentTable + FaultTable + ClaimTable + ToldTable + SentKeys + ToldIndexes;
     // Format 6: a sent Call's or order's shop and day (see SentKey). Both are empty for an item the Home record can't read, and
     // every keyed read includes those, so each screen still sees and judges them as before.
     private const string SentKeys = """
@@ -78,7 +79,9 @@ public sealed partial class UnsentStore(RepWorkspace workspace)
                 SqliteEngine.EnsureSchema(connection, 4, "", upgradeFromPrevious: ClaimTable);
             if ((long)version.ExecuteScalar()! == 4)
                 SqliteEngine.EnsureSchema(connection, 5, "", upgradeFromPrevious: ToldTable);
-            SqliteEngine.EnsureSchema(connection, SchemaVersion, Schema, upgradeFromPrevious: SentKeys, backfill: KeySent);
+            if ((long)version.ExecuteScalar()! == 5)
+                SqliteEngine.EnsureSchema(connection, 6, "", upgradeFromPrevious: SentKeys, backfill: KeySent);
+            SqliteEngine.EnsureSchema(connection, SchemaVersion, Schema, upgradeFromPrevious: ToldIndexes);
             return connection;
         }
         catch { connection.Dispose(); throw; }
