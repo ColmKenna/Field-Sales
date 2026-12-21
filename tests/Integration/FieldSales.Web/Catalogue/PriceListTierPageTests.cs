@@ -210,7 +210,7 @@ public sealed class PriceListTierPageTests
                 ProductSearchItem Item(Guid id, string code, string name, decimal price) =>
                     new(id, code, name, [], null, "Active", "Each", new(new DateOnly(2026, 9, 1), price));
                 return Json(new ProductSearchResponse([Item(HandCream, "HAND-75", "Hand Cream 75ml", 4.00m),
-                    Item(Sudocrem, "SUDO-125", "Sudocrem 125g", 4.85m)], [], []));
+                    Item(Sudocrem, "SUDO-125", "Sudocrem 125g", 4.85m)], [], [], TotalCount: 2));
             }
             if (request.Method == HttpMethod.Put && path.EndsWith("/shape", StringComparison.Ordinal))
             {

@@ -105,10 +105,12 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
         Find = Find?.Trim();
         if (!string.IsNullOrEmpty(Find))
         {
-            var search = await catalogue.SearchProductsAsync(Find, null, null, HttpContext.RequestAborted);
+            var search = await catalogue.SearchProductsAsync(Find, null, null,
+                page: 1, pageSize: MaximumMatches, includeChoices: false,
+                cancellationToken: HttpContext.RequestAborted);
             if (!search.Found) return search.FailureResult();
-            MatchCount = search.Value!.Items.Count;
-            Matches = [.. search.Value.Items.Take(MaximumMatches)];
+            MatchCount = search.Value!.TotalCount;
+            Matches = search.Value.Items;
         }
         return Page();
     }
