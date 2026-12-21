@@ -73,73 +73,92 @@ public sealed partial class ClientDetailsService
         if (requestedScopes.Any(scope => scope.Length > ValidationConstants.MaxScopeNameLength))
             return await DenyPermissionsScopeTooLongAsync(clientId, cancellationToken);
 
-        string targetName = clientId;
-        audit.TargetName = targetName;
+        audit.TargetName = clientId;
 
-        var outcome = await IdentityTransactions.RunAsync(configurationDbContext, IsolationLevel.Serializable, async transaction =>
-        {
-            Client? client = await LoadCompleteClientAsync(clientId, false, cancellationToken);
-            if (client is null)
+        AdminMutationResult outcome = await IdentityTransactions.RunAsync(configurationDbContext, IsolationLevel.Serializable,
+            async transaction =>
             {
-                await transaction.RollbackAsync(cancellationToken);
-                return AdminMutationResult.NotFoundResult();
-            }
+                AdminMutationResult result = await ApplyClientPermissionsUpdateAsync(
+                    clientId, requestedScopes, audit, cancellationToken);
+                if (!result.Succeeded)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return result;
+                }
 
-            targetName = client.ClientName ?? clientId;
+                await transaction.CommitAsync(cancellationToken);
+                return result;
+            }, cancellationToken);
 
-            audit.TargetName = targetName;
-            var identityScopeSet = new HashSet<string>(
-                await configurationDbContext.IdentityResources.AsNoTracking()
-                    .Select(resource => resource.Name).ToListAsync(cancellationToken),
-                StringComparer.Ordinal);
-            var apiScopeSet = new HashSet<string>(
-                await configurationDbContext.ApiScopes.AsNoTracking()
-                    .Select(scope => scope.Name).ToListAsync(cancellationToken),
-                StringComparer.Ordinal);
-            var unknownScopes = requestedScopes
-                .Where(scope => !identityScopeSet.Contains(scope) && !apiScopeSet.Contains(scope))
-                .ToList();
-            if (unknownScopes.Count > 0)
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                return AdminMutationResult.ValidationFailure(
-                    "Input.AllowedScopes",
-                    $"Unknown scope(s): {string.Join(", ", unknownScopes)}.");
-            }
-
-            bool isInteractive = IsInteractiveClient(client);
-            List<string> finalScopes = isInteractive
-                ? requestedScopes.Union(new[] { "openid" }, StringComparer.Ordinal).ToList()
-                : requestedScopes.Where(scope => !identityScopeSet.Contains(scope)).ToList();
-            if (isInteractive && !identityScopeSet.Contains("openid"))
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                return AdminMutationResult.ValidationFailure(
-                    "Input.AllowedScopes",
-                    "The required 'openid' identity resource is not configured.");
-            }
-
-            Duende.IdentityServer.Models.Client proposed = client.ToModel();
-            proposed.AllowedScopes = finalScopes;
-            string? validationError = await ValidateClientAsync(proposed, cancellationToken);
-            if (validationError is not null)
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                return AdminMutationResult.ValidationFailure("Input.AllowedScopes", validationError);
-            }
-
-            ReplaceCollection(client.AllowedScopes, finalScopes, scope => new ClientScope { Scope = scope });
-            await configurationDbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return AdminMutationResult.Success();
-        }, cancellationToken);
-
+        string targetName = audit.TargetName ?? clientId;
         if (!outcome.Succeeded)
             return await DenyPermissionsFailedAsync(clientId, targetName, outcome, cancellationToken);
 
         await this.audit.SucceededAsync(AuditAction.UpdatePermissions, clientId, targetName,
             "Updated allowed scopes", cancellationToken);
         return outcome;
+    }
+
+    private async Task<AdminMutationResult> ApplyClientPermissionsUpdateAsync(
+        string clientId,
+        IReadOnlyList<string> requestedScopes,
+        AuditOperation audit,
+        CancellationToken cancellationToken)
+    {
+        Client? client = await LoadCompleteClientAsync(clientId, false, cancellationToken);
+        if (client is null)
+            return AdminMutationResult.NotFoundResult();
+
+        audit.TargetName = client.ClientName ?? clientId;
+
+        (List<string>? finalScopes, AdminMutationResult? scopeFailure) =
+            await ResolveFinalScopesAsync(client, requestedScopes, cancellationToken);
+        if (scopeFailure is not null)
+            return scopeFailure;
+
+        Duende.IdentityServer.Models.Client proposed = client.ToModel();
+        proposed.AllowedScopes = finalScopes!;
+        string? validationError = await ValidateClientAsync(proposed, cancellationToken);
+        if (validationError is not null)
+            return AdminMutationResult.ValidationFailure("Input.AllowedScopes", validationError);
+
+        ReplaceCollection(client.AllowedScopes, finalScopes!, scope => new ClientScope { Scope = scope });
+        await configurationDbContext.SaveChangesAsync(cancellationToken);
+        return AdminMutationResult.Success();
+    }
+
+    private async Task<(List<string>? FinalScopes, AdminMutationResult? Failure)> ResolveFinalScopesAsync(
+        Client client,
+        IReadOnlyList<string> requestedScopes,
+        CancellationToken cancellationToken)
+    {
+        var identityScopeSet = new HashSet<string>(
+            await configurationDbContext.IdentityResources.AsNoTracking()
+                .Select(resource => resource.Name).ToListAsync(cancellationToken),
+            StringComparer.Ordinal);
+        var apiScopeSet = new HashSet<string>(
+            await configurationDbContext.ApiScopes.AsNoTracking()
+                .Select(scope => scope.Name).ToListAsync(cancellationToken),
+            StringComparer.Ordinal);
+
+        var unknownScopes = requestedScopes
+            .Where(scope => !identityScopeSet.Contains(scope) && !apiScopeSet.Contains(scope))
+            .ToList();
+        if (unknownScopes.Count > 0)
+            return (null, AdminMutationResult.ValidationFailure(
+                "Input.AllowedScopes",
+                $"Unknown scope(s): {string.Join(", ", unknownScopes)}."));
+
+        bool isInteractive = IsInteractiveClient(client);
+        if (isInteractive && !identityScopeSet.Contains("openid"))
+            return (null, AdminMutationResult.ValidationFailure(
+                "Input.AllowedScopes",
+                "The required 'openid' identity resource is not configured."));
+
+        List<string> finalScopes = isInteractive
+            ? requestedScopes.Union(new[] { "openid" }, StringComparer.Ordinal).ToList()
+            : requestedScopes.Where(scope => !identityScopeSet.Contains(scope)).ToList();
+        return (finalScopes, null);
     }
 
     private async Task<AdminMutationResult> DenyPermissionsClientIdRequiredAsync(string clientId, CancellationToken cancellationToken)

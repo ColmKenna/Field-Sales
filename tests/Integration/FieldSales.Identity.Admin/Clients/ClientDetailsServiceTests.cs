@@ -296,4 +296,98 @@ public class ClientDetailsServiceTests : IClassFixture<AdminWebFactory>
             Assert.DoesNotContain(entityAfterReEnable.Properties, p => p.Key == "admin:disabledAt");
         });
     }
+
+    [Fact]
+    public async Task GetClientAuthenticationAsync_WhitespacePreset_HasNoDrift()
+    {
+        string clientId = "preset-whitespace-" + Guid.NewGuid().ToString("N");
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            Duende.IdentityServer.EntityFramework.Entities.Client entity =
+                MakeClient(clientId, "Whitespace Preset Client", requirePkce: false, requireClientSecret: false).ToEntity();
+            entity.Properties.Add(new ClientProperty
+            {
+                Key = ClientCreateService.PresetPropertyKey,
+                Value = "   "
+            });
+            configDb.Clients.Add(entity);
+            await configDb.SaveChangesAsync();
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientAuthenticationService service = sp.GetRequiredService<IClientAuthenticationService>();
+            ClientAuthenticationModel? result = await service.GetClientAuthenticationAsync(ClientId.Create(clientId));
+
+            Assert.NotNull(result);
+            Assert.False(result!.HasDrifted);
+            Assert.Null(result.DriftDetails);
+        });
+    }
+
+    [Fact]
+    public async Task GetClientAuthenticationAsync_M2MPresetWithAllDrifts_ReportsSemicolonSeparatedDetails()
+    {
+        string clientId = "preset-m2m-drift-" + Guid.NewGuid().ToString("N");
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            Duende.IdentityServer.EntityFramework.Entities.Client entity =
+                MakeClient(clientId, "M2M Drifted Client", requirePkce: true, requireClientSecret: false).ToEntity();
+            entity.Properties.Add(new ClientProperty
+            {
+                Key = ClientCreateService.PresetPropertyKey,
+                Value = "m2m"
+            });
+            configDb.Clients.Add(entity);
+            await configDb.SaveChangesAsync();
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientAuthenticationService service = sp.GetRequiredService<IClientAuthenticationService>();
+            ClientAuthenticationModel? result = await service.GetClientAuthenticationAsync(ClientId.Create(clientId));
+
+            Assert.NotNull(result);
+            Assert.True(result!.HasDrifted);
+            Assert.Equal(
+                "PKCE is required, preset 'm2m' expects optional; " +
+                "Client secret is not required, preset 'm2m' expects required; " +
+                "Grant types are [authorization_code], preset 'm2m' expects [client_credentials]",
+                result.DriftDetails);
+        });
+    }
+
+    [Fact]
+    public async Task GetClientAuthenticationAsync_SpaNoBffPresetWithDrifts_ReportsExpectedDetails()
+    {
+        string clientId = "preset-spa-nobff-drift-" + Guid.NewGuid().ToString("N");
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            Duende.IdentityServer.EntityFramework.Entities.Client entity =
+                MakeClient(clientId, "SPA No-BFF Drifted Client", requirePkce: false, requireClientSecret: true).ToEntity();
+            entity.Properties.Add(new ClientProperty
+            {
+                Key = ClientCreateService.PresetPropertyKey,
+                Value = "spa-nobff"
+            });
+            configDb.Clients.Add(entity);
+            await configDb.SaveChangesAsync();
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientAuthenticationService service = sp.GetRequiredService<IClientAuthenticationService>();
+            ClientAuthenticationModel? result = await service.GetClientAuthenticationAsync(ClientId.Create(clientId));
+
+            Assert.NotNull(result);
+            Assert.True(result!.HasDrifted);
+            Assert.Equal(
+                "PKCE is optional, preset 'spa-nobff' expects required; " +
+                "Client secret is required, preset 'spa-nobff' expects not required",
+                result.DriftDetails);
+        });
+    }
 }

@@ -1,10 +1,16 @@
 using System.Security.Claims;
+using Duende.IdentityServer.EntityFramework.DbContexts;
+using Duende.IdentityServer.Models;
+using Duende.IdentityServer.Services;
 using FieldSales.Identity.Admin.Tests.Infrastructure;
 using FieldSales.Identity.Data;
 using FieldSales.Identity.Services.Diagnostics;
+using FieldSales.Identity.Services.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 
 namespace FieldSales.Identity.Admin.Tests.Diagnostics;
 
@@ -116,5 +122,130 @@ public class DiagnosticsServiceTests : IClassFixture<AdminWebFactory>
 
             Assert.DoesNotContain(result.ReservedClaimHolders, h => h.UserId == user.Id);
         });
+    }
+
+    [Fact]
+    public async Task GetDiagnosticsAsync_SigningCredentialsThrow_ReportsErrorFallback()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var service = CreateDiagnosticsService(
+                sp,
+                keyMaterialService: new StubKeyMaterialService(
+                    getSigningCredentials: () => throw new InvalidOperationException("Signing boom"),
+                    getValidationKeys: () => Task.FromResult<IReadOnlyCollection<SecurityKeyInfo>>([])));
+
+            DiagnosticsModel result = await service.GetDiagnosticsAsync();
+
+            Assert.Equal("(error)", result.SigningKeyId);
+            Assert.Equal("(error)", result.SigningAlgorithm);
+            Assert.Empty(result.ActiveValidationKeys);
+        });
+    }
+
+    [Fact]
+    public async Task GetDiagnosticsAsync_ValidationKeysThrow_ReturnsEmptyList()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var service = CreateDiagnosticsService(
+                sp,
+                keyMaterialService: new StubKeyMaterialService(
+                    getSigningCredentials: () => Task.FromResult<SigningCredentials?>(null),
+                    getValidationKeys: () => throw new InvalidOperationException("Validation boom")));
+
+            DiagnosticsModel result = await service.GetDiagnosticsAsync();
+
+            Assert.Null(result.SigningKeyId);
+            Assert.Null(result.SigningAlgorithm);
+            Assert.Empty(result.ActiveValidationKeys);
+        });
+    }
+
+    [Fact]
+    public async Task GetDiagnosticsAsync_ValidationKeyWithoutKeyId_UsesUnknownFallback()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var unnamedKey = new SymmetricSecurityKey(new byte[32]) { KeyId = null };
+            var service = CreateDiagnosticsService(
+                sp,
+                keyMaterialService: new StubKeyMaterialService(
+                    getSigningCredentials: () => Task.FromResult<SigningCredentials?>(null),
+                    getValidationKeys: () => Task.FromResult<IReadOnlyCollection<SecurityKeyInfo>>(
+                        [new SecurityKeyInfo { Key = unnamedKey, SigningAlgorithm = "HS256" }])));
+
+            DiagnosticsModel result = await service.GetDiagnosticsAsync();
+
+            SigningKeySummary summary = Assert.Single(result.ActiveValidationKeys);
+            Assert.Equal("(unknown)", summary.KeyId);
+            Assert.Equal("HS256", summary.Algorithm);
+            Assert.False(summary.IsX509Certificate);
+        });
+    }
+
+    [Fact]
+    public async Task GetDiagnosticsAsync_ReservedClaimQueryThrows_ReturnsEmptyList()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            var service = CreateDiagnosticsService(
+                sp,
+                identityStore: new ThrowingClaimsIdentityDiagnosticsStore());
+
+            DiagnosticsModel result = await service.GetDiagnosticsAsync();
+
+            Assert.Empty(result.ReservedClaimHolders);
+            Assert.Equal(3, result.StoreHealth.Count);
+        });
+    }
+
+    private static DiagnosticsService CreateDiagnosticsService(
+        IServiceProvider sp,
+        IIdentityDiagnosticsStore? identityStore = null,
+        IKeyMaterialService? keyMaterialService = null) =>
+        new(
+            identityStore ?? sp.GetRequiredService<IIdentityDiagnosticsStore>(),
+            sp.GetRequiredService<ConfigurationDbContext>(),
+            sp.GetRequiredService<PersistedGrantDbContext>(),
+            keyMaterialService ?? sp.GetRequiredService<IKeyMaterialService>(),
+            sp.GetRequiredService<ReservedClaimTypePolicy>(),
+            NullLogger<DiagnosticsService>.Instance);
+
+    private sealed class StubKeyMaterialService(
+        Func<Task<SigningCredentials?>> getSigningCredentials,
+        Func<Task<IReadOnlyCollection<SecurityKeyInfo>>> getValidationKeys) : IKeyMaterialService
+    {
+        public Task<SigningCredentials> GetSigningCredentialsAsync(
+            IEnumerable<string>? allowedAlgorithms = null,
+            CancellationToken cancellationToken = default) =>
+            getSigningCredentials()!;
+
+        public Task<IReadOnlyCollection<SigningCredentials>> GetAllSigningCredentialsAsync(
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyCollection<SigningCredentials>>([]);
+
+        public Task<IReadOnlyCollection<SecurityKeyInfo>> GetValidationKeysAsync(
+            CancellationToken cancellationToken = default) =>
+            getValidationKeys();
+
+        public Task<string> CreateJwtAsync(
+            Token token,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class ThrowingClaimsIdentityDiagnosticsStore : IIdentityDiagnosticsStore
+    {
+        public Task<bool> CanConnectAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult(true);
+
+        public Task<IReadOnlyList<string>> GetDistinctUserClaimTypesAsync(CancellationToken cancellationToken = default) =>
+            throw new InvalidOperationException("Claims query boom");
+
+        public Task<IReadOnlyList<ReservedClaimHolder>> GetClaimHoldersAsync(
+            IReadOnlyCollection<string> claimTypes,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
     }
 }
