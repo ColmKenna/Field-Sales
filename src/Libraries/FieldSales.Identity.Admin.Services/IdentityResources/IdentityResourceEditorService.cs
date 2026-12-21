@@ -96,7 +96,11 @@ public sealed class IdentityResourceEditorService(
             return formatFailure;
 
         if (BuiltInIdentityResourcePolicy.IsProtectedName(name))
-            return await DenyProtectedNameAsync(name, displayName, cancellationToken);
+        {
+            string message = $"'{name.Trim()}' is a protected identity resource name and cannot be created here.";
+            return await DenyAsync(AuditAction.Create, AuditReasonCode.ProtectedResource, name, displayName ?? name,
+                message, AdminMutationResult.DeniedResult(string.Empty, message), cancellationToken);
+        }
 
         return await ScopeNameValidator.ValidateUniqueAcrossTablesAsync(
             configurationDbContext,
@@ -107,15 +111,6 @@ public sealed class IdentityResourceEditorService(
             apiScopeCollisionMessage: "An API scope with this name already exists.",
             identityResourceCollisionMessage: "An identity resource with this name already exists.",
             cancellationToken);
-    }
-
-    private async Task<AdminMutationResult> DenyProtectedNameAsync(string name, string? displayName, CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.Create, AuditReasonCode.ProtectedResource, name, displayName ?? name,
-            $"'{name.Trim()}' is a protected identity resource name and cannot be created here.",
-            cancellationToken);
-        return AdminMutationResult.DeniedResult(string.Empty,
-            $"'{name.Trim()}' is a protected identity resource name and cannot be created here.");
     }
 
     public Task<IdentityResourceEditResult> UpdateBasicsAsync(
@@ -149,10 +144,16 @@ public sealed class IdentityResourceEditorService(
             .FirstOrDefaultAsync(r => r.Name == name, cancellationToken);
 
         if (entity is null)
-            return await DenyUpdateBasicsNotFoundAsync(name, cancellationToken);
+            return await DenyAsync(AuditAction.Update, AuditReasonCode.NotFound, name, name,
+                $"Identity Resource '{name}' was not found.", IdentityResourceEditResult.NotFound,
+                cancellationToken);
 
         if (BuiltInIdentityResourcePolicy.IsProtected(entity))
-            return await DenyUpdateBasicsProtectedAsync(name, displayName, entity, cancellationToken);
+        {
+            string message = BuiltInIdentityResourcePolicy.ProtectedMessage(entity.Name);
+            return await DenyAsync(AuditAction.Update, AuditReasonCode.ProtectedResource, name, displayName ?? name,
+                message, IdentityResourceEditResult.Protected(message), cancellationToken);
+        }
 
         audit.TargetName = displayName ?? name;
 
@@ -171,22 +172,6 @@ public sealed class IdentityResourceEditorService(
         return IdentityResourceEditResult.Succeeded;
     }
 
-    private async Task<IdentityResourceEditResult> DenyUpdateBasicsNotFoundAsync(string name, CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.Update, AuditReasonCode.NotFound, name, name,
-            $"Identity Resource '{name}' was not found.", cancellationToken);
-        return IdentityResourceEditResult.NotFound;
-    }
-
-    private async Task<IdentityResourceEditResult> DenyUpdateBasicsProtectedAsync(
-        string name, string? displayName, IdentityResource entity, CancellationToken cancellationToken)
-    {
-        string message = BuiltInIdentityResourcePolicy.ProtectedMessage(entity.Name);
-        await audit.DeniedAsync(AuditAction.Update, AuditReasonCode.ProtectedResource, name, displayName ?? name,
-            message, cancellationToken);
-        return IdentityResourceEditResult.Protected(message);
-    }
-
     public Task<IdentityResourceEditResult> AddClaimAsync(ScopeName name, ClaimType claimType,
         CancellationToken cancellationToken = default) =>
         this.audit.RunAsync(
@@ -203,7 +188,12 @@ public sealed class IdentityResourceEditorService(
         // resource-identity guard below and is kept because it is still correct — the two rules
         // are independent, and this one catches a nonsense edit the other has no opinion on.
         if (string.Equals(claimType.Value, OpenIdClaimType, StringComparison.OrdinalIgnoreCase))
-            return await DenyAddClaimOpenIdProtectedAsync(name, cancellationToken);
+        {
+            string message =
+                $"The '{OpenIdClaimType}' claim is protected and cannot be added. It is a scope, not a user claim.";
+            return await DenyAsync(AuditAction.AddClaim, AuditReasonCode.ProtectedResource, name, name, message,
+                IdentityResourceEditResult.Protected(message), cancellationToken);
+        }
 
         return await ScopeClaimMutationHelper.AddClaimAsync(
             configurationDbContext,
@@ -225,27 +215,14 @@ public sealed class IdentityResourceEditorService(
                 // be added to a protected resource and then never removed, leaving it in exactly the state
                 // the protection exists to prevent and with no recovery path in the UI.
                 if (BuiltInIdentityResourcePolicy.IsProtected(entity))
-                    return (true, await DenyAddClaimProtectedAsync(name, entity, cancellationToken));
+                {
+                    string message = BuiltInIdentityResourcePolicy.ProtectedMessage(entity.Name);
+                    return (true, await DenyAsync(AuditAction.AddClaim, AuditReasonCode.ProtectedResource, name, name,
+                        message, IdentityResourceEditResult.Protected(message), cancellationToken));
+                }
 
                 return (false, IdentityResourceEditResult.Succeeded);
             });
-    }
-
-    private async Task<IdentityResourceEditResult> DenyAddClaimOpenIdProtectedAsync(string name, CancellationToken cancellationToken)
-    {
-        string message =
-            $"The '{OpenIdClaimType}' claim is protected and cannot be added. It is a scope, not a user claim.";
-        await audit.DeniedAsync(AuditAction.AddClaim, AuditReasonCode.ProtectedResource, name, name, message,
-            cancellationToken);
-        return IdentityResourceEditResult.Protected(message);
-    }
-
-    private async Task<IdentityResourceEditResult> DenyAddClaimProtectedAsync(string name, IdentityResource entity, CancellationToken cancellationToken)
-    {
-        string message = BuiltInIdentityResourcePolicy.ProtectedMessage(entity.Name);
-        await audit.DeniedAsync(AuditAction.AddClaim, AuditReasonCode.ProtectedResource, name, name, message,
-            cancellationToken);
-        return IdentityResourceEditResult.Protected(message);
     }
 
     public Task<IdentityResourceEditResult> RemoveClaimAsync(ScopeName name, ClaimType claimType,
@@ -261,7 +238,11 @@ public sealed class IdentityResourceEditorService(
         AuditOperation audit, CancellationToken cancellationToken = default)
     {
         if (string.Equals(claimType.Value, OpenIdClaimType, StringComparison.OrdinalIgnoreCase))
-            return await DenyRemoveClaimOpenIdProtectedAsync(name, cancellationToken);
+        {
+            string message = $"The '{OpenIdClaimType}' claim is protected and cannot be removed.";
+            return await DenyAsync(AuditAction.RemoveClaim, AuditReasonCode.ProtectedResource, name, name, message,
+                IdentityResourceEditResult.Protected(message), cancellationToken);
+        }
 
         return await ScopeClaimMutationHelper.RemoveClaimAsync(
             configurationDbContext,
@@ -283,38 +264,34 @@ public sealed class IdentityResourceEditorService(
                 // ("openid needs sub") rather than the general one, and so the invariant still holds if a
                 // deployment ever clears the protection flag on a resource that has one.
                 if (BuiltInIdentityResourcePolicy.IsInvariantClaim(entity.Name, claimType))
-                    return (true, await DenyInvariantClaimAsync(name, entity, claimType, cancellationToken));
+                {
+                    string message = BuiltInIdentityResourcePolicy.InvariantClaimMessage(entity.Name, claimType);
+                    return (true, await DenyAsync(AuditAction.RemoveClaim, AuditReasonCode.ProtectedResource, name, name,
+                        message, IdentityResourceEditResult.Protected(message), cancellationToken));
+                }
 
                 if (BuiltInIdentityResourcePolicy.IsProtected(entity))
-                    return (true, await DenyRemoveClaimProtectedAsync(name, entity, cancellationToken));
+                {
+                    string message = BuiltInIdentityResourcePolicy.ProtectedMessage(entity.Name);
+                    return (true, await DenyAsync(AuditAction.RemoveClaim, AuditReasonCode.ProtectedResource, name, name,
+                        message, IdentityResourceEditResult.Protected(message), cancellationToken));
+                }
 
                 return (false, IdentityResourceEditResult.Succeeded);
             });
     }
 
-    private async Task<IdentityResourceEditResult> DenyRemoveClaimOpenIdProtectedAsync(string name, CancellationToken cancellationToken)
+    private async Task<TResult> DenyAsync<TResult>(
+        AuditAction action,
+        AuditReasonCode reasonCode,
+        string targetId,
+        string targetName,
+        string details,
+        TResult result,
+        CancellationToken cancellationToken)
     {
-        string message = $"The '{OpenIdClaimType}' claim is protected and cannot be removed.";
-        await audit.DeniedAsync(AuditAction.RemoveClaim, AuditReasonCode.ProtectedResource, name, name, message,
-            cancellationToken);
-        return IdentityResourceEditResult.Protected(message);
-    }
-
-    private async Task<IdentityResourceEditResult> DenyInvariantClaimAsync(
-        string name, IdentityResource entity, ClaimType claimType, CancellationToken cancellationToken)
-    {
-        string message = BuiltInIdentityResourcePolicy.InvariantClaimMessage(entity.Name, claimType);
-        await audit.DeniedAsync(AuditAction.RemoveClaim, AuditReasonCode.ProtectedResource, name, name, message,
-            cancellationToken);
-        return IdentityResourceEditResult.Protected(message);
-    }
-
-    private async Task<IdentityResourceEditResult> DenyRemoveClaimProtectedAsync(string name, IdentityResource entity, CancellationToken cancellationToken)
-    {
-        string message = BuiltInIdentityResourcePolicy.ProtectedMessage(entity.Name);
-        await audit.DeniedAsync(AuditAction.RemoveClaim, AuditReasonCode.ProtectedResource, name, name, message,
-            cancellationToken);
-        return IdentityResourceEditResult.Protected(message);
+        await audit.DeniedAsync(action, reasonCode, targetId, targetName, details, cancellationToken);
+        return result;
     }
 
     private Task<IdentityResource?> LoadIdentityResourceAsync(string name, bool asNoTracking,

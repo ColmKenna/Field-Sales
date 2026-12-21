@@ -113,7 +113,8 @@ public sealed class ApiScopeEditorService(
         ApiScope? entity = await configurationDbContext.ApiScopes
             .FirstOrDefaultAsync(s => s.Name == name, cancellationToken);
         if (entity is null)
-            return await HandleScopeNotFoundAsync(AuditAction.Update, name, cancellationToken);
+            return await DenyAsync(AuditAction.Update, AuditReasonCode.NotFound, name, name,
+                $"API Scope '{name}' was not found.", false, cancellationToken);
 
         audit.TargetName = displayName ?? name;
 
@@ -145,7 +146,8 @@ public sealed class ApiScopeEditorService(
         AuditOperation audit, CancellationToken cancellationToken = default)
     {
         if (!claimType.IsValid)
-            return await DenyInvalidClaimTypeAsync(name, cancellationToken);
+            return await DenyAsync(AuditAction.AddClaim, AuditReasonCode.ValidationFailed, name, name,
+                "Claim type is required and must not exceed the maximum length.", false, cancellationToken);
 
         return await ScopeClaimMutationHelper.AddClaimAsync(
             configurationDbContext,
@@ -161,13 +163,6 @@ public sealed class ApiScopeEditorService(
             notFoundResult: false,
             succeededResult: true,
             cancellationToken);
-    }
-
-    private async Task<bool> DenyInvalidClaimTypeAsync(string name, CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.AddClaim, AuditReasonCode.ValidationFailed, name, name,
-            "Claim type is required and must not exceed the maximum length.", cancellationToken);
-        return false;
     }
 
     public Task<bool> RemoveClaimAsync(ScopeName name, ClaimType claimType,
@@ -222,11 +217,16 @@ public sealed class ApiScopeEditorService(
         };
     }
 
-    private async Task<bool> HandleScopeNotFoundAsync(AuditAction action, string name,
+    private async Task<TResult> DenyAsync<TResult>(
+        AuditAction action,
+        AuditReasonCode reasonCode,
+        string targetId,
+        string targetName,
+        string details,
+        TResult result,
         CancellationToken cancellationToken)
     {
-        await audit.DeniedAsync(action, AuditReasonCode.NotFound, name, name,
-            $"API Scope '{name}' was not found.", cancellationToken);
-        return false;
+        await audit.DeniedAsync(action, reasonCode, targetId, targetName, details, cancellationToken);
+        return result;
     }
 }

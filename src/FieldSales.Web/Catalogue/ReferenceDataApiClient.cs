@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Http.Json;
 using FieldSales.ReferenceData;
 
 namespace FieldSales.Web.Catalogue;
@@ -21,7 +19,10 @@ public sealed partial class CatalogueApiClient
         string path = $"/catalogue/reference-data/{Uri.EscapeDataString(key)}";
         using var response = await SendAsync(id is null ? HttpMethod.Post : HttpMethod.Put,
             id is null ? path : $"{path}/{id}/name", new { Name = name }, cancellationToken);
-        return await ReferenceResultAsync(response, cancellationToken);
+        return await MapSaveResultAsync<ReferenceSaveResult>(response, cancellationToken, new(ReferenceSaveStatus.Saved),
+            new(ReferenceSaveStatus.Unavailable),
+            errors => new(ReferenceSaveStatus.Invalid, errors.Values.SelectMany(messages => messages).FirstOrDefault()),
+            new(ReferenceSaveStatus.Missing));
     }
 
     public async Task<ReferenceSaveResult> RetireReferenceAsync(string key, Guid id, ReferenceAction action,
@@ -29,20 +30,9 @@ public sealed partial class CatalogueApiClient
     {
         using var response = await SendAsync(HttpMethod.Post,
             $"/catalogue/reference-data/{Uri.EscapeDataString(key)}/{id}/retire", new { Action = action }, cancellationToken);
-        return await ReferenceResultAsync(response, cancellationToken);
-    }
-
-    private static async Task<ReferenceSaveResult> ReferenceResultAsync(HttpResponseMessage response,
-        CancellationToken cancellationToken)
-    {
-        if (response.IsSuccessStatusCode) return new(ReferenceSaveStatus.Saved);
-        if (response.StatusCode == HttpStatusCode.NotFound) return new(ReferenceSaveStatus.Missing);
-        if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.BadRequest)
-        {
-            var errors = await ReadErrorsAsync(response, cancellationToken);
-            return errors is null ? new(ReferenceSaveStatus.Unavailable)
-                : new(ReferenceSaveStatus.Invalid, errors.Values.SelectMany(messages => messages).FirstOrDefault());
-        }
-        return new(ReferenceSaveStatus.Unavailable);
+        return await MapSaveResultAsync<ReferenceSaveResult>(response, cancellationToken, new(ReferenceSaveStatus.Saved),
+            new(ReferenceSaveStatus.Unavailable),
+            errors => new(ReferenceSaveStatus.Invalid, errors.Values.SelectMany(messages => messages).FirstOrDefault()),
+            new(ReferenceSaveStatus.Missing));
     }
 }

@@ -1,7 +1,6 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using FieldSales.Identity.Services.AuditLogs;
 using FieldSales.Identity.Services.Validation;
-using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Identity.Services.Scopes;
 
@@ -43,65 +42,22 @@ internal static class ScopeNameValidator
         string identityResourceCollisionMessage,
         CancellationToken cancellationToken)
     {
-        if (checkIdentityResourcesFirst)
+        ResourceNameCollision collision = checkIdentityResourcesFirst
+            ? await ResourceNameCollisionChecker.CheckForIdentityResourceAsync(
+                configurationDbContext, name, cancellationToken)
+            : await ResourceNameCollisionChecker.CheckForApiScopeAsync(
+                configurationDbContext, name, cancellationToken);
+
+        string? message = collision switch
         {
-            if (await CheckIdentityResourcesAsync(configurationDbContext, audit, name, displayName,
-                    identityResourceCollisionMessage, cancellationToken) is { } resourceCollision)
-                return resourceCollision;
+            ResourceNameCollision.ApiScope => apiScopeCollisionMessage,
+            ResourceNameCollision.IdentityResource => identityResourceCollisionMessage,
+            _ => null
+        };
 
-            return await CheckApiScopesAsync(configurationDbContext, audit, name, displayName,
-                apiScopeCollisionMessage, cancellationToken);
-        }
+        if (message is null)
+            return null;
 
-        if (await CheckApiScopesAsync(configurationDbContext, audit, name, displayName,
-                apiScopeCollisionMessage, cancellationToken) is { } scopeCollision)
-            return scopeCollision;
-
-        return await CheckIdentityResourcesAsync(configurationDbContext, audit, name, displayName,
-            identityResourceCollisionMessage, cancellationToken);
-    }
-
-    private static async Task<AdminMutationResult?> CheckApiScopesAsync(
-        ConfigurationDbContext configurationDbContext,
-        CategoryAudit audit,
-        string name,
-        string? displayName,
-        string message,
-        CancellationToken cancellationToken)
-    {
-        bool exists = await configurationDbContext.ApiScopes
-            .AsNoTracking()
-            .AnyAsync(s => s.Name == name, cancellationToken);
-
-        return exists
-            ? await DenyNameCollisionAsync(audit, name, displayName, message, cancellationToken)
-            : null;
-    }
-
-    private static async Task<AdminMutationResult?> CheckIdentityResourcesAsync(
-        ConfigurationDbContext configurationDbContext,
-        CategoryAudit audit,
-        string name,
-        string? displayName,
-        string message,
-        CancellationToken cancellationToken)
-    {
-        bool exists = await configurationDbContext.IdentityResources
-            .AsNoTracking()
-            .AnyAsync(r => r.Name == name, cancellationToken);
-
-        return exists
-            ? await DenyNameCollisionAsync(audit, name, displayName, message, cancellationToken)
-            : null;
-    }
-
-    private static async Task<AdminMutationResult> DenyNameCollisionAsync(
-        CategoryAudit audit,
-        string name,
-        string? displayName,
-        string message,
-        CancellationToken cancellationToken)
-    {
         await audit.DeniedAsync(AuditAction.Create, AuditReasonCode.NameCollision, name, displayName ?? name,
             message, cancellationToken);
         return AdminMutationResult.ConflictResult(string.Empty, message);

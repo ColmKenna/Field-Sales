@@ -76,14 +76,8 @@ public class DirectoryTypeListStore<T>(DirectoryDbContext db, ReferenceListDefin
             await db.SaveChangesAsync(ct); return ReferenceMutationStatus.Saved;
         }, ct);
 
-    private static void CheckVersion(T type, string? supplied)
-    {
-        byte[] version;
-        try { version = Convert.FromBase64String(supplied ?? string.Empty); }
-        catch (FormatException) { throw new CustomerDirectoryValidationException("Version", "Reload this type before continuing."); }
-        if (version.Length != 8) throw new CustomerDirectoryValidationException("Version", "Reload this type before continuing.");
-        if (!type.Version.SequenceEqual(version)) throw new DbUpdateConcurrencyException();
-    }
+    private static void CheckVersion(T type, string? supplied) =>
+        RowVersionToken.EnsureMatch(type.Version, supplied, () => new CustomerDirectoryValidationException("Version", "Reload this type before continuing."));
 }
 
 public sealed class LocationTypeListStore(DirectoryDbContext db) : DirectoryTypeListStore<LocationType>(db,

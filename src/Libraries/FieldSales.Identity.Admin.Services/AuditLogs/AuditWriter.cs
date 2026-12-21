@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 
 namespace FieldSales.Identity.Services.AuditLogs;
 
-public sealed class AuditWriter(
+public sealed partial class AuditWriter(
     IServiceScopeFactory scopeFactory,
     ILogger<AuditWriter> logger,
     IHttpContextAccessor httpContextAccessor,
@@ -34,9 +34,9 @@ public sealed class AuditWriter(
 
         // Log to telemetry first (Fallback Policy): the structured log is the durable
         // record if the subsequent database write below fails.
-        logger.Log(
+        LogAuditEvent(
+            logger,
             logLevel,
-            "AUDIT [{Category}/{Action}] Outcome: {Outcome} ({ReasonCode}) | Actor: {ActorName} ({ActorSubjectId}) | Target: {TargetName} ({TargetId}) | Details: {Details}",
             auditEvent.Category, auditEvent.Action, auditEvent.Outcome, auditEvent.ReasonCode,
             actorName, actorSubjectId, auditEvent.TargetName, auditEvent.TargetId, auditEvent.Details);
 
@@ -71,8 +71,8 @@ public sealed class AuditWriter(
         {
             // Telemetry Fallback policy: the structured log above already captured this
             // event, so a persistence failure here must not fail the caller's mutation.
-            logger.LogError(
-                "Failed to persist audit log entry for action {Category}/{Action} on {TargetName} ({ExceptionType}). The telemetry log was successfully recorded.",
+            LogAuditPersistFailed(
+                logger,
                 auditEvent.Category,
                 auditEvent.Action,
                 auditEvent.TargetName,
@@ -89,4 +89,26 @@ public sealed class AuditWriter(
             ? JsonSerializer.Serialize(value, value.GetType(), AuditJsonOptions.Default)
             : "{\"redacted\":true}";
     }
+
+    [LoggerMessage(Message = "AUDIT [{Category}/{Action}] Outcome: {Outcome} ({ReasonCode}) | Actor: {ActorName} ({ActorSubjectId}) | Target: {TargetName} ({TargetId}) | Details: {Details}")]
+    private static partial void LogAuditEvent(
+        ILogger logger,
+        LogLevel logLevel,
+        AuditCategory category,
+        AuditAction action,
+        AuditOutcome outcome,
+        AuditReasonCode reasonCode,
+        string actorName,
+        string actorSubjectId,
+        string? targetName,
+        string? targetId,
+        string? details);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to persist audit log entry for action {Category}/{Action} on {TargetName} ({ExceptionType}). The telemetry log was successfully recorded.")]
+    private static partial void LogAuditPersistFailed(
+        ILogger logger,
+        AuditCategory category,
+        AuditAction action,
+        string? targetName,
+        string exceptionType);
 }

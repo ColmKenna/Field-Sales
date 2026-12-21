@@ -18,7 +18,6 @@ using DirectoryTypeEndpoints = CatalogueApi::FieldSales.Api.Directory.DirectoryT
 using ReferenceMutationStatus = CatalogueApi::FieldSales.Api.Catalogue.ReferenceMutationStatus;
 using CustomerDirectoryValidationException = CatalogueApi::FieldSales.Api.Directory.CustomerDirectoryValidationException;
 using CatalogueDbContext = CatalogueApi::FieldSales.Api.Catalogue.CatalogueDbContext;
-using ContactTypeUsageSource = CatalogueApi::FieldSales.Api.Directory.ContactTypeUsageSource;
 
 namespace FieldSales.Web.Tests;
 

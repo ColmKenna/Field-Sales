@@ -1,5 +1,4 @@
 using System.Net;
-using FieldSales.Web.Security;
 
 namespace FieldSales.Web.Catalogue;
 
@@ -27,7 +26,8 @@ public sealed partial class CatalogueApiClient
             return await ReadBodyAsync<PriceTierListItem>(response, cancellationToken) is { } created
                 ? new(PriceTierSaveStatus.Saved, Id: created.Id)
                 : new(PriceTierSaveStatus.Unavailable);
-        return await SavedAsync(response, cancellationToken);
+        return await MapSaveResultAsync<PriceTierSaveResult>(response, cancellationToken, new(PriceTierSaveStatus.Saved),
+            new(PriceTierSaveStatus.Unavailable), errors => new(PriceTierSaveStatus.Invalid, errors), new(PriceTierSaveStatus.Missing));
     }
 
     public async Task<PriceTierSaveResult> ChangePriceTierAsync(Guid id, string? name, decimal? percentOff,
@@ -35,7 +35,8 @@ public sealed partial class CatalogueApiClient
     {
         using HttpResponseMessage response = await SendAsync(HttpMethod.Put, $"{TiersPath}/{id}",
             new SavePriceTierRequest(name, percentOff), cancellationToken);
-        return await SavedAsync(response, cancellationToken);
+        return await MapSaveResultAsync<PriceTierSaveResult>(response, cancellationToken, new(PriceTierSaveStatus.Saved),
+            new(PriceTierSaveStatus.Unavailable), errors => new(PriceTierSaveStatus.Invalid, errors), new(PriceTierSaveStatus.Missing));
     }
 
     /// <summary>Changes the tier to <paramref name="shape"/> (WI-061 D1, D4): a price list takes no percentage, a percentage tier its
@@ -45,7 +46,8 @@ public sealed partial class CatalogueApiClient
     {
         using HttpResponseMessage response = await SendAsync(HttpMethod.Put, $"{TiersPath}/{id}/shape",
             new ChangePriceTierShapeRequest(shape, percentOff), cancellationToken);
-        return await SavedAsync(response, cancellationToken);
+        return await MapSaveResultAsync<PriceTierSaveResult>(response, cancellationToken, new(PriceTierSaveStatus.Saved),
+            new(PriceTierSaveStatus.Unavailable), errors => new(PriceTierSaveStatus.Invalid, errors), new(PriceTierSaveStatus.Missing));
     }
 
     public async Task<PriceTierSaveResult> SetPriceTierOverrideAsync(Guid id, Guid productId, decimal? percentOff, decimal? fixedPrice,
@@ -53,24 +55,15 @@ public sealed partial class CatalogueApiClient
     {
         using HttpResponseMessage response = await SendAsync(HttpMethod.Put, $"{TiersPath}/{id}/overrides/{productId}",
             new SetPriceTierOverrideRequest(percentOff, fixedPrice), cancellationToken);
-        return await SavedAsync(response, cancellationToken);
+        return await MapSaveResultAsync<PriceTierSaveResult>(response, cancellationToken, new(PriceTierSaveStatus.Saved),
+            new(PriceTierSaveStatus.Unavailable), errors => new(PriceTierSaveStatus.Invalid, errors), new(PriceTierSaveStatus.Missing));
     }
 
     public async Task<PriceTierSaveResult> RemovePriceTierOverrideAsync(Guid id, Guid productId, CancellationToken cancellationToken)
     {
         using HttpResponseMessage response = await SendAsync(HttpMethod.Delete, $"{TiersPath}/{id}/overrides/{productId}", null,
             cancellationToken);
-        return await SavedAsync(response, cancellationToken);
-    }
-
-    private static async Task<PriceTierSaveResult> SavedAsync(HttpResponseMessage response, CancellationToken cancellationToken)
-    {
-        if (response.IsSuccessStatusCode) return new(PriceTierSaveStatus.Saved);
-        if (response.StatusCode == HttpStatusCode.NotFound) return new(PriceTierSaveStatus.Missing);
-        if (StaffApiTransport.IsRefusal(response.StatusCode))
-            return await ReadErrorsAsync(response, cancellationToken) is { } errors
-                ? new(PriceTierSaveStatus.Invalid, errors)
-                : new(PriceTierSaveStatus.Unavailable);
-        return new(PriceTierSaveStatus.Unavailable);
+        return await MapSaveResultAsync<PriceTierSaveResult>(response, cancellationToken, new(PriceTierSaveStatus.Saved),
+            new(PriceTierSaveStatus.Unavailable), errors => new(PriceTierSaveStatus.Invalid, errors), new(PriceTierSaveStatus.Missing));
     }
 }
