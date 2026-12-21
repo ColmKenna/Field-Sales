@@ -66,6 +66,10 @@ public sealed class CatalogueHttpContractTests
 
     [Theory]
     [InlineData("""{"items":[],"availableLists":[],"selectedList":{"key":"brands","singularLabel":"Brand","pluralLabel":"Brands","requiredUsageSources":[]}}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"items":[{"name":"Tea","usage":{"counts":[]}}],"availableLists":[],"selectedList":{"key":"brands","singularLabel":"Brand","pluralLabel":"Brands","requiredUsageSources":[]}}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"items":[null],"availableLists":[],"selectedList":{"key":"brands","singularLabel":"Brand","pluralLabel":"Brands","requiredUsageSources":[]}}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[{"name":null,"usage":{"counts":[]}}],"availableLists":[],"selectedList":{"key":"brands","singularLabel":"Brand","pluralLabel":"Brands","requiredUsageSources":[]}}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[{"name":"Tea"}],"availableLists":[],"selectedList":{"key":"brands","singularLabel":"Brand","pluralLabel":"Brands","requiredUsageSources":[]}}""", CatalogueReadStatus.Unavailable)]
     [InlineData("""{"items":[],"selectedList":{"key":"brands","singularLabel":"Brand","pluralLabel":"Brands","requiredUsageSources":[]}}""", CatalogueReadStatus.Unavailable)]
     [InlineData("""{"items":null,"availableLists":[],"selectedList":{"key":"brands","singularLabel":"Brand","pluralLabel":"Brands","requiredUsageSources":[]}}""", CatalogueReadStatus.Unavailable)]
     [InlineData("""{"items":[],"availableLists":[],"selectedList":null}""", CatalogueReadStatus.Unavailable)]

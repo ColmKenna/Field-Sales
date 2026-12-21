@@ -1,5 +1,6 @@
 using FieldSales.Directory.Contracts;
 using FieldSales.ReferenceData;
+using FieldSales.Web.ReferenceData;
 
 namespace FieldSales.Web.Directory;
 
@@ -16,8 +17,8 @@ public sealed partial class DirectoryApiClient
         DirectoryTypeMutationResult result => result.Saved,
         DirectoryTypeChoice[] types => types.All(ValidType),
         DirectoryTypeChoice type => ValidType(type),
-        ReferenceListViewModel list => ValidReferenceList(list),
-        ReferenceListItem item => ValidReferenceItem(item),
+        ReferenceListViewModel list => ReferenceDataReplyValidator.ValidReferenceList(list, requireVersion: true),
+        ReferenceListItem item => ReferenceDataReplyValidator.ValidReferenceItem(item, requireVersion: true),
         CustomerSummary[] customers => ValidCustomers(customers),
         CustomerDetails customer => ValidCustomer(customer),
         LocationDetails location => ValidLocation(location),
@@ -39,11 +40,6 @@ public sealed partial class DirectoryApiClient
         && page.Level is "regions" or "counties" or "towns"
         && page.Items.All(item => item is not null && item.Name is not null && item.Version is not null && item.Usage is not null)
         && page.Path.All(item => item is not null && item.Name is not null);
-
-    private static bool ValidReferenceList(ReferenceListViewModel list) => list.SelectedList is not null && list.AvailableLists is not null
-        && list.Items is not null && list.Items.All(item => item is not null && ValidReferenceItem(item));
-
-    private static bool ValidReferenceItem(ReferenceListItem item) => item.Name is not null && item.Version is not null && item.Usage is not null;
 
     private static bool ValidCustomers(CustomerSummary[] customers) =>
         customers.All(item => item is not null && item.Name is not null && item.LocationCount >= 1);

@@ -159,27 +159,14 @@ public sealed class CoverageApiClient(HttpClient client, IHttpContextAccessor co
         return new(response.StatusCode, new(false, error?.Preview), error?.Error, error?.Field);
     }
 
-    private async Task<DirectoryResult<T>> SendAsync<T>(HttpMethod method, string path, object? value, CancellationToken ct)
+    private Task<DirectoryResult<T>> SendAsync<T>(HttpMethod method, string path, object? value, CancellationToken ct) =>
+        ApiHttpHelper.SendAsync(client, contexts, method, path, value is null ? null : JsonContent.Create(value), IsUsable, FailureAsync<T>, ct);
+
+    private static async Task<DirectoryResult<T>> FailureAsync<T>(HttpResponseMessage response, CancellationToken ct)
     {
-        using var request = new HttpRequestMessage(method, path) { Content = value is null ? null : JsonContent.Create(value) };
-        if (!await StaffApiTransport.AuthorizeAsync(request, contexts.HttpContext)) return new(HttpStatusCode.Unauthorized);
-        try
-        {
-            using var response = await client.SendAsync(request, ct);
-            if (!response.IsSuccessStatusCode)
-            {
-                if (StaffApiTransport.IsRefusal(response.StatusCode))
-                {
-                    var error = await response.Content.ReadFromJsonAsync<CoverageError>(ct);
-                    return new(response.StatusCode, Error: error?.Error ?? "This change could not be saved.", Field: error?.Field);
-                }
-                return new(response.StatusCode);
-            }
-            var result = await response.Content.ReadFromJsonAsync<T>(ct);
-            return IsUsable(result) ? new(response.StatusCode, result) : new(HttpStatusCode.ServiceUnavailable);
-        }
-        catch (Exception exception) when (StaffApiTransport.IsOutage(exception, ct) || StaffApiTransport.IsUnreadable(exception))
-        { return new(HttpStatusCode.ServiceUnavailable); }
+        if (!StaffApiTransport.IsRefusal(response.StatusCode)) return new(response.StatusCode);
+        var error = await response.Content.ReadFromJsonAsync<CoverageError>(ct);
+        return new(response.StatusCode, Error: error?.Error ?? "This change could not be saved.", Field: error?.Field);
     }
 
     /// <summary>Whether a reply is complete and consistent enough to show. A reply type with no checks is refused.</summary>
