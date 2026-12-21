@@ -20,6 +20,8 @@ public sealed class FocusIndicatorTests
     [Theory]
     [InlineData("#f5f7fa", "the page")]
     [InlineData("#ffffff", "a panel")]
+    [InlineData("#eefaf2", "a status banner")]
+    [InlineData("#fff2f0", "an alert banner")]
     public void Should_ShowTheRingOnLightSurfaces_When_ItIsTwoColours(string surface, string where)
     {
         string ring = Site.LineColour(FocusRing.Everything, "outline");
@@ -32,11 +34,25 @@ public sealed class FocusIndicatorTests
         Contrast.AtLeast(Contrast.NonText, Site.Token("--focus-halo"), Site.Value(".button", "background"), "Halo on a primary button");
 
     [Theory]
+    [InlineData(".area-choices a")]
     [InlineData(".product-form input")]
     [InlineData(".attribute-form textarea")]
     [InlineData(".product-search-field select")]
     [InlineData(".location-assignment-options button")]
     [InlineData(".permission-change input")]
-    public void Should_OutlineTheControlAtThreeToOne_When_ItSitsOnWhite(string selector) =>
-        Contrast.AtLeast(Contrast.NonText, Site.LineColour(selector, "border"), "#ffffff", selector + " border");
+    [InlineData(".availability-state")]
+    [InlineData(".order-filters input")]
+    [InlineData(".order-filters select")]
+    [InlineData(".order-decisions input")]
+    [InlineData(".order-decisions textarea")]
+    [InlineData(".reference-add input:not([type=\"hidden\"])")]
+    [InlineData(".reference-add textarea")]
+    [InlineData(".reference-filter select")]
+    [InlineData(".permission-cohort-action textarea")]
+    public void Should_OutlineTheControlAtThreeToOne_When_ItSitsOnWhite(string selector)
+    {
+        string border = Site.LineColour(selector, "border");
+        Contrast.AtLeast(Contrast.NonText, border, "#ffffff", selector + " border on white");
+        Contrast.AtLeast(Contrast.NonText, border, "#f5f7fa", selector + " border on page");
+    }
 }

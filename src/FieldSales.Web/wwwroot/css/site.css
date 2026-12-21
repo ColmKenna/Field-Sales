@@ -35,7 +35,7 @@ p { line-height: 1.6; }
 .button.secondary { background: #fff; color: #155b84; }
 .button:disabled { opacity: .65; cursor: wait; }
 .area-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem; padding: 0; list-style: none; }
-.area-choices a { display: grid; gap: .5rem; min-height: 8rem; padding: 1.25rem; border: 1px solid #b9c8d6; border-radius: .75rem; background: #fff; text-decoration: none; }
+.area-choices a { display: grid; gap: .5rem; min-height: 8rem; padding: 1.25rem; border: 1px solid var(--control-border); border-radius: .75rem; background: #fff; text-decoration: none; }
 .area-choices a:hover { border-color: #155b84; }
 .area-choices strong { font-size: 1.15rem; }
 .area-choices span { color: #35485c; }
@@ -74,6 +74,7 @@ p { line-height: 1.6; }
 .price-history caption { text-align: left; font-weight: 600; margin-bottom: .5rem; }
 .price-history th, .price-history td { padding: .6rem .4rem; text-align: left; border-bottom: 1px solid #d7dee6; }
 .reference-add, .reference-filter, .reference-item form { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; margin-block: 1rem; }
+.reference-add input:not([type="hidden"]), .reference-filter input:not([type="checkbox"]):not([type="hidden"]), .reference-filter select, .reference-item input:not([type="hidden"]) { border: 1px solid var(--control-border); border-radius: .3rem; }
 .reference-item, .reference-confirmation { padding: 1rem; margin-block: 1rem; border: 1px solid #ccc; border-radius: .5rem; }
 .classification-section { grid-column: 1 / -1; }
 .classification-summary, .classification-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1rem; }
@@ -111,7 +112,7 @@ p { line-height: 1.6; }
 .directory-table caption { text-align: left; padding-block: 1rem; }
 .directory-table th, .directory-table td { text-align: left; padding: .8rem; border-bottom: 1px solid #d7dee6; }
 .reference-description { white-space: pre-wrap; overflow-wrap: anywhere; }
-.reference-item textarea, .reference-add textarea { display: block; width: min(100%, 36rem); padding: .6rem; font: inherit; }
+.reference-item textarea, .reference-add textarea { display: block; width: min(100%, 36rem); padding: .6rem; border: 1px solid var(--control-border); border-radius: .3rem; font: inherit; }
 
 .coverage-navigation { margin-block: 1.25rem; }
 .territory-heading, .territory-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
@@ -170,7 +171,7 @@ p { line-height: 1.6; }
 .permission-cohort input[type="checkbox"] { width: auto; margin-right: .4rem; }
 .permission-locked { color: #35485c; }
 .permission-cohort-action { display: grid; gap: .6rem; max-width: 36rem; }
-.permission-cohort-action textarea { width: 100%; box-sizing: border-box; padding: .6rem; font: inherit; }
+.permission-cohort-action textarea { width: 100%; box-sizing: border-box; padding: .6rem; border: 1px solid var(--control-border); border-radius: .3rem; font: inherit; }
 .permission-cohort-action button { justify-self: start; max-width: 100%; overflow-wrap: anywhere; }
 .permission-removal-review { padding: 1.25rem; border: 1px solid #d7dee6; border-radius: .6rem; background: #fff; overflow-wrap: anywhere; }
 .permission-removal-review h2 { margin-top: 0; }
@@ -184,6 +185,7 @@ p { line-height: 1.6; }
 .worklist { margin-block: 1.5rem; padding: 1.25rem; border: 1px solid #d7dee6; border-radius: .6rem; background: #fff; }
 .worklist-orders { text-align: end; font-size: .9rem; }
 .order-filters { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-block: 1.5rem; padding: 1.25rem; border: 1px solid #d7dee6; border-radius: .6rem; background: #fff; }
+.order-filters input, .order-filters select { border: 1px solid var(--control-border); border-radius: .3rem; }
 .order-list, .order-lines { width: 100%; border-collapse: collapse; }
 .order-list th, .order-list td, .order-lines th, .order-lines td { padding: .5rem; border-bottom: 1px solid #d7dee6; text-align: start; }
 .order-value { text-align: end; font-variant-numeric: tabular-nums; }
@@ -196,10 +198,11 @@ p { line-height: 1.6; }
 .order-decisions { display: flex; flex-wrap: wrap; gap: 1rem; justify-content: end; margin-block: 1rem; }
 .order-decisions details[open] { flex-basis: 100%; padding: 1rem; border: 1px solid #d7dee6; border-radius: .6rem; background: #fff; }
 .order-decisions form { display: grid; gap: .5rem; margin-top: .75rem; }
+.order-decisions input, .order-decisions textarea { border: 1px solid var(--control-border); border-radius: .3rem; }
 
 /* WI-076: the availability state top right of the product record, opening the H-14 panel. */
 .product-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
-.availability-state { white-space: nowrap; padding: .4rem .8rem; border: 1px solid #b9c8d6; border-radius: 1rem; font-weight: 600; text-decoration: none; }
+.availability-state { white-space: nowrap; padding: .4rem .8rem; border: 1px solid var(--control-border); border-radius: 1rem; font-weight: 600; text-decoration: none; }
 .availability-state.not-orderable { border-color: #a33; color: #a33; }
 .availability-choice input[type="radio"] { width: auto; min-height: auto; margin-right: .5rem; }
 .availability-choice .choice-extra { display: grid; gap: .5rem; margin-left: 1.75rem; }
