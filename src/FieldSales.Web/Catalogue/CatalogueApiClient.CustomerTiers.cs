@@ -25,6 +25,7 @@ public sealed partial class CatalogueApiClient
     {
         using HttpResponseMessage response = await SendAsync(HttpMethod.Put, $"{CustomersPricingPath}/{customerId}/tiers",
             new SetCustomerTiersRequest(tierIds), cancellationToken);
-        return await SavedAsync(response, cancellationToken);
+        return await MapSaveResultAsync<PriceTierSaveResult>(response, cancellationToken, new(PriceTierSaveStatus.Saved),
+            new(PriceTierSaveStatus.Unavailable), errors => new(PriceTierSaveStatus.Invalid, errors), new(PriceTierSaveStatus.Missing));
     }
 }

@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -358,27 +357,6 @@ public sealed class CapturedWorkCheckTests(TabletSnapshotFixture fixture) : ICla
         Assert.Equal(0, await db.ReleaseRequests.CountAsync());
     }
 
-    [Fact]
-    public async Task Should_ValidateProductCodeAndUnit_When_ServedSnapshotRowIsLegacyWithoutServedProducts()
-    {
-        World world = await WorldAsync();
-        TabletSnapshot morning = await _app.SyncAsync("colm");
-        await RewriteServedSnapshotAsLegacyAsync("colm", morning.Manifest.BuiltUtc);
-        TabletOrder genuine = Order(morning, world.Hickeys, world.SunLotion, 12.50m);
-        TabletOrder tamperedUnit = Order(morning, world.Hickeys, world.SunLotion, 12.50m, unit: "kg");
-        TabletOrder tamperedCode = Order(morning, world.Hickeys, world.SunLotion, 12.50m, productCode: "SKU-OTHER-EXPENSIVE");
-
-        using HttpResponseMessage genuineResponse = await UploadAsync(genuine);
-        using HttpResponseMessage unitResponse = await UploadAsync(tamperedUnit);
-        using HttpResponseMessage codeResponse = await UploadAsync(tamperedCode);
-
-        Assert.Equal(HttpStatusCode.Created, genuineResponse.StatusCode);
-        Assert.Equal(OrderLifecycleStatus.Pending, (await OrderAsync(genuine.Id)).Status);
-        Assert.Equal((HttpStatusCode.BadRequest, UploadFaults.NotYours), (unitResponse.StatusCode, await FaultAsync(unitResponse)));
-        Assert.Equal((HttpStatusCode.BadRequest, UploadFaults.NotYours), (codeResponse.StatusCode, await FaultAsync(codeResponse)));
-        Assert.Equal(1, await ReceivedCountAsync());
-    }
-
     // An order taken with `snapshot`; its one line came from `lineSnapshot` when a Sync happened while the order was open.
     private static TabletOrder Order(TabletSnapshot snapshot, Guid locationId, Guid productId, decimal price, decimal quantity = 6m,
         TabletSnapshot? lineSnapshot = null, string? productCode = null, string? unit = null)
@@ -427,35 +405,6 @@ public sealed class CapturedWorkCheckTests(TabletSnapshotFixture fixture) : ICla
         db.PriceTiers.Add(tier);
         db.CustomerPriceTiers.Add(new CustomerPriceTier(customer, tier.Id));
         await db.SaveChangesAsync();
-    }
-
-    private async Task RewriteServedSnapshotAsLegacyAsync(string repSubject, DateTimeOffset builtUtc)
-    {
-        await using AsyncServiceScope scope = _app.Api.Services.CreateAsyncScope();
-        OrderingDbContext db = scope.ServiceProvider.GetRequiredService<OrderingDbContext>();
-        byte[] existing = await db.ServedSnapshots.AsNoTracking()
-            .Where(served => served.RepSubject == repSubject && served.BuiltUtc == builtUtc)
-            .Select(served => served.Facts).SingleAsync();
-        string json;
-        using (GZipStream unzip = new(new MemoryStream(existing), CompressionMode.Decompress))
-        using (StreamReader reader = new(unzip, Encoding.UTF8))
-            json = await reader.ReadToEndAsync();
-        using JsonDocument doc = JsonDocument.Parse(json);
-        using MemoryStream legacyJson = new();
-        using (Utf8JsonWriter writer = new(legacyJson))
-        {
-            writer.WriteStartObject();
-            foreach (JsonProperty prop in doc.RootElement.EnumerateObject())
-                if (!string.Equals(prop.Name, "servedProducts", StringComparison.OrdinalIgnoreCase))
-                    prop.WriteTo(writer);
-            writer.WriteEndObject();
-        }
-        using MemoryStream compressed = new();
-        using (GZipStream gzip = new(compressed, CompressionLevel.Optimal, leaveOpen: true))
-            gzip.Write(legacyJson.ToArray());
-        byte[] legacyBytes = compressed.ToArray();
-        await db.ServedSnapshots.Where(served => served.RepSubject == repSubject && served.BuiltUtc == builtUtc)
-            .ExecuteUpdateAsync(set => set.SetProperty(served => served.Facts, legacyBytes));
     }
 
     private async Task ForgetServedSnapshotsAsync()

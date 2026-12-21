@@ -20,7 +20,7 @@ internal sealed partial class AvailabilityMetadataJson : JsonSerializerContext;
 
 public sealed partial class SnapshotStore
 {
-    private static void CollectAvailability(SnapshotProduct product, int minor, Dictionary<Guid, StoredAvailability> availability)
+    internal static void CollectAvailability(SnapshotProduct product, int minor, Dictionary<Guid, StoredAvailability> availability)
     {
         if (product.AvailabilityState == ProductAvailabilityState.Active && product.ExpectedBack is null) return;
         if (minor < 8 || product.AvailabilityState is not (ProductAvailabilityState.Unavailable or ProductAvailabilityState.TemporarilyUnavailable)
@@ -29,7 +29,7 @@ public sealed partial class SnapshotStore
         availability[product.Id] = new(product.AvailabilityState, product.ExpectedBack);
     }
 
-    private static void WriteAvailability(SqliteConnection connection, string generation, Dictionary<Guid, StoredAvailability> availability)
+    internal static void WriteAvailability(SqliteConnection connection, string generation, Dictionary<Guid, StoredAvailability> availability)
     {
         if (availability.Count == 0) return;
         using SqliteCommand command = connection.CreateCommand();

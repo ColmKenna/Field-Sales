@@ -9,7 +9,7 @@ public interface ISecureStore
 {
     Task<string?> GetAsync(string key);
     Task SetAsync(string key, string value);
-    bool Remove(string key);
+    Task<bool> RemoveAsync(string key);
 }
 
 /// <summary>A completed connected sign-in, as the app's system-browser flow returns it.</summary>
@@ -126,11 +126,11 @@ public sealed class TabletDevice(string root, ISecureStore secure, TimeProvider?
     private async Task ClearCredentialsAsync(string? rep)
     {
         if (rep is not null) await secure.SetAsync(PreviouslySignedInKey, "true");
-        secure.Remove(CurrentRepKey);
+        await secure.RemoveAsync(CurrentRepKey);
         if (rep is not null)
         {
-            TokenStore.Clear(secure, rep);
-            secure.Remove(SessionKey(rep));
+            await TokenStore.ClearAsync(secure, rep);
+            await secure.RemoveAsync(SessionKey(rep));
         }
         if (await secure.GetAsync(CurrentRepKey) is not null || rep is not null &&
             (await secure.GetAsync(SessionKey(rep)) is not null || await TokenStore.ReadAsync(secure, rep) is not null))
@@ -179,5 +179,5 @@ internal static class TokenStore
     public static async Task<StoredTokens?> ReadAsync(ISecureStore secure, string subject) =>
         await secure.GetAsync(Key(subject)) is { } json ? JsonSerializer.Deserialize(json, TabletJsonContext.Default.StoredTokens) : null;
 
-    public static void Clear(ISecureStore secure, string subject) => secure.Remove(Key(subject));
+    public static Task<bool> ClearAsync(ISecureStore secure, string subject) => secure.RemoveAsync(Key(subject));
 }

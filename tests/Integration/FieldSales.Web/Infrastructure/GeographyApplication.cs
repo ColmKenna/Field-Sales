@@ -18,7 +18,6 @@ using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using DirectoryDbContext = CatalogueApi::FieldSales.Api.Directory.DirectoryDbContext;
-using LocationTownUsageSource = CatalogueApi::FieldSales.Api.Directory.LocationTownUsageSource;
 
 namespace FieldSales.Web.Tests;
 
@@ -82,9 +81,7 @@ public class GeographyApplication : IAsyncLifetime
             services.RemoveAll<IStaffRoleLookup>(); services.AddSingleton<IStaffRoleLookup>(Roles);
             if (UseTestLocationUsage)
             {
-                foreach (var descriptor in services.Where(service => service.IsKeyedService
-                    && Equals(service.ServiceKey, "directory") && service.KeyedImplementationType == typeof(LocationTownUsageSource)).ToArray())
-                    services.Remove(descriptor);
+                services.RemoveUsageSources("directory", source => source.SourceKey == "locations" && source.Supports("towns"));
                 services.AddKeyedSingleton<IReferenceUsageSource>("directory", Locations);
             }
             ConfigureAdditionalServices(services, ConnectionString);

@@ -18,6 +18,8 @@ public sealed class RepTerritoryClientTests
     [InlineData("no-towns")] [InlineData("town-with-children")]
     [InlineData("town-assignment")]
     [InlineData("region-with-counties")] [InlineData("region-blank-county")] [InlineData("county-with-counties")]
+    [InlineData("town-self-assigned")] [InlineData("town-bad-carveout")] [InlineData("foreign-assignment-rep")]
+    [InlineData("blank-version")] [InlineData("invalid-manager")]
     public async Task Should_RejectMalformedTerritoryWithoutRendering_When_ApiContractIsInvalid(string kind)
     {
         var town = new TerritoryTown(Guid.NewGuid(), "Rathdrum", false, 23, new("aoife", "Aoife"), [new(new("aoife", "Aoife"), 23)]);
@@ -54,6 +56,13 @@ public sealed class RepTerritoryClientTests
             "region-blank-county" => page with { Assignments = [row with { Towns = [], Counties = ["Wicklow", " "], Assignment = row.Assignment with
                 { Assignment = row.Assignment.Assignment with { Target = new(TerritoryLevel.Region, Guid.NewGuid()) } } }] },
             "county-with-counties" => page with { Assignments = [row with { Counties = ["Wicklow"] }] },
+            "town-self-assigned" => page with { Assignments = [row with { Towns = [town with { AssignedTo = page.Rep }] }] },
+            "town-bad-carveout" => page with { Assignments = [row with { Towns = [town with { CarveOuts = [new(page.Rep, 1)] }] }] },
+            "foreign-assignment-rep" => page with { Assignments = [row with { Assignment = row.Assignment with
+                { Assignment = row.Assignment.Assignment with { RepSubject = "other" } } }] },
+            "blank-version" => page with { Assignments = [row with { Assignment = row.Assignment with
+                { Assignment = row.Assignment.Assignment with { Version = " " } } }] },
+            "invalid-manager" => page with { Manager = new("niamh", " ") },
             _ => page
         };
         using var handler = new ReplyHandler(page); using var host = new StaffApiTestHost(handler);

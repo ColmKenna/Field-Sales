@@ -60,7 +60,7 @@ public sealed class OrderAnnotation
 /// consequential first. The caller adds them to the same save as the acceptance.</summary>
 /// <remarks>An annotator that fails, or returns an unusable note, costs only its own notes: the error is logged and the order is
 /// accepted without them (WI-073, "an annotation never stops an order").</remarks>
-public sealed class OrderAnnotations(IEnumerable<IOrderAnnotator> annotators, ILogger<OrderAnnotations> logger)
+public sealed partial class OrderAnnotations(IEnumerable<IOrderAnnotator> annotators, ILogger<OrderAnnotations> logger)
 {
     public async Task<IReadOnlyList<OrderAnnotation>> AnnotateAsync(OrderAnnotationContext order, DateTimeOffset recordedUtc,
         CancellationToken ct)
@@ -72,12 +72,11 @@ public sealed class OrderAnnotations(IEnumerable<IOrderAnnotator> annotators, IL
             {
                 foreach (OrderNote note in await annotator.AnnotateAsync(order, ct))
                     if (IsUsable(note)) notes.Add(note);
-                    else logger.LogWarning("{Annotator} gave order {OrderId} an unusable note, which was left out.", annotator.GetType().Name, order.Order.Id);
+                    else LogUnusableOrderNote(logger, annotator.GetType().Name, order.Order.Id);
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
-                logger.LogError(error, "{Annotator} failed for order {OrderId}; the order is accepted without its notes.",
-                    annotator.GetType().Name, order.Order.Id);
+                LogAnnotatorFailed(logger, error, annotator.GetType().Name, order.Order.Id);
             }
         }
         // Stable: notes of the same rank keep the order their annotators gave them.
@@ -88,4 +87,10 @@ public sealed class OrderAnnotations(IEnumerable<IOrderAnnotator> annotators, IL
     private static bool IsUsable(OrderNote note) =>
         note.Kind is { Length: > 0 and <= OrderAnnotation.MaximumKindLength }
         && note.Text is { Length: > 0 and <= OrderAnnotation.MaximumTextLength } && !string.IsNullOrWhiteSpace(note.Text);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Annotator} gave order {OrderId} an unusable note, which was left out.")]
+    private static partial void LogUnusableOrderNote(ILogger logger, string annotator, Guid orderId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "{Annotator} failed for order {OrderId}; the order is accepted without its notes.")]
+    private static partial void LogAnnotatorFailed(ILogger logger, Exception error, string annotator, Guid orderId);
 }

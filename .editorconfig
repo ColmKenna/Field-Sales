@@ -85,6 +85,14 @@ dotnet_naming_style.camel_case_style.capitalization = camel_case
 
 
 # ==========================================
+# 8. Production Logging Analyzers
+# ==========================================
+[src/**/*.cs]
+dotnet_diagnostic.CA1848.severity = warning
+dotnet_diagnostic.CA1873.severity = warning
+
+
+# ==========================================
 # Exclude Migrations and Generated Code
 # ==========================================
 

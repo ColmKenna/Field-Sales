@@ -6,7 +6,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using CatalogueDbContext = CatalogueApi::FieldSales.Api.Catalogue.CatalogueDbContext;
-using ContactTypeUsageSource = CatalogueApi::FieldSales.Api.Directory.ContactTypeUsageSource;
 
 namespace FieldSales.Web.Tests;
 
@@ -18,9 +17,7 @@ public sealed class DirectoryTypeApplication(DirectorySqlServerFixture sql) : Ge
     private string? _catalogueConnectionString;
     protected override void ConfigureAdditionalServices(IServiceCollection services, string connectionString)
     {
-        foreach (var descriptor in services.Where(service => service.IsKeyedService
-            && Equals(service.ServiceKey, "directory-types") && service.KeyedImplementationType == typeof(ContactTypeUsageSource)).ToArray())
-            services.Remove(descriptor);
+        services.RemoveUsageSources("directory-types", source => source.SourceKey == "contacts" && source.Supports(ReferenceListKeys.ContactTypes));
         if (Registration != "missing") services.AddKeyedSingleton<IReferenceUsageSource>("directory-types", Contacts);
         if (Registration == "duplicate") services.AddKeyedSingleton<IReferenceUsageSource>("directory-types", new DirectoryTypeTestContacts());
         _catalogueConnectionString ??= new SqlConnectionStringBuilder(connectionString) { InitialCatalog = "DirectoryTypeCatalogueTests_" + Guid.NewGuid().ToString("N") }.ConnectionString;
