@@ -32,6 +32,22 @@ public interface IOrderAnnotator
     Task<IReadOnlyList<OrderNote>> AnnotateAsync(OrderAnnotationContext order, CancellationToken ct);
 }
 
+/// <summary>Optional batch-prefetch capability for an <see cref="IOrderAnnotator"/> that reads shared state across a chunk of
+/// orders being accepted together. Annotators that do not need batch prefetching only implement <see cref="IOrderAnnotator"/>.</summary>
+public interface IBatchOrderAnnotator : IOrderAnnotator
+{
+    Task<IOrderAnnotationBatch> PrepareBatchAsync(IReadOnlyList<OrderAnnotationContext> orders, CancellationToken ct);
+}
+
+/// <summary>Prefetched annotation state for one chunk of orders from a single <see cref="IBatchOrderAnnotator"/>.</summary>
+public interface IOrderAnnotationBatch
+{
+    Task<IReadOnlyList<OrderNote>> AnnotateAsync(OrderAnnotationContext order, CancellationToken ct);
+
+    /// <summary>Called after an order in the chunk is successfully committed as Accepted.</summary>
+    void OnAccepted(OrderAnnotationContext order) { }
+}
+
 /// <summary>A note recorded on an order when it was accepted, as a plain sentence (H2.7). Recorded once and never recalculated:
 /// an order is judged as captured. Only ever added; the database refuses to change or remove one.</summary>
 public sealed class OrderAnnotation
@@ -67,30 +83,117 @@ public sealed partial class OrderAnnotations(IEnumerable<IOrderAnnotator> annota
     {
         List<OrderNote> notes = [];
         foreach (IOrderAnnotator annotator in annotators)
+            await CollectNotesAsync(annotator.GetType().Name, () => annotator.AnnotateAsync(order, ct), order.Order.Id, notes);
+        return FinalizeNotes(order.Order.Id, recordedUtc, notes);
+    }
+
+    /// <summary>Prefetches batch state for any <see cref="IBatchOrderAnnotator"/> and returns a per-chunk annotation session.
+    /// A failing batch prefetch logs an error and omits only that annotator's notes.</summary>
+    public async Task<OrderAnnotationBatch> PrepareBatchAsync(IReadOnlyList<OrderAnnotationContext> orders, CancellationToken ct)
+    {
+        List<(string Name, IOrderAnnotationBatch Batch)> prepared = [];
+        foreach (IOrderAnnotator annotator in annotators)
+        {
+            string name = annotator.GetType().Name;
+            if (annotator is IBatchOrderAnnotator batchAnnotator)
+            {
+                try
+                {
+                    prepared.Add((name, await batchAnnotator.PrepareBatchAsync(orders, ct)));
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    LogAnnotatorBatchFailed(logger, error, name);
+                }
+            }
+            else
+            {
+                prepared.Add((name, new SingleOrderBatchAdapter(annotator)));
+            }
+        }
+        return new OrderAnnotationBatch(this, prepared);
+    }
+
+    internal async Task<IReadOnlyList<OrderAnnotation>> AnnotateBatchOrderAsync(
+        IReadOnlyList<(string Name, IOrderAnnotationBatch Batch)> prepared, OrderAnnotationContext order, DateTimeOffset recordedUtc,
+        CancellationToken ct)
+    {
+        List<OrderNote> notes = [];
+        foreach ((string name, IOrderAnnotationBatch batch) in prepared)
+            await CollectNotesAsync(name, () => batch.AnnotateAsync(order, ct), order.Order.Id, notes);
+        return FinalizeNotes(order.Order.Id, recordedUtc, notes);
+    }
+
+    internal void NotifyAccepted(IReadOnlyList<(string Name, IOrderAnnotationBatch Batch)> prepared, OrderAnnotationContext order)
+    {
+        foreach ((string name, IOrderAnnotationBatch batch) in prepared)
         {
             try
             {
-                foreach (OrderNote note in await annotator.AnnotateAsync(order, ct))
-                    if (IsUsable(note)) notes.Add(note);
-                    else LogUnusableOrderNote(logger, annotator.GetType().Name, order.Order.Id);
+                batch.OnAccepted(order);
             }
-            catch (Exception error) when (error is not OperationCanceledException)
+            catch (Exception error)
             {
-                LogAnnotatorFailed(logger, error, annotator.GetType().Name, order.Order.Id);
+                LogAnnotatorFailed(logger, error, name, order.Order.Id);
             }
         }
-        // Stable: notes of the same rank keep the order their annotators gave them.
-        return [.. notes.OrderBy(note => note.Rank)
-            .Select((note, index) => OrderAnnotation.Create(order.Order.Id, index + 1, note, recordedUtc))];
     }
+
+    private async Task CollectNotesAsync(string annotatorName, Func<Task<IReadOnlyList<OrderNote>>> annotate, Guid orderId,
+        List<OrderNote> notes)
+    {
+        try
+        {
+            foreach (OrderNote note in await annotate())
+                if (IsUsable(note)) notes.Add(note);
+                else LogUnusableOrderNote(logger, annotatorName, orderId);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            LogAnnotatorFailed(logger, error, annotatorName, orderId);
+        }
+    }
+
+    private static IReadOnlyList<OrderAnnotation> FinalizeNotes(Guid orderId, DateTimeOffset recordedUtc, List<OrderNote> notes) =>
+        // Stable: notes of the same rank keep the order their annotators gave them.
+        [.. notes.OrderBy(note => note.Rank)
+            .Select((note, index) => OrderAnnotation.Create(orderId, index + 1, note, recordedUtc))];
 
     private static bool IsUsable(OrderNote note) =>
         note.Kind is { Length: > 0 and <= OrderAnnotation.MaximumKindLength }
         && note.Text is { Length: > 0 and <= OrderAnnotation.MaximumTextLength } && !string.IsNullOrWhiteSpace(note.Text);
+
+    private sealed class SingleOrderBatchAdapter(IOrderAnnotator annotator) : IOrderAnnotationBatch
+    {
+        public Task<IReadOnlyList<OrderNote>> AnnotateAsync(OrderAnnotationContext order, CancellationToken ct) =>
+            annotator.AnnotateAsync(order, ct);
+    }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Annotator} gave order {OrderId} an unusable note, which was left out.")]
     private static partial void LogUnusableOrderNote(ILogger logger, string annotator, Guid orderId);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "{Annotator} failed for order {OrderId}; the order is accepted without its notes.")]
     private static partial void LogAnnotatorFailed(ILogger logger, Exception error, string annotator, Guid orderId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "{Annotator} failed to prepare its batch; orders in this chunk are accepted without its notes.")]
+    private static partial void LogAnnotatorBatchFailed(ILogger logger, Exception error, string annotator);
+}
+
+/// <summary>A prepared annotation session for one chunk of orders being accepted together.</summary>
+public sealed class OrderAnnotationBatch
+{
+    private readonly OrderAnnotations _owner;
+    private readonly IReadOnlyList<(string Name, IOrderAnnotationBatch Batch)> _prepared;
+
+    internal OrderAnnotationBatch(OrderAnnotations owner, IReadOnlyList<(string Name, IOrderAnnotationBatch Batch)> prepared)
+    {
+        _owner = owner;
+        _prepared = prepared;
+    }
+
+    public Task<IReadOnlyList<OrderAnnotation>> AnnotateAsync(OrderAnnotationContext order, DateTimeOffset recordedUtc,
+        CancellationToken ct) =>
+        _owner.AnnotateBatchOrderAsync(_prepared, order, recordedUtc, ct);
+
+    public void OnAccepted(OrderAnnotationContext order) => _owner.NotifyAccepted(_prepared, order);
 }
