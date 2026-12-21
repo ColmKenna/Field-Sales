@@ -34,13 +34,13 @@ public sealed record AddApiResourceClaimCommand(
 public interface IApiResourceEditorService
 {
     /// <summary>
-    ///     Loads a single API resource by name for editing. Returns null if <paramref name=\"name\" />
+    ///     Loads a single API resource by name for editing. Returns null if <paramref name="name" />
     ///     does not resolve to an existing API resource.
     /// </summary>
     Task<ApiResourceEditorModel?> GetForEditAsync(ScopeName name, CancellationToken cancellationToken = default);
 
     /// <summary>
-    ///     Creates a new API resource (when <paramref name=\"command.OriginalName\" /> is null) or updates
+    ///     Creates a new API resource (when <c>command.OriginalName</c> is null) or updates
     ///     the Basics fields of an existing one (when it is not).
     /// </summary>
     Task<SaveApiResourceBasicsResult> SaveBasicsAsync(

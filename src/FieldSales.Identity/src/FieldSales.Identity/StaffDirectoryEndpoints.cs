@@ -48,7 +48,9 @@ public static class StaffDirectoryEndpoints
             join role in db.Roles on link.RoleId equals role.Id into roles
             from role in roles.DefaultIfEmpty()
             select new { user.Id, user.FullName, user.UserName, user.LockoutEnabled, user.LockoutEnd,
+#pragma warning disable IDE0031 // Expression trees cannot use null-propagating operator (CS8072)
                 Role = role == null ? null : role.Name }).ToArrayAsync(ct);
+#pragma warning restore IDE0031
         // Identity may use a case-insensitive collation. Subjects on the wire remain exact.
         return rows.Where(row => subjects == null || subjects.Contains(row.Id, StringComparer.Ordinal))
             .GroupBy(row => row.Id, StringComparer.Ordinal).Select(group =>

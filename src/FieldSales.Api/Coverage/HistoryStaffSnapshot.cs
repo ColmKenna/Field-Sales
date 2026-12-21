@@ -1,4 +1,3 @@
-using FieldSales.Directory.Contracts;
 using FieldSales.StaffAccess;
 
 namespace FieldSales.Api.Coverage;

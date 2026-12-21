@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Duende.IdentityServer.EntityFramework.DbContexts;
-using Duende.IdentityServer.EntityFramework.Options;
 using FieldSales.Identity;
 using FieldSales.Identity.Configuration;
 using FieldSales.Identity.Data;
@@ -13,7 +12,6 @@ using FieldSales.Identity.Services.SecretReveals;
 using FieldSales.Identity.Services.Users;
 using FieldSales.Identity.Services.Validation;
 using FieldSales.StaffAccess;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;

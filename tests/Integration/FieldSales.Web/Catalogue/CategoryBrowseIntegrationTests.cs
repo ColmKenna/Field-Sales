@@ -3,7 +3,6 @@ extern alias CatalogueApi;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
-using FieldSales.Web.Catalogue;
 using FieldSales.Web.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;

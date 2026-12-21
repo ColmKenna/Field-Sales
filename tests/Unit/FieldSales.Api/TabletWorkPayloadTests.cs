@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Json;
 using FieldSales.Api.Ordering;
-using FieldSales.Api.TabletSync;
 using FieldSales.Calls.Contracts;
 using FieldSales.Ordering.Contracts;
 using FieldSales.Snapshot.Contracts;

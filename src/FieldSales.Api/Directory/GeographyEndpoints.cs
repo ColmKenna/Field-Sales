@@ -1,7 +1,6 @@
 using System.Text;
 using FieldSales.Api.Catalogue;
 using FieldSales.Directory.Contracts;
-using FieldSales.ReferenceData;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 

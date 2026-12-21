@@ -23,9 +23,9 @@ public sealed class IndexModel(CatalogueApiClient catalogue) : PageModel
         string shape = Shape == PriceTierShapes.PriceList ? PriceTierShapes.PriceList : PriceTierShapes.Percentage;
         // The percentage box is for percentage tiers only; a price list ignores anything typed there.
         decimal? percentOff = shape == PriceTierShapes.PriceList ? null : PercentOff;
-        PriceTierSaveResult result = await catalogue.CreatePriceTierAsync(Name, percentOff, shape, HttpContext.RequestAborted);
-        if (result is { Status: PriceTierSaveStatus.Saved, Id: Guid id }) return RedirectToPage("Detail", new { id });
-        if (result.Status != PriceTierSaveStatus.Invalid || result.Errors is null) return StatusCode(StatusCodes.Status503ServiceUnavailable);
+        CatalogueSaveResult result = await catalogue.CreatePriceTierAsync(Name, percentOff, shape, HttpContext.RequestAborted);
+        if (result is { Status: CatalogueSaveStatus.Saved, Id: Guid id }) return RedirectToPage("Detail", new { id });
+        if (result.Status != CatalogueSaveStatus.Invalid || result.Errors is null) return StatusCode(StatusCodes.Status503ServiceUnavailable);
         ModelState.AddErrors(result.Errors);
         return await ShowAsync();
     }

@@ -1,6 +1,5 @@
 extern alias CatalogueApi;
 
-using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using FieldSales.Directory.Contracts;

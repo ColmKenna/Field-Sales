@@ -1,6 +1,5 @@
 using Duende.IdentityServer.Models;
 using Duende.IdentityServer.Services;
-using Duende.IdentityServer.Events;
 using FieldSales.Identity.Data;
 using FieldSales.Identity.Admin.Tests.Infrastructure;
 using FieldSales.Identity.Pages.Account;

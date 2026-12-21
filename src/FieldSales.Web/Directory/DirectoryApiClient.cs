@@ -24,12 +24,11 @@ public sealed partial class DirectoryApiClient(HttpClient client, IHttpContextAc
     }
 
     private Task<DirectoryResult<T>> SendAsync<T>(HttpMethod method, string path, HttpContent? content, CancellationToken ct) =>
-        ApiHttpHelper.SendAsync(client, contexts, method, path, content, IsUsable, FailureAsync<T>, ct);
+        StaffApiTransport.SendAsync<T>(client, contexts.HttpContext, method, path, content, IsUsable, FailureAsync<T>, ct);
 
     /// <summary>A refusal (400 or 409) carries the API's message; any other failure carries only its status.</summary>
     private static async Task<DirectoryResult<T>> FailureAsync<T>(HttpResponseMessage response, CancellationToken ct)
     {
-        if (!StaffApiTransport.IsRefusal(response.StatusCode)) return new(response.StatusCode);
         var error = await response.Content.ReadFromJsonAsync<ApiError>(ct);
         return new(response.StatusCode, Error: error?.Error ?? "This change could not be saved.",
             Field: error?.Field, RequiresDuplicateConfirmation: error?.RequiresDuplicateConfirmation == true,

@@ -3,7 +3,6 @@ using FieldSales.Identity.Services.Validation;
 using Duende.IdentityServer.Models;
 using FieldSales.Identity.Services.AuditLogs;
 using Microsoft.EntityFrameworkCore;
-using PersistedGrant = Duende.IdentityServer.EntityFramework.Entities.PersistedGrant;
 
 namespace FieldSales.Identity.Services.Users;
 

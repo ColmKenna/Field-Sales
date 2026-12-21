@@ -1,5 +1,3 @@
-using FieldSales.Api;
-using FieldSales.Api.Catalogue;
 using FieldSales.Api.Directory;
 using FieldSales.ReferenceData;
 

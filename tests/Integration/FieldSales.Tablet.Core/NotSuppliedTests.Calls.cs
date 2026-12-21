@@ -16,7 +16,7 @@ public sealed partial class NotSuppliedTests
         TabletSnapshot day = Removals();
         return day with
         {
-            SentOrders = [.. day.SentOrders,
+            SentOrders = [.. day.SentOrders!,
                 new(QuinnsSecondOrder, day.Locations[0].Id, SnapshotOrderStatuses.Accepted, TakenOn: new DateOnly(2026, 9, 23))],
             RemovedLines = [.. day.RemovedLines!, Removed(QuinnsSecondOrder, Shampoo, "Shampoo 400ml")],
             Manifest = day.Manifest with { Counts = day.Manifest.Counts with { SentOrders = 3, RemovedLines = 4 } }

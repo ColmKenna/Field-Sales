@@ -1,6 +1,5 @@
 using Microsoft.Data.SqlClient;
 using Testcontainers.MsSql;
-using Xunit;
 
 namespace FieldSales.Api.Tests;
 

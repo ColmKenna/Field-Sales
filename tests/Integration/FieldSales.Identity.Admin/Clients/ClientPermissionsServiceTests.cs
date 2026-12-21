@@ -1,10 +1,14 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.EntityFramework.Mappers;
+using Duende.IdentityServer.EntityFramework.Options;
+using Duende.IdentityServer.Validation;
 using FieldSales.Identity.Admin.Tests.Infrastructure;
+using FieldSales.Identity.Services.AuditLogs;
 using FieldSales.Identity.Services.Clients;
 using FieldSales.Identity.Services.Scopes;
 using FieldSales.Identity.Services.Validation;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using static Duende.IdentityServer.Models.HashExtensions;
@@ -306,5 +310,153 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
                 new[] { "openid", $"{tag}.read" }.OrderBy(scope => scope),
                 persisted.AllowedScopes.Select(scope => scope.Scope).OrderBy(scope => scope));
         });
+    }
+
+    [Fact]
+    public async Task UpdateClientPermissionsAsync_EmptyClientId_ReturnsValidationFailure()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientPermissionsService service = sp.GetRequiredService<IClientPermissionsService>();
+            AdminMutationResult result = await service.UpdateClientPermissionsAsync(
+                ClientId.Create("   "),
+                ScopeSet.FromStrings(["openid"]));
+
+            Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+            Assert.True(result.Errors.ContainsKey("Id"));
+        });
+    }
+
+    [Fact]
+    public async Task UpdateClientPermissionsAsync_ScopeExceedsMaxLength_ReturnsValidationFailure()
+    {
+        string tooLongScope = new('a', ValidationConstants.MaxScopeNameLength + 1);
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IClientPermissionsService service = sp.GetRequiredService<IClientPermissionsService>();
+            AdminMutationResult result = await service.UpdateClientPermissionsAsync(
+                ClientId.Create("any-client"),
+                ScopeSet.FromStrings([tooLongScope]));
+
+            Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+            Assert.True(result.Errors.ContainsKey("Input.AllowedScopes"));
+        });
+    }
+
+    [Fact]
+    public async Task UpdateClientPermissionsAsync_InteractiveClientWithoutOpenIdResource_RollsBackAndAuditsDenial()
+    {
+        using var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        DbContextOptions<ConfigurationDbContext> options = new DbContextOptionsBuilder<ConfigurationDbContext>()
+            .UseSqlite(connection)
+            .Options;
+        var storeOptions = new ConfigurationStoreOptions();
+        using var configDb = new ConfigurationDbContext(options) { StoreOptions = storeOptions };
+        await configDb.Database.EnsureCreatedAsync();
+
+        configDb.ApiScopes.Add(new ApiScopeModel("sales.read", "Read").ToEntity());
+        Client entity = new ClientModel
+        {
+            ClientId = "interactive-no-openid",
+            ClientName = "Interactive No OpenId",
+            AllowedGrantTypes = ["authorization_code"],
+            AllowedScopes = ["sales.read"]
+        }.ToEntity();
+        entity.RequireClientSecret = false;
+        entity.RequirePkce = true;
+        entity.RedirectUris = [new ClientRedirectUri { RedirectUri = "https://example.com/callback" }];
+        configDb.Clients.Add(entity);
+        await configDb.SaveChangesAsync();
+
+        var auditWriter = new RecordingAuditWriter();
+        var service = new ClientPermissionsService(
+            configDb,
+            auditWriter,
+            new StubClientConfigurationValidator());
+
+        AdminMutationResult result = await service.UpdateClientPermissionsAsync(
+            ClientId.Create("interactive-no-openid"),
+            ScopeSet.FromStrings(["sales.read"]));
+
+        Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+        Assert.Contains("openid", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(auditWriter.Events, e =>
+            e.Action == AuditAction.UpdatePermissions
+            && e.Outcome == AuditOutcome.Denied
+            && e.ReasonCode == AuditReasonCode.ValidationFailed
+            && e.TargetName == "Interactive No OpenId");
+    }
+
+    [Fact]
+    public async Task UpdateClientPermissionsAsync_DuendeValidationFails_RollsBackAndDoesNotMutate()
+    {
+        using var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        DbContextOptions<ConfigurationDbContext> options = new DbContextOptionsBuilder<ConfigurationDbContext>()
+            .UseSqlite(connection)
+            .Options;
+        var storeOptions = new ConfigurationStoreOptions();
+        using var configDb = new ConfigurationDbContext(options) { StoreOptions = storeOptions };
+        await configDb.Database.EnsureCreatedAsync();
+
+        configDb.IdentityResources.Add(new IdentityResourceModel("openid", ["sub"]).ToEntity());
+        configDb.ApiScopes.Add(new ApiScopeModel("sales.read", "Read").ToEntity());
+        configDb.ApiScopes.Add(new ApiScopeModel("sales.write", "Write").ToEntity());
+        Client entity = new ClientModel
+        {
+            ClientId = "duende-invalid-client",
+            ClientName = "Duende Invalid Client",
+            AllowedGrantTypes = ["authorization_code"],
+            AllowedScopes = ["openid", "sales.read"]
+        }.ToEntity();
+        entity.RequireClientSecret = false;
+        entity.RequirePkce = true;
+        entity.RedirectUris = [new ClientRedirectUri { RedirectUri = "https://example.com/callback" }];
+        configDb.Clients.Add(entity);
+        await configDb.SaveChangesAsync();
+
+        var auditWriter = new RecordingAuditWriter();
+        var service = new ClientPermissionsService(
+            configDb,
+            auditWriter,
+            new StubClientConfigurationValidator("Simulated Duende validation failure."));
+
+        AdminMutationResult result = await service.UpdateClientPermissionsAsync(
+            ClientId.Create("duende-invalid-client"),
+            ScopeSet.FromStrings(["openid", "sales.write"]));
+
+        Assert.Equal(AdminMutationStatus.ValidationFailed, result.Status);
+        Assert.Equal("Simulated Duende validation failure.", result.ErrorMessage);
+        Assert.True(result.Errors.ContainsKey("Input.AllowedScopes"));
+
+        Client persisted = await configDb.Clients
+            .AsNoTracking()
+            .Include(c => c.AllowedScopes)
+            .SingleAsync(c => c.ClientId == "duende-invalid-client");
+        Assert.Equal(
+            new[] { "openid", "sales.read" },
+            persisted.AllowedScopes.Select(s => s.Scope).OrderBy(s => s));
+    }
+
+    private sealed class RecordingAuditWriter : IAuditWriter
+    {
+        public List<AdminAuditEvent> Events { get; } = [];
+
+        public Task WriteAsync(AdminAuditEvent auditEvent, CancellationToken cancellationToken = default)
+        {
+            Events.Add(auditEvent);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class StubClientConfigurationValidator(string? errorMessage = null) : IClientConfigurationValidator
+    {
+        public Task ValidateAsync(ClientConfigurationValidationContext context, CancellationToken cancellationToken = default)
+        {
+            if (errorMessage is not null)
+                context.SetError(errorMessage);
+            return Task.CompletedTask;
+        }
     }
 }

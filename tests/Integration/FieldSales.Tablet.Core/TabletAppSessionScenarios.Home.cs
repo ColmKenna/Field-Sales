@@ -1,5 +1,3 @@
-using FieldSales.Tablet;
-
 namespace FieldSales.Tablet.Core.Tests;
 
 public sealed partial class TabletAppSessionScenarios

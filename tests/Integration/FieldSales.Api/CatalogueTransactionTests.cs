@@ -2,7 +2,6 @@ using System.Data;
 using FieldSales.Api.Catalogue;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
-using Testcontainers.MsSql;
 
 namespace FieldSales.Api.Tests;
 

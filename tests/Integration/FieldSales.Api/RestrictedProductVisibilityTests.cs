@@ -1,6 +1,5 @@
 using FieldSales.Api.Catalogue;
 using Microsoft.EntityFrameworkCore;
-using Testcontainers.MsSql;
 
 namespace FieldSales.Api.Tests;
 

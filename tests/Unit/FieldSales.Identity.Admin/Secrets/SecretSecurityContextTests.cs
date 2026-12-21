@@ -1,7 +1,6 @@
 using FieldSales.Identity.Services.Apis;
 using FieldSales.Identity.Services.Scopes;
 using FieldSales.Identity.Services.SecretReveals;
-using FieldSales.Identity.Services.Secrets;
 using FieldSales.Identity.Services.Users;
 
 namespace FieldSales.Identity.Admin.Tests.Secrets;

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
+using FieldSales.Web.Directory;
 using Microsoft.AspNetCore.Authentication;
 
 namespace FieldSales.Web.Security;
@@ -9,6 +10,27 @@ namespace FieldSales.Web.Security;
 /// an outage and an unreadable reply apart.</summary>
 internal static class StaffApiTransport
 {
+    /// <summary>Sends an authorized request, decodes refusals with <paramref name="readRefusal"/>, validates successful
+    /// replies with <paramref name="isUsable"/>, and maps outages or unreadable replies to 503.</summary>
+    public static async Task<DirectoryResult<T>> SendAsync<T>(HttpClient client, HttpContext? context,
+        HttpMethod method, string path, HttpContent? content,
+        Func<object?, bool> isUsable,
+        Func<HttpResponseMessage, CancellationToken, Task<DirectoryResult<T>>> readRefusal,
+        CancellationToken ct)
+    {
+        using HttpRequestMessage request = new(method, path) { Content = content };
+        if (!await AuthorizeAsync(request, context)) return new(HttpStatusCode.Unauthorized);
+        try
+        {
+            using HttpResponseMessage response = await client.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+                return IsRefusal(response.StatusCode) ? await readRefusal(response, ct) : new(response.StatusCode);
+            T? value = await response.Content.ReadFromJsonAsync<T>(ct);
+            return isUsable(value) ? new(response.StatusCode, value) : new(HttpStatusCode.ServiceUnavailable);
+        }
+        catch (Exception exception) when (IsOutage(exception, ct) || IsUnreadable(exception))
+        { return new(HttpStatusCode.ServiceUnavailable); }
+    }
     /// <summary>Adds the signed-in user's access token as a bearer header. False when there is no request or token,
     /// in which case the caller answers 401 without calling the API.</summary>
     public static async Task<bool> AuthorizeAsync(HttpRequestMessage request, HttpContext? context)

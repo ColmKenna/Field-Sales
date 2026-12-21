@@ -11,13 +11,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using DirectoryDbContext = CatalogueApi::FieldSales.Api.Directory.DirectoryDbContext;
 using LocationTypeListStore = CatalogueApi::FieldSales.Api.Directory.LocationTypeListStore;
 using DirectoryTypeEndpoints = CatalogueApi::FieldSales.Api.Directory.DirectoryTypeEndpoints;
 using ReferenceMutationStatus = CatalogueApi::FieldSales.Api.Catalogue.ReferenceMutationStatus;
 using CustomerDirectoryValidationException = CatalogueApi::FieldSales.Api.Directory.CustomerDirectoryValidationException;
-using CatalogueDbContext = CatalogueApi::FieldSales.Api.Catalogue.CatalogueDbContext;
 
 namespace FieldSales.Web.Tests;
 
