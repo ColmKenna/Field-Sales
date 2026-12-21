@@ -13,7 +13,7 @@ public sealed partial class SnapshotStore
     // row gives it the existing atomic activation/cleanup lifecycle without a SQLite migration.
     private const string ContactReplacementsKey = "locationMainContactReplacements";
 
-    private static void WriteContactReplacements(SqliteConnection connection, string generation,
+    internal static void WriteContactReplacements(SqliteConnection connection, string generation,
         SnapshotManifest manifest, Dictionary<Guid, SnapshotMainContactReplacement> replacements)
     {
         if (replacements.Count == 0) return;
