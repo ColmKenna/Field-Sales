@@ -121,16 +121,8 @@ public sealed class CustomerStore(DirectoryDbContext db, GeographyStore geograph
         }, ct);
     }
 
-    private static byte[] MatchVersion(Location location, string? expected)
-    {
-        byte[] version;
-        try { version = Convert.FromBase64String(expected ?? string.Empty); }
-        catch (FormatException) { throw new CustomerDirectoryValidationException("Version", "Reload this location before saving."); }
-        if (version.Length != 8)
-            throw new CustomerDirectoryValidationException("Version", "Reload this location before saving.");
-        if (!location.Version.SequenceEqual(version)) throw new DbUpdateConcurrencyException();
-        return version;
-    }
+    private static byte[] MatchVersion(Location location, string? expected) =>
+        RowVersionToken.EnsureMatch(location.Version, expected, () => new CustomerDirectoryValidationException("Version", "Reload this location before saving."));
 
     private async Task CheckTownAsync(Guid id, Guid? existingId, string field, CancellationToken ct)
     {

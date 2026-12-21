@@ -1,6 +1,5 @@
 using FieldSales.Directory.Contracts;
 using FieldSales.Api.Coverage;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Api.Directory;
@@ -38,7 +37,7 @@ public static class CustomerEndpoints
         { return Results.Json(new CustomerDirectoryError(exception.Message), statusCode: StatusCodes.Status503ServiceUnavailable); }
         catch (DbUpdateConcurrencyException)
         { return Results.Conflict(new CustomerDirectoryError("This location changed. Reload it before saving.", "Version")); }
-        catch (Exception exception) when (exception.GetBaseException() is SqlException { Number: 547 or 1205 })
+        catch (Exception exception) when (SqlServerErrors.IsReferenceOrDeadlockConflict(exception))
         { return Results.Conflict(new CustomerDirectoryError("This location or its town changed. Reload before saving.")); }
     }
 }

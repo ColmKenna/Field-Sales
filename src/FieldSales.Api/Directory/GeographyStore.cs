@@ -87,11 +87,7 @@ public sealed class GeographyStore(DirectoryDbContext db, GeographyUsageReader u
         {
             var town = await db.Towns.SingleOrDefaultAsync(item => item.Id == id, ct);
             if (town is null) return null;
-            byte[] version;
-            try { version = Convert.FromBase64String(request.Version ?? string.Empty); }
-            catch (FormatException) { throw new GeographyValidationException("Reload this town before saving coordinates."); }
-            if (version.Length != 8) throw new GeographyValidationException("Reload this town before saving coordinates.");
-            if (!town.Version.SequenceEqual(version)) throw new DbUpdateConcurrencyException();
+            RowVersionToken.EnsureMatch(town.Version, request.Version, () => new GeographyValidationException("Reload this town before saving coordinates."));
             town.SetCoordinates(request.Latitude, request.Longitude);
             await db.SaveChangesAsync(ct);
             return Item(town, town.CountyId);
@@ -102,10 +98,7 @@ public sealed class GeographyStore(DirectoryDbContext db, GeographyUsageReader u
         {
             var item = await db.Set<T>().SingleOrDefaultAsync(item => item.Id == id, ct);
             if (item is null) return ReferenceMutationStatus.Missing;
-            byte[] version;
-            try { version = Convert.FromBase64String(request.Version ?? string.Empty); }
-            catch (FormatException) { throw new GeographyValidationException("Reload this page before continuing."); }
-            if (version.Length != 8) throw new GeographyValidationException("Reload this page before continuing.");
+            byte[] version = RowVersionToken.Parse(request.Version, () => new GeographyValidationException("Reload this page before continuing."));
             var currentUsage = await usage.ReadAsync(new(level, id), ct);
             if (!item.Version.SequenceEqual(version) || ReferenceRetirementPolicy.Decide(item.IsArchived, currentUsage) != request.Action)
                 return ReferenceMutationStatus.Conflict;
