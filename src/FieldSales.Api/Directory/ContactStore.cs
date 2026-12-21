@@ -1,9 +1,11 @@
+using System.Data.SqlTypes;
+using System.Text.Json;
 using FieldSales.Directory.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Api.Directory;
 
-public sealed class ContactStore(DirectoryDbContext db, CustomerStore customers)
+public sealed class ContactStore(DirectoryDbContext db)
 {
     public Task<ContactChoice[]> ChoicesAsync(CancellationToken ct) => Choices(activeOnly: true).ToArrayAsync(ct);
     public Task<DirectoryTypeChoice[]> TypeChoicesAsync(CancellationToken ct) => db.ContactTypes.AsNoTracking()
@@ -17,20 +19,67 @@ public sealed class ContactStore(DirectoryDbContext db, CustomerStore customers)
 
     public async Task<ContactDetails?> FindAsync(Guid id, CancellationToken ct)
     {
-        var choice = await Choices(id).SingleOrDefaultAsync(ct); if (choice is null) return null;
-        byte[] version = await db.Contacts.AsNoTracking().Where(contact => contact.Id == id).Select(contact => contact.Version).SingleAsync(ct);
-        var links = await db.LocationContacts.AsNoTracking().Where(link => link.ContactId == id)
-            .OrderBy(link => link.Location.Name).ThenBy(link => link.LocationId)
-            .Select(link => new { link.LocationId, link.Location.MainContactId, link.Location.RetiredMainContactId }).ToArrayAsync(ct);
-        List<ContactLocationSummary> locations = [];
-        foreach (var link in links)
-        {
-            var location = (await customers.FindLocationAsync(link.LocationId, ct))!;
-            locations.Add(new(location.Id, location.Name, location.CustomerId, location.CustomerName,
-                location.Town, link.MainContactId == id, location.Version,
-                link.RetiredMainContactId is not null, link.RetiredMainContactId == id));
-        }
-        return new(choice.Id, choice.Name, choice.Type, choice.Status, choice.Phone, choice.Email, Convert.ToBase64String(version), locations);
+        var contact = await (
+            from item in db.Contacts.AsNoTracking()
+            where item.Id == id
+            join type in db.ContactTypes on item.ContactTypeId equals type.Id
+            select new
+            {
+                item.Id,
+                item.Name,
+                Type = new DirectoryTypeChoice(type.Id, type.Name, type.Description, type.IsArchived),
+                item.Status,
+                item.Phone,
+                item.Email,
+                item.Version
+            }).SingleOrDefaultAsync(ct);
+        if (contact is null) return null;
+
+        var rows = await (
+            from link in db.LocationContacts.AsNoTracking()
+            where link.ContactId == id
+            join location in db.Locations on link.LocationId equals location.Id
+            join customer in db.Customers on location.CustomerId equals customer.Id
+            join town in db.Towns on location.TownId equals town.Id
+            join county in db.Counties on town.CountyId equals county.Id
+            join region in db.Regions on county.RegionId equals region.Id
+            orderby location.Name, location.Id
+            select new
+            {
+                location.Id,
+                location.Name,
+                location.CustomerId,
+                CustomerName = customer.Name,
+                location.Version,
+                location.MainContactId,
+                location.RetiredMainContactId,
+                TownId = town.Id,
+                TownName = town.Name,
+                TownArchived = town.IsArchived,
+                CountyId = county.Id,
+                CountyName = county.Name,
+                CountyArchived = county.IsArchived,
+                RegionId = region.Id,
+                RegionName = region.Name,
+                RegionArchived = region.IsArchived
+            }).ToArrayAsync(ct);
+
+        ContactLocationSummary[] locations = rows.Select(row => new ContactLocationSummary(
+            row.Id,
+            row.Name,
+            row.CustomerId,
+            row.CustomerName,
+            CustomerStore.BuildTownChoice(
+                row.TownId, row.TownName, row.TownArchived,
+                row.CountyId, row.CountyName, row.CountyArchived,
+                row.RegionId, row.RegionName, row.RegionArchived),
+            row.MainContactId == id,
+            Convert.ToBase64String(row.Version),
+            row.RetiredMainContactId is not null,
+            row.RetiredMainContactId == id)).ToArray();
+
+        return new(contact.Id, contact.Name, contact.Type, contact.Status, contact.Phone, contact.Email,
+            Convert.ToBase64String(contact.Version), locations);
     }
     public async Task<LocationContactsPage?> AtLocationAsync(Guid id, bool showInactive, CancellationToken ct)
     {
@@ -49,9 +98,10 @@ public sealed class ContactStore(DirectoryDbContext db, CustomerStore customers)
         if (request.LocationIds is not { Count: > 0 } || request.LocationIds.Contains(Guid.Empty))
             throw new CustomerDirectoryValidationException("LocationIds", "Choose at least one location.");
         var type = await TypeAsync(request.ContactTypeId, ct);
-        List<Location> locations = [];
-        foreach (var id in request.LocationIds.Distinct().Order())
-            locations.Add(await RosterAsync(id, ct) ?? throw new CustomerDirectoryValidationException("LocationIds", "Choose existing locations."));
+        Guid[] locationIds = request.LocationIds.Distinct().OrderBy(id => new SqlGuid(id)).ToArray();
+        List<Location> locations = await RostersAsync(locationIds, ct);
+        if (locations.Count != locationIds.Length)
+            throw new CustomerDirectoryValidationException("LocationIds", "Choose existing locations.");
         Contact contact = Contact.Create(request.Name, type, request.Phone, request.Email, locations);
         db.Contacts.Add(contact);
         SuppressMainWrites(locations);
@@ -62,12 +112,10 @@ public sealed class ContactStore(DirectoryDbContext db, CustomerStore customers)
 
     public Task<ContactDetails?> EditAsync(Guid id, EditContactRequest request, CancellationToken ct) => GeographyTransactions.RunAsync(db, async () =>
     {
-        var contact = await db.Contacts.FromSqlInterpolated($"SELECT * FROM [Contacts] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={id}").SingleOrDefaultAsync(ct);
+        var contact = await LockContactAsync(id, ct);
         if (contact is null) return null;
         CheckVersion(contact.Version, request.Version);
-        Guid[] ids = await db.LocationContacts.Where(link => link.ContactId == id).Select(link => link.LocationId).OrderBy(id => id).ToArrayAsync(ct);
-        List<Location> locations = [];
-        foreach (Guid locationId in ids) locations.Add((await RosterAsync(locationId, ct))!);
+        List<Location> locations = await LinkedRostersAsync(id, ct);
         contact.Edit(request.Name, await TypeAsync(request.ContactTypeId, ct), request.Phone, request.Email);
         contact.SetStatus(request.Status);
         db.Entry(contact).Property(item => item.Name).IsModified = true;
@@ -79,7 +127,7 @@ public sealed class ContactStore(DirectoryDbContext db, CustomerStore customers)
 
     public Task<ContactMutationResult?> LinkAsync(Guid locationId, LinkContactRequest request, CancellationToken ct) => GeographyTransactions.RunAsync(db, async () =>
     {
-        var contact = await db.Contacts.FromSqlInterpolated($"SELECT * FROM [Contacts] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={request.ContactId}").SingleOrDefaultAsync(ct);
+        var contact = await LockContactAsync(request.ContactId, ct);
         var location = await RosterAsync(locationId, ct);
         if (location is null || contact is null) return null;
         if (location.Contacts.Any(link => link.ContactId == contact.Id)) return new ContactMutationResult(contact.Id, location.Id, AlreadyLinked: true);
@@ -89,7 +137,10 @@ public sealed class ContactStore(DirectoryDbContext db, CustomerStore customers)
         SuppressMainWrites([location]);
         await db.SaveChangesAsync(ct);
         await AdvanceRostersAsync([location], ct);
-        return new ContactMutationResult(contact.Id, location.Id, AutomaticallyMadeMain: automatic && location.MainContactId == contact.Id);
+        Guid? mainContactId = automatic
+            ? await db.Locations.AsNoTracking().Where(item => item.Id == location.Id).Select(item => item.MainContactId).SingleAsync(ct)
+            : location.MainContactId;
+        return new ContactMutationResult(contact.Id, location.Id, AutomaticallyMadeMain: automatic && mainContactId == contact.Id);
     }, ct);
 
     public Task<SetMainContactResult?> SetMainAsync(Guid locationId, SetMainContactRequest request, CancellationToken ct) => GeographyTransactions.RunAsync(db, async () =>
@@ -178,14 +229,14 @@ public sealed class ContactStore(DirectoryDbContext db, CustomerStore customers)
 
     private Task<Contact?> LockContactAsync(Guid id, CancellationToken ct) => db.Contacts
         .FromSqlInterpolated($"SELECT * FROM [Contacts] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={id}").SingleOrDefaultAsync(ct);
-    private async Task<List<Location>> LinkedRostersAsync(Guid contactId, CancellationToken ct)
-    {
-        Guid[] ids = await db.LocationContacts.Where(link => link.ContactId == contactId)
-            .Select(link => link.LocationId).OrderBy(id => id).ToArrayAsync(ct);
-        List<Location> locations = [];
-        foreach (var id in ids) locations.Add((await RosterAsync(id, ct))!);
-        return locations;
-    }
+    private Task<List<Location>> LinkedRostersAsync(Guid contactId, CancellationToken ct) => db.Locations
+        .FromSqlInterpolated($"""
+            SELECT * FROM [Locations] WITH (UPDLOCK,HOLDLOCK)
+            WHERE [Id] IN (SELECT [LocationId] FROM [LocationContacts] WHERE [ContactId]={contactId})
+            """)
+        .OrderBy(location => location.Id)
+        .Include(location => location.Contacts).ThenInclude(link => link.Contact)
+        .ToListAsync(ct);
     private static void CheckAffectedVersions(IReadOnlyList<Location> locations, IReadOnlyList<ContactLocationVersion>? supplied)
     {
         if (supplied is null || supplied.Any(item => item is null) || supplied.Count != locations.Count || supplied.Select(item => item.LocationId).Distinct().Count() != supplied.Count
@@ -218,6 +269,19 @@ public sealed class ContactStore(DirectoryDbContext db, CustomerStore customers)
     private Task<Location?> RosterAsync(Guid id, CancellationToken ct) => db.Locations
         .FromSqlInterpolated($"SELECT * FROM [Locations] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={id}")
         .Include(location => location.Contacts).ThenInclude(link => link.Contact).SingleOrDefaultAsync(ct);
+    private Task<List<Location>> RostersAsync(IReadOnlyList<Guid> orderedIds, CancellationToken ct)
+    {
+        if (orderedIds.Count == 0) return Task.FromResult<List<Location>>([]);
+        string json = JsonSerializer.Serialize(orderedIds);
+        return db.Locations
+            .FromSqlInterpolated($"""
+                SELECT * FROM [Locations] WITH (UPDLOCK,HOLDLOCK)
+                WHERE [Id] IN (SELECT [value] FROM OPENJSON({json}) WITH ([value] uniqueidentifier '$'))
+                """)
+            .OrderBy(location => location.Id)
+            .Include(location => location.Contacts).ThenInclude(link => link.Contact)
+            .ToListAsync(ct);
+    }
     private void SuppressMainWrites(IReadOnlyList<Location> locations)
     {
         db.ChangeTracker.DetectChanges();
@@ -225,12 +289,11 @@ public sealed class ContactStore(DirectoryDbContext db, CustomerStore customers)
     }
     private async Task AdvanceRostersAsync(IReadOnlyList<Location> locations, CancellationToken ct)
     {
-        foreach (var location in locations)
-        {
-            await db.Entry(location).ReloadAsync(ct); // Triggers may have changed the pointer and rowversion.
-            db.Entry(location).Property(item => item.Name).IsModified = true;
-        }
-        await db.SaveChangesAsync(ct);
+        if (locations.Count == 0) return;
+        Guid[] ids = locations.Select(location => location.Id).Distinct().OrderBy(id => new SqlGuid(id)).ToArray();
+        await db.Locations
+            .Where(location => ids.Contains(location.Id))
+            .ExecuteUpdateAsync(setters => setters.SetProperty(location => location.Name, location => location.Name), ct);
     }
     private static void CheckVersion(byte[] current, string? supplied) =>
         RowVersionToken.EnsureMatch(current, supplied, () => new CustomerDirectoryValidationException("Version", "Reload before saving this change."));
