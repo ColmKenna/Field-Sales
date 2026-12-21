@@ -232,12 +232,6 @@ public sealed class ContactStore(DirectoryDbContext db, CustomerStore customers)
         }
         await db.SaveChangesAsync(ct);
     }
-    private static void CheckVersion(byte[] current, string? supplied)
-    {
-        byte[] version;
-        try { version = Convert.FromBase64String(supplied ?? string.Empty); }
-        catch (FormatException) { throw new CustomerDirectoryValidationException("Version", "Reload before saving this change."); }
-        if (version.Length != 8) throw new CustomerDirectoryValidationException("Version", "Reload before saving this change.");
-        if (!current.SequenceEqual(version)) throw new DbUpdateConcurrencyException();
-    }
+    private static void CheckVersion(byte[] current, string? supplied) =>
+        RowVersionToken.EnsureMatch(current, supplied, () => new CustomerDirectoryValidationException("Version", "Reload before saving this change."));
 }
