@@ -25,7 +25,6 @@ using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using Testcontainers.MsSql;
 using DirectoryDbContext = CatalogueApi::FieldSales.Api.Directory.DirectoryDbContext;
-using LocationTownUsageSource = CatalogueApi::FieldSales.Api.Directory.LocationTownUsageSource;
 
 namespace FieldSales.Web.Tests;
 

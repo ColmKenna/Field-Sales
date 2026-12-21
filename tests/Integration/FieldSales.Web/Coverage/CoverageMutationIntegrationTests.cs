@@ -11,7 +11,6 @@ using Microsoft.Extensions.DependencyInjection;
 using DirectoryDbContext = CatalogueApi::FieldSales.Api.Directory.DirectoryDbContext;
 using CoverageUsageSource = CatalogueApi::FieldSales.Api.Directory.TerritoryGeographyUsageSource;
 using GeographyUsageReader = CatalogueApi::FieldSales.Api.Directory.GeographyUsageReader;
-using LocationTownUsageSource = CatalogueApi::FieldSales.Api.Directory.LocationTownUsageSource;
 using ReferenceUsageUnavailableException = CatalogueApi::FieldSales.Api.Catalogue.ReferenceUsageUnavailableException;
 
 namespace FieldSales.Web.Tests;
@@ -229,7 +228,9 @@ public sealed class CoverageMutationIntegrationTests(CoverageReadApplication app
     {
         await ResetAsync(); using var api = app.CreateApiClient(); var seed = await SeedAsync(api, 0);
         await using var scope = app.Api.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<DirectoryDbContext>();
-        var reader = new GeographyUsageReader([new LocationTownUsageSource(db)]);
+        var locationSource = scope.ServiceProvider.GetKeyedServices<IReferenceUsageSource>("directory")
+            .Single(source => source.SourceKey == "locations" && source.Supports("towns"));
+        var reader = new GeographyUsageReader([locationSource]);
         await Assert.ThrowsAsync<ReferenceUsageUnavailableException>(() => reader.ReadAsync(new("towns", seed.Town.Id), default));
         var count = await new CoverageUsageSource(db).CountAsync(new("towns", seed.Town.Id), default); Assert.Equal(0, count.Count);
     }
@@ -239,8 +240,10 @@ public sealed class CoverageMutationIntegrationTests(CoverageReadApplication app
     public async Task Should_RejectUntrustedAdditionalUsage_When_PublicZeroCountsWouldBeOmitted(long count)
     {
         await ResetAsync(); using var api = app.CreateApiClient(); var seed = await SeedAsync(api, 0);
-        await using var scope = app.Api.Services.CreateAsyncScope(); var db = scope.ServiceProvider.GetRequiredService<DirectoryDbContext>();
-        var reader = new GeographyUsageReader([new LocationTownUsageSource(db), new InvalidAssignmentUsage(count)]);
+        await using var scope = app.Api.Services.CreateAsyncScope();
+        var locationSource = scope.ServiceProvider.GetKeyedServices<IReferenceUsageSource>("directory")
+            .Single(source => source.SourceKey == "locations" && source.Supports("towns"));
+        var reader = new GeographyUsageReader([locationSource, new InvalidAssignmentUsage(count)]);
         await Assert.ThrowsAsync<ReferenceUsageUnavailableException>(() => reader.ReadAsync(new("towns", seed.Town.Id), default));
     }
 

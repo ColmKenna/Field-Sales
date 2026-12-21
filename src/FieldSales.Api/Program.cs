@@ -87,14 +87,24 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddLocationCoordinates(builder.Configuration);
 builder.Services.AddScoped<ContactStore>();
 builder.Services.AddScoped<GeographyUsageReader>();
-builder.Services.AddKeyedScoped<FieldSales.ReferenceData.IReferenceUsageSource, CountyRegionUsageSource>("directory");
-builder.Services.AddKeyedScoped<FieldSales.ReferenceData.IReferenceUsageSource, TownCountyUsageSource>("directory");
-builder.Services.AddKeyedScoped<FieldSales.ReferenceData.IReferenceUsageSource, LocationTownUsageSource>("directory");
+builder.Services.AddKeyedScoped<FieldSales.ReferenceData.IReferenceUsageSource>("directory", (services, _) =>
+    new FieldSales.Api.ForeignKeyUsageSource<County>(() => services.GetRequiredService<DirectoryDbContext>().Counties,
+        county => county.RegionId, "counties", "regions", "county", "counties"));
+builder.Services.AddKeyedScoped<FieldSales.ReferenceData.IReferenceUsageSource>("directory", (services, _) =>
+    new FieldSales.Api.ForeignKeyUsageSource<Town>(() => services.GetRequiredService<DirectoryDbContext>().Towns,
+        town => town.CountyId, "towns", "counties", "town", "towns"));
+builder.Services.AddKeyedScoped<FieldSales.ReferenceData.IReferenceUsageSource>("directory", (services, _) =>
+    new FieldSales.Api.ForeignKeyUsageSource<Location>(() => services.GetRequiredService<DirectoryDbContext>().Locations,
+        location => location.TownId, "locations", "towns", "location", "locations"));
 builder.Services.AddKeyedScoped<FieldSales.ReferenceData.IReferenceUsageSource, TerritoryGeographyUsageSource>("directory");
 builder.Services.AddKeyedScoped<IReferenceListStore, LocationTypeListStore>(DirectoryTypeEndpoints.ServicesKey);
 builder.Services.AddKeyedScoped<IReferenceListStore, ContactTypeListStore>(DirectoryTypeEndpoints.ServicesKey);
-builder.Services.AddKeyedScoped<FieldSales.ReferenceData.IReferenceUsageSource, LocationTypeUsageSource>(DirectoryTypeEndpoints.ServicesKey);
-builder.Services.AddKeyedScoped<FieldSales.ReferenceData.IReferenceUsageSource, ContactTypeUsageSource>(DirectoryTypeEndpoints.ServicesKey);
+builder.Services.AddKeyedScoped<FieldSales.ReferenceData.IReferenceUsageSource>(DirectoryTypeEndpoints.ServicesKey, (services, _) =>
+    new FieldSales.Api.ForeignKeyUsageSource<Location>(() => services.GetRequiredService<DirectoryDbContext>().Locations,
+        location => location.LocationTypeId, "locations", FieldSales.ReferenceData.ReferenceListKeys.LocationTypes, "location", "locations"));
+builder.Services.AddKeyedScoped<FieldSales.ReferenceData.IReferenceUsageSource>(DirectoryTypeEndpoints.ServicesKey, (services, _) =>
+    new FieldSales.Api.ForeignKeyUsageSource<Contact>(() => services.GetRequiredService<DirectoryDbContext>().Contacts,
+        contact => contact.ContactTypeId, "contacts", FieldSales.ReferenceData.ReferenceListKeys.ContactTypes, "contact", "contacts"));
 builder.Services.AddKeyedScoped<ReferenceCatalogueRegistry>(DirectoryTypeEndpoints.ServicesKey, (services, key) => new(
     services.GetKeyedServices<IReferenceListStore>(key), services.GetKeyedServices<FieldSales.ReferenceData.IReferenceUsageSource>(key)));
 builder.Services.AddKeyedScoped<FieldSales.ReferenceData.IReferenceUsageReader>(DirectoryTypeEndpoints.ServicesKey, (services, key) =>
@@ -108,7 +118,10 @@ builder.Services.AddScoped<IReferenceListStore, SupplierListStore>();
 builder.Services.AddScoped<IReferenceListStore, RestrictionGroupListStore>();
 builder.Services.AddScoped<FieldSales.ReferenceData.IReferenceUsageSource, ProductBrandUsageSource>();
 builder.Services.AddScoped<FieldSales.ReferenceData.IReferenceUsageSource, ProductReferenceUsageSource>();
-builder.Services.AddScoped<FieldSales.ReferenceData.IReferenceUsageSource, RestrictionPermissionUsageSource>();
+builder.Services.AddScoped<FieldSales.ReferenceData.IReferenceUsageSource>(services =>
+    new FieldSales.Api.ForeignKeyUsageSource<RestrictionPermission>(() => services.GetRequiredService<CatalogueDbContext>().RestrictionPermissions,
+        row => row.RestrictionGroupId, RestrictionGroupListStore.PermissionSource, FieldSales.ReferenceData.ReferenceListKeys.RestrictionGroups,
+        "permission", "permissions"));
 builder.Services.AddScoped<RestrictionPermissionReader>();
 builder.Services.AddScoped<ReferenceCatalogueRegistry>();
 builder.Services.AddScoped<FieldSales.ReferenceData.IReferenceUsageReader, ReferenceUsageReader>();

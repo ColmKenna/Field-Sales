@@ -14,7 +14,7 @@ public sealed class SupplierListStore(CatalogueDbContext db)
 public sealed class RestrictionGroupListStore(CatalogueDbContext db)
     : ReferenceListStore<RestrictionGroup>(db, ListDefinition, RestrictionGroup.Create)
 {
-    /// <summary>The Coverage area's permission usage source key, counted by RestrictionPermissionUsageSource.</summary>
+    /// <summary>The Coverage area's permission usage source key, counted against RestrictionPermissions.</summary>
     public const string PermissionSource = "restriction-permissions";
 
     // While archived, a group's permissions grant nothing and its products are hidden from every rep (MI-45).
