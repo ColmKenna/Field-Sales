@@ -56,7 +56,7 @@ public sealed class SnapshotCoveringIndexTests(SqlServerFixture sql)
             var lastCallGapsWithIndexes = await reader.ReadLastCallLowLinesAsync(shops, products, CancellationToken.None);
             var sentOrdersWithIndexes = await reader.ReadSentOrdersAsync("colm", shops, builtUtc, CancellationToken.None);
 
-            Assert.Equal([productA, productB], stockChecksWithIndexes.Select(line => line.ProductId).OrderBy(id => id));
+            Assert.Equal(new[] { productA, productB }.OrderBy(id => id), stockChecksWithIndexes.Select(line => line.ProductId).OrderBy(id => id));
             Assert.Equal([productB], lastCallGapsWithIndexes.Select(line => line.ProductId));
             Assert.Single(sentOrdersWithIndexes.Sent);
 
