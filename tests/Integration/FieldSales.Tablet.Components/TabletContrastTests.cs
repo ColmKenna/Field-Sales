@@ -68,6 +68,8 @@ public sealed class TabletFocusRingTests
         Assert.True(Contrast.Ratio(ring, halo) >= FocusRing.TwoColourSeparation);
         Contrast.AtLeast(Contrast.NonText, ring, App.Token("--page"), "Ring on the page");
         Contrast.AtLeast(Contrast.NonText, ring, App.Token("--surface"), "Ring on a panel");
+        Contrast.AtLeast(Contrast.NonText, ring, App.Value(".ready-notice", "background"), "Ring on a ready notice");
+        Contrast.AtLeast(Contrast.NonText, ring, App.Value("#blazor-error-ui", "background"), "Ring on the error bar");
         Contrast.AtLeast(Contrast.NonText, halo, App.Token("--brand"), "Halo on the app bar");
     }
 }
