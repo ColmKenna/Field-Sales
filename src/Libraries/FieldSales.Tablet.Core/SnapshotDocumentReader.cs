@@ -6,10 +6,12 @@ namespace FieldSales.Tablet.Core;
 
 /// <summary>Streams a contract v1 snapshot one entity at a time, from the spike's verified bounded parser.</summary>
 /// <remarks>
-/// The only growable buffer is capped (1 MiB by default); a JsonDocument holds one entity, never a family.
+/// The only growable buffer is capped (1 MiB by default); each entity is framed as a bounded UTF-8 slice, never a whole family.
 /// The manifest must come first, so a foreign or unsupported snapshot is refused before any row is written.
 /// A field this app does not know (a later minor version) is skipped value by value, never buffered whole.
 /// </remarks>
+internal delegate void SnapshotRowHandler(string family, ReadOnlySpan<byte> utf8Json);
+
 internal sealed class SnapshotDocumentReader(Stream input, int maximumBufferBytes = 1024 * 1024)
 {
     private static readonly string[] OriginalFamilies = ["locations", "categories", "products", "basePrices"];
@@ -27,7 +29,7 @@ internal sealed class SnapshotDocumentReader(Stream input, int maximumBufferByte
     private bool final;
     private JsonReaderState state;
 
-    public void Read(Action<SnapshotManifest> manifest, Action<string, JsonElement> row, CancellationToken ct)
+    public void Read(Action<SnapshotManifest> manifest, SnapshotRowHandler row, CancellationToken ct)
     {
         RequireToken(JsonTokenType.StartObject, ct);
         HashSet<string> seen = new(StringComparer.Ordinal);
@@ -42,8 +44,9 @@ internal sealed class SnapshotDocumentReader(Stream input, int maximumBufferByte
                 throw new InvalidDataException("The snapshot has an invalid or repeated field.");
             if (name == "manifest")
             {
-                using JsonDocument value = ValueOrArrayEnd(ct) ?? throw new InvalidDataException("The snapshot manifest is missing.");
-                SnapshotManifest received = value.RootElement.Deserialize<SnapshotManifest>(SnapshotContract.JsonOptions)
+                if (!TryReadValueOrArrayEnd(ct, out ReadOnlySpan<byte> value, out _))
+                    throw new InvalidDataException("The snapshot manifest is missing.");
+                SnapshotManifest received = JsonSerializer.Deserialize(value, SnapshotJsonContext.Default.SnapshotManifest)
                     ?? throw new InvalidDataException("The snapshot manifest is empty.");
                 manifest(received);
                 int minor = int.Parse(received.Version.Split('.')[1], CultureInfo.InvariantCulture);
@@ -59,13 +62,12 @@ internal sealed class SnapshotDocumentReader(Stream input, int maximumBufferByte
             {
                 if (!hasManifest) throw new InvalidDataException("The snapshot manifest must come first.");
                 RequireToken(JsonTokenType.StartArray, ct);
-                while (ValueOrArrayEnd(ct) is { } entity)
-                    using (entity)
-                    {
-                        if (entity.RootElement.ValueKind != JsonValueKind.Object)
-                            throw new InvalidDataException("A snapshot entry must be an object.");
-                        row(name, entity.RootElement);
-                    }
+                while (TryReadValueOrArrayEnd(ct, out ReadOnlySpan<byte> entity, out JsonTokenType tokenType))
+                {
+                    if (tokenType != JsonTokenType.StartObject)
+                        throw new InvalidDataException("A snapshot entry must be an object.");
+                    row(name, entity);
+                }
             }
             else Skip(ct);
         }
@@ -95,9 +97,10 @@ internal sealed class SnapshotDocumentReader(Stream input, int maximumBufferByte
         if (Peek(ct) == JsonTokenType.StartArray)
         {
             RequireToken(JsonTokenType.StartArray, ct);
-            while (ValueOrArrayEnd(ct) is { } element) element.Dispose();
+            while (TryReadValueOrArrayEnd(ct, out _, out _)) { }
         }
-        else (ValueOrArrayEnd(ct) ?? throw new InvalidDataException("A snapshot field has no value.")).Dispose();
+        else if (!TryReadValueOrArrayEnd(ct, out _, out _))
+            throw new InvalidDataException("A snapshot field has no value.");
     }
 
     private void RequireToken(JsonTokenType expected, CancellationToken ct)
@@ -135,19 +138,31 @@ internal sealed class SnapshotDocumentReader(Stream input, int maximumBufferByte
         }
     }
 
-    private JsonDocument? ValueOrArrayEnd(CancellationToken ct)
+    private bool TryReadValueOrArrayEnd(CancellationToken ct, out ReadOnlySpan<byte> value, out JsonTokenType tokenType)
     {
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            var reader = new Utf8JsonReader(buffer.AsSpan(start, length - start), final, state);
+            ReadOnlySpan<byte> span = buffer.AsSpan(start, length - start);
+            var reader = new Utf8JsonReader(span, final, state);
             if (reader.Read())
             {
-                if (reader.TokenType == JsonTokenType.EndArray) { Commit(ref reader); return null; }
-                if (JsonDocument.TryParseValue(ref reader, out JsonDocument? document))
+                if (reader.TokenType == JsonTokenType.EndArray)
                 {
                     Commit(ref reader);
-                    return document;
+                    value = default;
+                    tokenType = JsonTokenType.EndArray;
+                    return false;
+                }
+                int valueStart = checked((int)reader.TokenStartIndex);
+                JsonTokenType startToken = reader.TokenType;
+                if (reader.TrySkip())
+                {
+                    int valueEnd = checked((int)reader.BytesConsumed);
+                    Commit(ref reader);
+                    value = span.Slice(valueStart, valueEnd - valueStart);
+                    tokenType = startToken;
+                    return true;
                 }
             }
             if (final) throw new InvalidDataException("The snapshot is truncated.");
