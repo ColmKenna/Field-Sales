@@ -1,4 +1,6 @@
 using FieldSales.Tablet;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FieldSales.Tablet.Core.Tests;
@@ -102,8 +104,79 @@ public sealed partial class TabletAppSessionScenarios
         Assert.NotNull(store.Find(captured.Id)!.Rejection);
     }
 
+    [Fact]
+    public async Task Should_LogCleanupFailures_When_SyncAsyncBackgroundCleanupFails()
+    {
+        using SessionTablet tablet = new();
+        await tablet.Device.CompleteSignInAsync(SessionTablet.SignIn("colm"));
+        await tablet.SyncAsync("colm");
+        AddFailingRetiredGeneration(tablet.Device.Workspace("colm"));
+        tablet.Server.Serve(EncodedSnapshot.From(Snapshots.Build("colm", locations: 3, products: 20, label: "Next")));
+
+        RecordingLogger logger = new();
+        using TabletApp app = new(tablet.Device, new(tablet.Server.Client(), tablet.Identity.Client()), new TestSpace(), tablet.Clock, logger);
+
+        SyncOutcome outcome = await app.SyncAsync("colm");
+
+        Assert.Equal(SyncStatus.Completed, outcome.Status);
+        var logged = await logger.FirstError.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(LogLevel.Error, logged.Level);
+        Assert.IsType<SqliteException>(logged.Exception);
+    }
+
+    [Fact]
+    public async Task Should_LogCleanupFailures_When_ResumeCleanupFails()
+    {
+        using SessionTablet tablet = new();
+        await tablet.Device.CompleteSignInAsync(SessionTablet.SignIn("colm"));
+        await tablet.SyncAsync("colm");
+        AddFailingRetiredGeneration(tablet.Device.Workspace("colm"));
+
+        RecordingLogger logger = new();
+        using TabletApp app = new(tablet.Device, new(tablet.Server.Client(), tablet.Identity.Client()), new TestSpace(), tablet.Clock, logger);
+
+        app.ResumeCleanup("colm");
+
+        var logged = await logger.FirstError.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(LogLevel.Error, logged.Level);
+        Assert.IsType<SqliteException>(logged.Exception);
+    }
+
+    private static void AddFailingRetiredGeneration(RepWorkspace workspace)
+    {
+        using SqliteConnection connection = new($"Data Source={workspace.SnapshotPath};Pooling=False");
+        connection.Open();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO generations(id, state, completed, manifest)
+            VALUES ('retired-failure-test', 'retired', '2026-10-01T07:00:00Z', '{}');
+            CREATE TRIGGER fail_retired_delete
+            BEFORE DELETE ON generations
+            BEGIN
+                SELECT RAISE(ABORT, 'simulated cleanup failure');
+            END;
+            """;
+        command.ExecuteNonQuery();
+    }
+
     private static TabletApp Create(SessionTablet tablet) => new(tablet.Device,
         new(tablet.Server.Client(), tablet.Identity.Client()), new TestSpace(), tablet.Clock, NullLogger<TabletApp>.Instance);
+
+    private sealed class RecordingLogger : ILogger<TabletApp>
+    {
+        public TaskCompletionSource<(LogLevel Level, Exception? Exception, string Message)> FirstError { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel >= LogLevel.Error)
+                FirstError.TrySetResult((logLevel, exception, formatter(state, exception)));
+        }
+    }
 
     private sealed class PausedApi : HttpMessageHandler
     {

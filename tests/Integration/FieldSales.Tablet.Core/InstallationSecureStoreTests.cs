@@ -62,6 +62,63 @@ public sealed class InstallationSecureStoreTests : IDisposable
         Assert.Null(await inner.GetAsync("new-key"));
     }
 
+    [Fact]
+    public async Task RemoveAsyncBeforeInitializationClearsOldCredentialsAndRemovesTargetKey()
+    {
+        MemorySecureStore inner = new();
+        InstallationSecureStore first = new(inner, Marker);
+        await first.SetAsync("fieldsales.current-rep", "rep");
+        await first.SetAsync("fieldsales.session.rep", "session");
+        await first.SetAsync("fieldsales.tokens.rep", "tokens");
+        await first.SetAsync("fieldsales.previously-signed-in", "true");
+        await inner.SetAsync("unrelated", "keep");
+        await inner.SetAsync("target", "drop");
+        File.Delete(Marker);
+
+        InstallationSecureStore reinstall = new(inner, Marker);
+        Assert.True(await reinstall.RemoveAsync("target"));
+        Assert.False(await reinstall.RemoveAsync("target"));
+
+        Assert.True(File.Exists(Marker));
+        Assert.Null(await inner.GetAsync("target"));
+        Assert.Null(await inner.GetAsync("fieldsales.current-rep"));
+        Assert.Null(await inner.GetAsync("fieldsales.session.rep"));
+        Assert.Null(await inner.GetAsync("fieldsales.tokens.rep"));
+        Assert.Null(await inner.GetAsync("fieldsales.previously-signed-in"));
+        Assert.Equal("keep", await inner.GetAsync("unrelated"));
+    }
+
+    [Fact]
+    public async Task RemoveAsyncBeforeInitializationFailsClosedAndPreservesMarkerStateWhenRemovalFails()
+    {
+        MemorySecureStore inner = new() { RefuseRemoval = true };
+        await inner.SetAsync("fieldsales.current-rep", "rep");
+        await inner.SetAsync("target", "keep");
+        InstallationSecureStore store = new(inner, Marker);
+
+        await Assert.ThrowsAsync<IOException>(() => store.RemoveAsync("target"));
+
+        Assert.False(File.Exists(Marker));
+        Assert.Equal("keep", await inner.GetAsync("target"));
+    }
+
+    [Fact]
+    public async Task RemoveAsyncWithMatchingMarkerPreservesMarkerAndRemovesOnlyTargetKey()
+    {
+        MemorySecureStore inner = new();
+        InstallationSecureStore first = new(inner, Marker);
+        await first.SetAsync("fieldsales.current-rep", "rep");
+        await first.SetAsync("target", "drop");
+        string markerBefore = File.ReadAllText(Marker);
+
+        InstallationSecureStore relaunch = new(inner, Marker);
+        Assert.True(await relaunch.RemoveAsync("target"));
+
+        Assert.Equal(markerBefore, File.ReadAllText(Marker));
+        Assert.Null(await relaunch.GetAsync("target"));
+        Assert.Equal("rep", await relaunch.GetAsync("fieldsales.current-rep"));
+    }
+
     public void Dispose() { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
 
     private sealed class MemorySecureStore : ISecureStore
@@ -70,6 +127,6 @@ public sealed class InstallationSecureStoreTests : IDisposable
         public bool RefuseRemoval { get; init; }
         public Task<string?> GetAsync(string key) => Task.FromResult(values.GetValueOrDefault(key));
         public Task SetAsync(string key, string value) { values[key] = value; return Task.CompletedTask; }
-        public bool Remove(string key) => !RefuseRemoval && values.Remove(key);
+        public Task<bool> RemoveAsync(string key) => Task.FromResult(!RefuseRemoval && values.Remove(key));
     }
 }

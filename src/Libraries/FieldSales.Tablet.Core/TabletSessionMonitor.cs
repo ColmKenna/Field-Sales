@@ -7,6 +7,7 @@ public sealed class TabletSessionMonitor : IDisposable
     private readonly TimeProvider clock;
     private readonly Action<Exception> report;
     private readonly ITimer timer;
+    private readonly Lock gate = new();
     private int checking;
     private volatile bool active;
     private bool disposed;
@@ -16,14 +17,27 @@ public sealed class TabletSessionMonitor : IDisposable
         this.device = device;
         this.clock = clock;
         this.report = report;
-        timer = clock.CreateTimer(_ => _ = CheckAsync(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        timer = clock.CreateTimer(_ => _ = CheckSafelyAsync(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         device.SessionChanged += Changed;
     }
 
     public void Start() { active = true; Schedule(TimeSpan.Zero); }
     public void Stop() { active = false; Schedule(Timeout.InfiniteTimeSpan); }
     private void Changed() { if (active) Schedule(TimeSpan.Zero); }
-    private void Schedule(TimeSpan due) { lock (timer) { if (!disposed) timer.Change(due, Timeout.InfiniteTimeSpan); } }
+    private void Schedule(TimeSpan due) { lock (gate) { if (!disposed) timer.Change(due, Timeout.InfiniteTimeSpan); } }
+
+    private async Task CheckSafelyAsync()
+    {
+        try
+        {
+            await CheckAsync().ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            try { report(error); }
+            catch { }
+        }
+    }
 
     private async Task CheckAsync()
     {
@@ -55,6 +69,6 @@ public sealed class TabletSessionMonitor : IDisposable
     {
         active = false;
         device.SessionChanged -= Changed;
-        lock (timer) { disposed = true; timer.Dispose(); }
+        lock (gate) { disposed = true; timer.Dispose(); }
     }
 }

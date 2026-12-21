@@ -17,11 +17,13 @@ public sealed class TabletApp : IDisposable
     private readonly TabletEndpoints endpoints;
     private readonly IStorageSpace space;
     private readonly TimeProvider clock;
+    private readonly ILogger<TabletApp> logger;
     private readonly EntryHandOff handOff;
     private readonly TabletSessionMonitor monitor;
     private readonly PriceDayWatch priceDay;
-    private readonly object workGate = new();
+    private readonly Lock workGate = new();
     private CancellationTokenSource sessionWork = new();
+    private bool disposed;
     private readonly SemaphoreSlim syncGate = new(1, 1);
 
     public TabletApp(TabletDevice device, TabletEndpoints endpoints, IStorageSpace space, TimeProvider clock, ILogger<TabletApp> logger)
@@ -30,6 +32,7 @@ public sealed class TabletApp : IDisposable
         this.endpoints = endpoints;
         this.space = space;
         this.clock = clock;
+        this.logger = logger;
         handOff = new(clock, TimeSpan.FromSeconds(5));
         device.SessionChanged += OnSessionChanged;
         monitor = new(device, clock, error => logger.LogError(error, "Could not check the tablet session."));
@@ -113,7 +116,11 @@ public sealed class TabletApp : IDisposable
         if (entry.RepSubject != rep) return Cancelled();
         long version = entry.SessionVersion;
         CancellationToken cancellation;
-        lock (workGate) cancellation = sessionWork.Token;
+        lock (workGate)
+        {
+            if (disposed) return Cancelled();
+            cancellation = sessionWork.Token;
+        }
         if (version != SessionVersion) return Cancelled();
         using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, ct);
         try { await syncGate.WaitAsync(linked.Token); }
@@ -126,10 +133,10 @@ public sealed class TabletApp : IDisposable
             SyncOutcome outcome = await sync.SyncAsync(ct: linked.Token, progress: progress);
             if (version != SessionVersion) return Cancelled();
             TabletTiming.Synced(outcome, clock.GetElapsedTime(started));
-            _ = Task.Run(async () =>
+            StartCleanup(async cleanupCt =>
             {
                 long cleanup = clock.GetTimestamp();
-                await sync.CleanupAsync();
+                await sync.CleanupAsync(ct: cleanupCt).ConfigureAwait(false);
                 TabletTiming.CleanedUp(clock.GetElapsedTime(cleanup));
             });
             return outcome;
@@ -142,8 +149,13 @@ public sealed class TabletApp : IDisposable
     private void OnSessionChanged()
     {
         handOff.Clear();
-        CancellationTokenSource previous;
-        lock (workGate) { previous = sessionWork; sessionWork = new(); }
+        CancellationTokenSource? previous;
+        lock (workGate)
+        {
+            if (disposed) return;
+            previous = sessionWork;
+            sessionWork = new();
+        }
         previous.Cancel();
         previous.Dispose();
         SessionChanged?.Invoke();
@@ -154,11 +166,43 @@ public sealed class TabletApp : IDisposable
         device.SessionChanged -= OnSessionChanged;
         monitor.Dispose();
         priceDay.Dispose();
-        lock (workGate) { sessionWork.Cancel(); sessionWork.Dispose(); }
+        CancellationTokenSource toDispose;
+        lock (workGate)
+        {
+            if (disposed) return;
+            disposed = true;
+            toDispose = sessionWork;
+        }
+        toDispose.Cancel();
+        toDispose.Dispose();
     }
 
     /// <summary>Finishes any cleanup an earlier session left, after the day has opened.</summary>
-    public void ResumeCleanup(string rep) => _ = Task.Run(() => Sync(rep).CleanupAsync());
+    public void ResumeCleanup(string rep) => StartCleanup(cleanupCt => Sync(rep).CleanupAsync(ct: cleanupCt));
+
+    private void StartCleanup(Func<CancellationToken, Task> cleanup)
+    {
+        CancellationToken ct;
+        lock (workGate)
+        {
+            if (disposed) return;
+            ct = sessionWork.Token;
+        }
+        _ = RunCleanupAsync(cleanup, ct);
+    }
+
+    private async Task RunCleanupAsync(Func<CancellationToken, Task> cleanup, CancellationToken ct)
+    {
+        try
+        {
+            await Task.Run(() => cleanup(ct), ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            logger.LogError(error, "Could not clean up retired tablet snapshots.");
+        }
+    }
 
     public HomeView ReadHome(string rep)
     {
@@ -299,7 +343,7 @@ public sealed class TabletApp : IDisposable
         TabletEntry entry = await EnterAsync();
         if (SessionVersion != expectedVersion || entry.RepSubject != rep
             || entry.Screen is not (EntryScreen.Home or EntryScreen.Sync)) return false;
-        return new OrderStore(device.Workspace(rep), clock).MarkReadyToSend(id).Succeeded;
+        return await Task.Run(() => new OrderStore(device.Workspace(rep), clock).MarkReadyToSend(id).Succeeded);
     }
 
     // Recheck local access and the observed session immediately before changing captured work.

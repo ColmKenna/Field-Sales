@@ -103,5 +103,5 @@ public sealed class MauiSecureStore : ISecureStore
 {
     public Task<string?> GetAsync(string key) => SecureStorage.Default.GetAsync(key);
     public Task SetAsync(string key, string value) => SecureStorage.Default.SetAsync(key, value);
-    public bool Remove(string key) => SecureStorage.Default.Remove(key);
+    public Task<bool> RemoveAsync(string key) => Task.FromResult(SecureStorage.Default.Remove(key));
 }
