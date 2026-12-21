@@ -119,7 +119,7 @@ public sealed partial class TabletSnapshotApiTests(TabletSnapshotFixture fixture
         await using var directory = new DirectoryDbContext(new DbContextOptionsBuilder<DirectoryDbContext>()
             .UseSqlServer(database).LogTo(commands.Add, [Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuted]).Options);
         var builder = ActivatorUtilities.CreateInstance<FieldSales.Api.TabletSync.TabletSnapshotBuilder>(
-            services, directory, new CoverageOwnershipReader(directory));
+            services, new DirectorySnapshotReader(directory, new CoverageOwnershipReader(directory)));
 
         Assert.Empty((await builder.BuildAsync("colm", CancellationToken.None)).Locations);
         string sql = Assert.Single(commands);

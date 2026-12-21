@@ -6,7 +6,7 @@ namespace FieldSales.Api.Catalogue;
 public sealed class ReferenceUsageUnavailableException(string message, Exception? inner = null)
     : Exception(message, inner);
 
-public sealed class ReferenceUsageReader(ReferenceCatalogueRegistry registry, ILogger<ReferenceUsageReader> logger)
+public sealed partial class ReferenceUsageReader(ReferenceCatalogueRegistry registry, ILogger<ReferenceUsageReader> logger)
     : IReferenceUsageReader
 {
     public async Task<ReferenceUsage> ReadAsync(ReferenceItemKey item, CancellationToken cancellationToken)
@@ -32,20 +32,7 @@ public sealed class ReferenceUsageReader(ReferenceCatalogueRegistry registry, IL
     {
         try
         {
-            var counts = ids.Distinct().ToDictionary(id => id, _ => new List<ReferenceCount>());
-            foreach (var source in registry.SourcesFor(listKey))
-            {
-                if (counts.Count == 0) continue;
-                var batch = await source.CountManyAsync(listKey, counts.Keys.ToArray(), cancellationToken);
-                if (batch.Count != counts.Count) throw new InvalidOperationException("Incomplete reference usage response.");
-                foreach (var entry in counts)
-                {
-                    if (!batch.TryGetValue(entry.Key, out var count) || count.SourceKey != source.SourceKey)
-                        throw new InvalidOperationException("Unexpected reference source key.");
-                    entry.Value.Add(count);
-                }
-            }
-            return counts.ToDictionary(entry => entry.Key, entry => new ReferenceUsage(entry.Value));
+            return await ReferenceUsageAggregator.ReadManyAsync(listKey, ids, registry.SourcesFor(listKey), cancellationToken);
         }
         catch (Exception exception) when (IsUnavailable(exception))
         { throw Unavailable(listKey, exception); }
@@ -58,9 +45,12 @@ public sealed class ReferenceUsageReader(ReferenceCatalogueRegistry registry, IL
 
     private ReferenceUsageUnavailableException Unavailable(string listKey, Exception exception)
     {
-        logger.LogWarning(exception, "Reference usage for {ListKey} could not be checked.", listKey);
+        LogReferenceUsageUnavailable(logger, exception, listKey);
         return new("Reference usage could not be checked.", exception);
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Reference usage for {ListKey} could not be checked.")]
+    private static partial void LogReferenceUsageUnavailable(ILogger logger, Exception exception, string listKey);
 }
 
 public sealed class ProductBrandUsageSource(CatalogueDbContext db) : IReferenceUsageSource
@@ -74,11 +64,8 @@ public sealed class ProductBrandUsageSource(CatalogueDbContext db) : IReferenceU
             .Select(product => new { ItemId = product.PrimaryBrandId!.Value, ProductId = product.Id });
         var alternatives = db.ProductAlternativeBrands.Where(link => ids.Contains(link.BrandId))
             .Select(link => new { ItemId = link.BrandId, ProductId = link.ProductId });
-        var counts = await primary.Union(alternatives).GroupBy(link => link.ItemId)
-            .Select(group => new { Id = group.Key, Count = group.LongCount() })
-            .ToDictionaryAsync(group => group.Id, group => group.Count, cancellationToken);
-        return ids.Distinct().ToDictionary(id => id,
-            id => new ReferenceCount(SourceKey, "product", "products", counts.GetValueOrDefault(id)));
+        return await primary.Union(alternatives)
+            .CountByIdAsync(link => link.ItemId, ids, SourceKey, "product", "products", cancellationToken);
     }
 
     // A product with the brand in both roles is counted once: UNION removes the repeat.
@@ -111,11 +98,7 @@ public sealed class ProductReferenceUsageSource(CatalogueDbContext db) : IRefere
                 .Select(value => new ReferenceLink { ItemId = value.AttributeNameId, ProductId = value.ProductId }).Distinct(),
             _ => throw new ArgumentException("Unknown product reference list.", nameof(listKey))
         };
-        var counts = await links.GroupBy(link => link.ItemId)
-            .Select(group => new { Id = group.Key, Count = group.LongCount() })
-            .ToDictionaryAsync(group => group.Id, group => group.Count, cancellationToken);
-        return ids.Distinct().ToDictionary(id => id,
-            id => new ReferenceCount(SourceKey, "product", "products", counts.GetValueOrDefault(id)));
+        return await links.CountByIdAsync(link => link.ItemId, ids, SourceKey, "product", "products", cancellationToken);
     }
 
     private sealed class ReferenceLink

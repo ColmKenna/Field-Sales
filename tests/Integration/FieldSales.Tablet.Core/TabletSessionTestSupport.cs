@@ -9,7 +9,7 @@ public sealed class MemorySecureStore : ISecureStore
     public Dictionary<string, string> Values { get; } = new(StringComparer.Ordinal);
     public Task<string?> GetAsync(string key) => Task.FromResult(Values.GetValueOrDefault(key));
     public Task SetAsync(string key, string value) { Values[key] = value; return Task.CompletedTask; }
-    public bool Remove(string key) => Values.Remove(key);
+    public Task<bool> RemoveAsync(string key) => Task.FromResult(Values.Remove(key));
 }
 
 /// <summary>A clock the tests can move either way: the rules must fail closed if the tablet's clock goes back.</summary>

@@ -1,8 +1,6 @@
-using System.Data;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using FieldSales.Identity.Services.AuditLogs;
-using FieldSales.Identity.Services.Persistence;
 using FieldSales.Identity.Services.Secrets;
 using FieldSales.Identity.Services.Validation;
 using Microsoft.EntityFrameworkCore;
@@ -75,86 +73,112 @@ public sealed class ClientSecretsService(
         DateTime? expiration, AuditOperation operation, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(clientId))
-            return await DenySecretClientNotFoundAsync(clientId, clientId, cancellationToken);
+            return await ClientEntityHelper.DenyAsync(
+                audit,
+                AuditAction.GenerateSecret,
+                AuditReasonCode.NotFound,
+                clientId,
+                clientId,
+                "Client not found.",
+                ClientSecretGenerateResult.Failed("Client not found."),
+                cancellationToken);
 
         string? trimmedDescription = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         if (trimmedDescription is not null &&
             trimmedDescription.Length > ValidationConstants.MaxClientSecretDescriptionLength)
-            return await DenySecretDescriptionTooLongAsync(clientId, cancellationToken);
+        {
+            string message =
+                $"Secret description cannot exceed {ValidationConstants.MaxClientSecretDescriptionLength} characters.";
+            return await ClientEntityHelper.DenyAsync(
+                audit,
+                AuditAction.GenerateSecret,
+                AuditReasonCode.ValidationFailed,
+                clientId,
+                clientId,
+                message,
+                ClientSecretGenerateResult.ValidationFailure("Description", message),
+                cancellationToken);
+        }
 
         if (expiration.HasValue && expiration.Value.ToUniversalTime() <= timeProvider.GetUtcNow().UtcDateTime)
-            return await DenySecretExpirationInPastAsync(clientId, cancellationToken);
+        {
+            const string message = "Expiration date must be in the future.";
+            return await ClientEntityHelper.DenyAsync(
+                audit,
+                AuditAction.GenerateSecret,
+                AuditReasonCode.ValidationFailed,
+                clientId,
+                clientId,
+                message,
+                ClientSecretGenerateResult.ValidationFailure("Expiration", message),
+                cancellationToken);
+        }
 
-        string targetName = clientId;
-        operation.TargetName = targetName;
-
-        var outcome = await IdentityTransactions.RunAsync(configurationDbContext, IsolationLevel.Serializable,
-            async transaction =>
+        return await ClientEntityHelper.RunSerializableClientMutationAsync(
+            configurationDbContext,
+            audit,
+            AuditAction.GenerateSecret,
+            clientId,
+            operation,
+            () => configurationDbContext.Clients
+                .Include(c => c.ClientSecrets)
+                .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken),
+            () => SerializableMutationOutcome<ClientSecretGenerateResult>.Deny(
+                ClientSecretGenerateResult.Failed("Client not found."),
+                AuditReasonCode.NotFound,
+                "Client not found."),
+            (client, _) =>
             {
-                Client? client = await configurationDbContext.Clients
-                    .Include(c => c.ClientSecrets)
-                    .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken);
-
-                if (client is null)
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    return ClientSecretGenerateResult.Failed("Client not found.");
-                }
-
-                targetName = client.ClientName ?? clientId;
-                operation.TargetName = targetName;
-
                 GeneratedClientSecret generated = ClientSecretFactory.Create(timeProvider, trimmedDescription,
                     expiration);
                 client.ClientSecrets.Add(generated.Secret);
-
-                await configurationDbContext.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
-                return ClientSecretGenerateResult.Succeeded(generated.Plaintext);
-            }, cancellationToken);
-
-        if (!outcome.Success)
-            return await DenySecretClientNotFoundAsync(clientId, targetName, cancellationToken);
-
-        await audit.SucceededAsync(AuditAction.GenerateSecret, clientId, targetName,
-            "Generated new client secret", cancellationToken);
-        return outcome;
+                return Task.FromResult(SerializableMutationOutcome<ClientSecretGenerateResult>.Commit(
+                    ClientSecretGenerateResult.Succeeded(generated.Plaintext),
+                    "Generated new client secret"));
+            },
+            cancellationToken);
     }
 
     private async Task<ClientSecretRevokeResult> RevokeClientSecretCoreAsync(string clientId, int secretId,
         AuditOperation operation, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(clientId))
-            return await DenyRevokeSecretClientNotFoundAsync(clientId, cancellationToken);
+            return await ClientEntityHelper.DenyAsync(
+                audit,
+                AuditAction.RevokeSecret,
+                AuditReasonCode.NotFound,
+                clientId,
+                clientId,
+                "Client not found.",
+                ClientSecretRevokeResult.Failed("Client not found.", AuditReasonCode.NotFound,
+                    AdminMutationStatus.NotFound),
+                cancellationToken);
 
-        string targetName = clientId;
         DateTimeOffset utcNow = timeProvider.GetUtcNow();
-        operation.TargetName = targetName;
 
-        var outcome = await IdentityTransactions.RunAsync(configurationDbContext, IsolationLevel.Serializable,
-            async transaction =>
+        return await ClientEntityHelper.RunSerializableClientMutationAsync(
+            configurationDbContext,
+            audit,
+            AuditAction.RevokeSecret,
+            clientId,
+            operation,
+            () => configurationDbContext.Clients
+                .Include(c => c.ClientSecrets)
+                .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken),
+            () => SerializableMutationOutcome<ClientSecretRevokeResult>.Deny(
+                ClientSecretRevokeResult.Failed("Client not found.", AuditReasonCode.NotFound,
+                    AdminMutationStatus.NotFound),
+                AuditReasonCode.NotFound,
+                "Client not found."),
+            (client, _) =>
             {
-                Client? client = await configurationDbContext.Clients
-                    .Include(c => c.ClientSecrets)
-                    .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken);
-
-                if (client is null)
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    return ClientSecretRevokeResult.Failed(
-                        "Client not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
-                }
-
-                targetName = client.ClientName ?? clientId;
-                operation.TargetName = targetName;
-
                 ClientSecret? secret = client.ClientSecrets.FirstOrDefault(s => s.Id == secretId);
                 if (secret is null)
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    return ClientSecretRevokeResult.Failed(
-                        "Secret not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
-                }
+                    return Task.FromResult(SerializableMutationOutcome<ClientSecretRevokeResult>.Deny(
+                        ClientSecretRevokeResult.Failed("Secret not found.", AuditReasonCode.NotFound,
+                            AdminMutationStatus.NotFound),
+                        AuditReasonCode.NotFound,
+                        "Secret not found."));
 
                 bool IsUsable(ClientSecret candidate) =>
                     !candidate.Expiration.HasValue || candidate.Expiration.Value > utcNow.UtcDateTime;
@@ -166,65 +190,17 @@ public sealed class ClientSecretsService(
                     const string message =
                         "This is the last usable secret on a confidential client and cannot be revoked. Generate a usable replacement secret first, or disable the client's secret requirement.";
 
-                    await transaction.RollbackAsync(cancellationToken);
-                    return ClientSecretRevokeResult.Failed(message, AuditReasonCode.LastUsableSecret);
+                    return Task.FromResult(SerializableMutationOutcome<ClientSecretRevokeResult>.Deny(
+                        ClientSecretRevokeResult.Failed(message, AuditReasonCode.LastUsableSecret),
+                        AuditReasonCode.LastUsableSecret,
+                        message));
                 }
 
                 client.ClientSecrets.Remove(secret);
-                await configurationDbContext.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
-                return ClientSecretRevokeResult.Succeeded();
-            }, cancellationToken);
-
-        if (!outcome.Success)
-            return await DenyRevokeSecretFailedAsync(clientId, targetName, outcome, cancellationToken);
-
-        await audit.SucceededAsync(AuditAction.RevokeSecret, clientId, targetName,
-            "Revoked client secret", cancellationToken);
-        return outcome;
-    }
-
-    private async Task<ClientSecretGenerateResult> DenySecretClientNotFoundAsync(string clientId, string targetName,
-        CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.NotFound, clientId, targetName,
-            "Client not found.", cancellationToken);
-        return ClientSecretGenerateResult.Failed("Client not found.");
-    }
-
-    private async Task<ClientSecretGenerateResult> DenySecretDescriptionTooLongAsync(string clientId,
-        CancellationToken cancellationToken)
-    {
-        string message =
-            $"Secret description cannot exceed {ValidationConstants.MaxClientSecretDescriptionLength} characters.";
-        await audit.DeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.ValidationFailed, clientId, clientId,
-            message, cancellationToken);
-        return ClientSecretGenerateResult.ValidationFailure("Description", message);
-    }
-
-    private async Task<ClientSecretGenerateResult> DenySecretExpirationInPastAsync(string clientId,
-        CancellationToken cancellationToken)
-    {
-        const string message = "Expiration date must be in the future.";
-        await audit.DeniedAsync(AuditAction.GenerateSecret, AuditReasonCode.ValidationFailed, clientId, clientId,
-            message, cancellationToken);
-        return ClientSecretGenerateResult.ValidationFailure("Expiration", message);
-    }
-
-    private async Task<ClientSecretRevokeResult> DenyRevokeSecretClientNotFoundAsync(string clientId,
-        CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.RevokeSecret, AuditReasonCode.NotFound, clientId, clientId,
-            "Client not found.", cancellationToken);
-        return ClientSecretRevokeResult.Failed(
-            "Client not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
-    }
-
-    private async Task<ClientSecretRevokeResult> DenyRevokeSecretFailedAsync(string clientId, string targetName,
-        ClientSecretRevokeResult outcome, CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.RevokeSecret, AuditReasonCode.From(outcome.ReasonCode), clientId,
-            targetName, outcome.ErrorMessage!, cancellationToken);
-        return outcome;
+                return Task.FromResult(SerializableMutationOutcome<ClientSecretRevokeResult>.Commit(
+                    ClientSecretRevokeResult.Succeeded(),
+                    "Revoked client secret"));
+            },
+            cancellationToken);
     }
 }

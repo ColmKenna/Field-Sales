@@ -1,10 +1,8 @@
-using System.Data;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.EntityFramework.Mappers;
 using Duende.IdentityServer.Validation;
 using FieldSales.Identity.Services.AuditLogs;
-using FieldSales.Identity.Services.Persistence;
 using FieldSales.Identity.Services.Scopes;
 using FieldSales.Identity.Services.Validation;
 using Microsoft.EntityFrameworkCore;
@@ -80,32 +78,41 @@ public sealed class ClientPermissionsService(
     {
         clientId = clientId?.Trim() ?? string.Empty;
         if (clientId.Length == 0)
-            return await ClientEntityHelper.DenyValidationAsync(audit, AuditAction.UpdatePermissions, clientId,
-                clientId, "Client permissions validation failed.", "Id", "Client ID is required.", cancellationToken);
+            return await ClientEntityHelper.DenyAsync(
+                audit,
+                AuditAction.UpdatePermissions,
+                AuditReasonCode.ValidationFailed,
+                clientId,
+                clientId,
+                "Client permissions validation failed.",
+                AdminMutationResult.ValidationFailure("Id", "Client ID is required."),
+                cancellationToken);
 
         IReadOnlyList<string> requestedScopes = allowedScopes.ToValues();
         if (requestedScopes.Any(scope => scope.Length > ValidationConstants.MaxScopeNameLength))
-            return await ClientEntityHelper.DenyValidationAsync(audit, AuditAction.UpdatePermissions, clientId,
-                clientId, "Client permissions validation failed.", "Input.AllowedScopes",
-                $"Scopes cannot exceed {ValidationConstants.MaxScopeNameLength} characters.", cancellationToken);
+            return await ClientEntityHelper.DenyAsync(
+                audit,
+                AuditAction.UpdatePermissions,
+                AuditReasonCode.ValidationFailed,
+                clientId,
+                clientId,
+                "Client permissions validation failed.",
+                AdminMutationResult.ValidationFailure(
+                    "Input.AllowedScopes",
+                    $"Scopes cannot exceed {ValidationConstants.MaxScopeNameLength} characters."),
+                cancellationToken);
 
-        string targetName = clientId;
-        operation.TargetName = targetName;
-
-        var outcome = await IdentityTransactions.RunAsync(configurationDbContext, IsolationLevel.Serializable,
-            async transaction =>
+        return await ClientEntityHelper.RunSerializableClientMutationAsync(
+            configurationDbContext,
+            audit,
+            AuditAction.UpdatePermissions,
+            clientId,
+            operation,
+            () => ClientEntityHelper.LoadCompleteClientAsync(configurationDbContext, clientId, false, cancellationToken),
+            () => ClientEntityHelper.DenyMutationOutcome(
+                AdminMutationResult.NotFoundResult(), "Client permissions validation failed."),
+            async (client, _) =>
             {
-                Client? client = await ClientEntityHelper.LoadCompleteClientAsync(
-                    configurationDbContext, clientId, false, cancellationToken);
-                if (client is null)
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    return AdminMutationResult.NotFoundResult();
-                }
-
-                targetName = client.ClientName ?? clientId;
-                operation.TargetName = targetName;
-
                 var identityScopeSet = new HashSet<string>(
                     await configurationDbContext.IdentityResources.AsNoTracking()
                         .Select(resource => resource.Name).ToListAsync(cancellationToken),
@@ -118,49 +125,39 @@ public sealed class ClientPermissionsService(
                     .Where(scope => !identityScopeSet.Contains(scope) && !apiScopeSet.Contains(scope))
                     .ToList();
                 if (unknownScopes.Count > 0)
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    return AdminMutationResult.ValidationFailure(
-                        "Input.AllowedScopes",
-                        $"Unknown scope(s): {string.Join(", ", unknownScopes)}.");
-                }
+                    return ClientEntityHelper.DenyMutationOutcome(
+                        AdminMutationResult.ValidationFailure(
+                            "Input.AllowedScopes",
+                            $"Unknown scope(s): {string.Join(", ", unknownScopes)}."),
+                        "Client permissions validation failed.");
 
                 bool isInteractive = IsInteractiveClient(client);
                 List<string> finalScopes = isInteractive
                     ? requestedScopes.Union(["openid"], StringComparer.Ordinal).ToList()
                     : requestedScopes.Where(scope => !identityScopeSet.Contains(scope)).ToList();
                 if (isInteractive && !identityScopeSet.Contains("openid"))
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    return AdminMutationResult.ValidationFailure(
-                        "Input.AllowedScopes",
-                        "The required 'openid' identity resource is not configured.");
-                }
+                    return ClientEntityHelper.DenyMutationOutcome(
+                        AdminMutationResult.ValidationFailure(
+                            "Input.AllowedScopes",
+                            "The required 'openid' identity resource is not configured."),
+                        "Client permissions validation failed.");
 
                 Duende.IdentityServer.Models.Client proposed = client.ToModel();
                 proposed.AllowedScopes = finalScopes;
                 string? validationError = await ClientEntityHelper.ValidateClientAsync(
                     clientConfigurationValidator, proposed, cancellationToken);
                 if (validationError is not null)
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    return AdminMutationResult.ValidationFailure("Input.AllowedScopes", validationError);
-                }
+                    return ClientEntityHelper.DenyMutationOutcome(
+                        AdminMutationResult.ValidationFailure("Input.AllowedScopes", validationError),
+                        "Client permissions validation failed.");
 
                 ClientEntityHelper.ReplaceCollection(
                     client.AllowedScopes, finalScopes, scope => new ClientScope { Scope = scope });
-                await configurationDbContext.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
-                return AdminMutationResult.Success();
-            }, cancellationToken);
-
-        if (!outcome.Succeeded)
-            return await ClientEntityHelper.DenyMutationOutcomeAsync(audit, AuditAction.UpdatePermissions, clientId,
-                targetName, "Client permissions validation failed.", outcome, cancellationToken);
-
-        await audit.SucceededAsync(AuditAction.UpdatePermissions, clientId, targetName,
-            "Updated allowed scopes", cancellationToken);
-        return outcome;
+                return SerializableMutationOutcome<AdminMutationResult>.Commit(
+                    AdminMutationResult.Success(),
+                    "Updated allowed scopes");
+            },
+            cancellationToken);
     }
 
     private static bool IsInteractiveClient(Client entity)

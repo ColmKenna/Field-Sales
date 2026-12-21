@@ -53,7 +53,7 @@ internal sealed class StoredTokenSource(ISecureStore secure, string subject, Htt
         {
             await session.RunAsync(async () =>
             {
-                if (await IsCurrentAsync()) TokenStore.Clear(secure, subject);
+                if (await IsCurrentAsync()) await TokenStore.ClearAsync(secure, subject);
                 return true;
             });
             return null;

@@ -1,10 +1,8 @@
-using System.Data;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.EntityFramework.Mappers;
 using Duende.IdentityServer.Validation;
 using FieldSales.Identity.Services.AuditLogs;
-using FieldSales.Identity.Services.Persistence;
 using FieldSales.Identity.Services.Validation;
 using Microsoft.EntityFrameworkCore;
 using Client = Duende.IdentityServer.EntityFramework.Entities.Client;
@@ -91,49 +89,42 @@ public sealed class ClientAuthenticationService(
 
         AuthenticationLists lists = ReadAuthenticationLists(input, errors);
         if (errors.HasErrors)
-            return await ClientEntityHelper.DenyValidationAsync(audit, AuditAction.UpdateAuthentication, clientId,
-                clientId, "Client authentication validation failed.", errors, cancellationToken);
+            return await ClientEntityHelper.DenyAsync(
+                audit,
+                AuditAction.UpdateAuthentication,
+                AuditReasonCode.ValidationFailed,
+                clientId,
+                clientId,
+                "Client authentication validation failed.",
+                AdminMutationResult.ValidationFailure(errors),
+                cancellationToken);
 
-        string targetName = clientId;
-        operation.TargetName = targetName;
-
-        var outcome = await IdentityTransactions.RunAsync(configurationDbContext, IsolationLevel.Serializable,
-            async transaction =>
+        return await ClientEntityHelper.RunSerializableClientMutationAsync(
+            configurationDbContext,
+            audit,
+            AuditAction.UpdateAuthentication,
+            clientId,
+            operation,
+            () => ClientEntityHelper.LoadCompleteClientAsync(configurationDbContext, clientId, false, cancellationToken),
+            () => ClientEntityHelper.DenyMutationOutcome(
+                AdminMutationResult.NotFoundResult(), "Client authentication validation failed."),
+            async (client, _) =>
             {
-                Client? client = await ClientEntityHelper.LoadCompleteClientAsync(
-                    configurationDbContext, clientId, false, cancellationToken);
-                if (client is null)
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    return AdminMutationResult.NotFoundResult();
-                }
-
-                targetName = client.ClientName ?? clientId;
-                operation.TargetName = targetName;
-
                 Duende.IdentityServer.Models.Client proposed = client.ToModel();
                 Propose(proposed, input, lists);
                 string? validationError = await ClientEntityHelper.ValidateClientAsync(
                     clientConfigurationValidator, proposed, cancellationToken);
                 if (validationError is not null)
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    return AdminMutationResult.ValidationFailure("Input.GrantTypes", validationError);
-                }
+                    return ClientEntityHelper.DenyMutationOutcome(
+                        AdminMutationResult.ValidationFailure("Input.GrantTypes", validationError),
+                        "Client authentication validation failed.");
 
                 Apply(client, input, lists);
-                await configurationDbContext.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
-                return AdminMutationResult.Success();
-            }, cancellationToken);
-
-        if (!outcome.Succeeded)
-            return await ClientEntityHelper.DenyMutationOutcomeAsync(audit, AuditAction.UpdateAuthentication, clientId,
-                targetName, "Client authentication validation failed.", outcome, cancellationToken);
-
-        await audit.SucceededAsync(AuditAction.UpdateAuthentication, clientId, targetName,
-            "Updated authentication settings", cancellationToken);
-        return outcome;
+                return SerializableMutationOutcome<AdminMutationResult>.Commit(
+                    AdminMutationResult.Success(),
+                    "Updated authentication settings");
+            },
+            cancellationToken);
     }
 
     private static (bool HasDrifted, string? DriftDetails) EvaluatePresetDrift(Client entity,
@@ -282,7 +273,6 @@ public sealed class ClientAuthenticationService(
         client.BackChannelLogoutUri = input.BackChannelLogoutUri;
         client.BackChannelLogoutSessionRequired = input.BackChannelLogoutSessionRequired;
     }
-
     /// <summary>The lists an admin entered, trimmed and de-duplicated.</summary>
     private sealed record AuthenticationLists(List<string> GrantTypes, List<string> RedirectUris,
         List<string> PostLogoutUris, List<string> CorsOrigins);

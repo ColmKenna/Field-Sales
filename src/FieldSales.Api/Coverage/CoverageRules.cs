@@ -30,12 +30,8 @@ internal static class CoverageRules
     }
 
     /// <summary>The 8-byte row version a page sent back; anything else asks for a reload.</summary>
-    public static byte[] ParseVersion(string? value)
-    {
-        try { var bytes = Convert.FromBase64String(value ?? ""); if (bytes.Length == 8) return bytes; }
-        catch (FormatException) { } // Not base64: refused below, like a version of the wrong length.
-        throw new CoverageValidationException("Version", "Reload this page before saving.");
-    }
+    public static byte[] ParseVersion(string? value) =>
+        RowVersionToken.Parse(value, () => new CoverageValidationException("Version", "Reload this page before saving."));
 
     /// <summary>The role the actor is acting in. Head Office wins when the actor has both.</summary>
     public static string ActingRole(ClaimsPrincipal actor) =>

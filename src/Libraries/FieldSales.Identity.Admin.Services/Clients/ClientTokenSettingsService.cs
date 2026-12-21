@@ -71,14 +71,28 @@ public sealed class ClientTokenSettingsService(
             ValidateTokenSettings(input, errors);
 
         if (errors.HasErrors)
-            return await ClientEntityHelper.DenyValidationAsync(audit, AuditAction.UpdateTokenSettings, clientId,
-                clientId, "Client token settings validation failed.", errors, cancellationToken);
+            return await ClientEntityHelper.DenyAsync(
+                audit,
+                AuditAction.UpdateTokenSettings,
+                AuditReasonCode.ValidationFailed,
+                clientId,
+                clientId,
+                "Client token settings validation failed.",
+                AdminMutationResult.ValidationFailure(errors),
+                cancellationToken);
 
         Client? client = await ClientEntityHelper.LoadCompleteClientAsync(
             configurationDbContext, clientId, true, cancellationToken);
         if (client is null)
-            return await ClientEntityHelper.DenyNotFoundAsync(
-                audit, AuditAction.UpdateTokenSettings, clientId, clientId, cancellationToken);
+            return await ClientEntityHelper.DenyAsync(
+                audit,
+                AuditAction.UpdateTokenSettings,
+                AuditReasonCode.NotFound,
+                clientId,
+                clientId,
+                $"Client '{clientId}' was not found.",
+                AdminMutationResult.NotFoundResult(),
+                cancellationToken);
 
         string clientName = client.ClientName ?? clientId;
         operation.TargetName = clientName;
@@ -90,8 +104,14 @@ public sealed class ClientTokenSettingsService(
         string? validationError = await ClientEntityHelper.ValidateClientAsync(
             clientConfigurationValidator, proposed, cancellationToken);
         if (validationError is not null)
-            return await ClientEntityHelper.DenyValidationAsync(audit, AuditAction.UpdateTokenSettings, clientId,
-                clientName, "Client token settings validation failed.", "Input.AccessTokenLifetime", validationError,
+            return await ClientEntityHelper.DenyAsync(
+                audit,
+                AuditAction.UpdateTokenSettings,
+                AuditReasonCode.ValidationFailed,
+                clientId,
+                clientName,
+                "Client token settings validation failed.",
+                AdminMutationResult.ValidationFailure("Input.AccessTokenLifetime", validationError),
                 cancellationToken);
 
         return await SaveTokenSettingsAsync(clientId, clientName, input, refresh, cancellationToken);

@@ -5,7 +5,7 @@ namespace FieldSales.Web.Security;
 
 /// <summary>Removes expired sessions nobody came back to (a returning one is removed when it is read). It sweeps on start,
 /// then hourly: a process recycled within the hour, such as on an idle timeout, would otherwise never sweep.</summary>
-public sealed class ExpiredTicketsCleanupService(
+public sealed partial class ExpiredTicketsCleanupService(
     IServiceScopeFactory scopes,
     TimeProvider timeProvider,
     ILogger<ExpiredTicketsCleanupService> logger) : BackgroundService
@@ -31,7 +31,10 @@ public sealed class ExpiredTicketsCleanupService(
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            logger.LogError(exception, "Expired staff tickets could not be removed.");
+            LogExpiredTicketsCleanupFailed(logger, exception);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Expired staff tickets could not be removed.")]
+    private static partial void LogExpiredTicketsCleanupFailed(ILogger logger, Exception exception);
 }
