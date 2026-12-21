@@ -30,9 +30,9 @@ internal sealed record AssignmentImpactInputs(LocationOwnershipPath[] Locations,
             new(regions, counties, towns), lines);
     }
 
-    public OwnershipSnapshot Owners()
+    public OwnershipSnapshot Owners(IEnumerable<TerritoryAssignment>? assignments = null)
     {
-        var resolver = new EffectiveOwnerResolver(Assignments);
+        var resolver = new EffectiveOwnerResolver(assignments ?? Assignments);
         return new(Locations, Locations.ToDictionary(path => path.LocationId, resolver.Resolve));
     }
 
