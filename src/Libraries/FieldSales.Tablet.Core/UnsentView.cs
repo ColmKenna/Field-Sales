@@ -49,7 +49,7 @@ public sealed partial class UnsentStore
         finally { gate.Release(); }
     }
 
-    // Each shop name is looked up under the snapshot store's gate: taken per shop, or already held by the caller.
+    // Shop names are looked up in one batch under the snapshot store's gate: taken once here, or already held by the caller.
     public IReadOnlyList<UnsentView> ReadViews() => ReadViews(gateHeld: false);
 
     private IReadOnlyList<UnsentView> ReadViews(bool gateHeld)
@@ -57,27 +57,43 @@ public sealed partial class UnsentStore
         if (!File.Exists(workspace.UnsentPath)) return [];
         SnapshotStore? snapshot = File.Exists(workspace.SnapshotPath) ? new(workspace) : null;
         IReadOnlySet<Guid> productIds = snapshot?.ReadProductIds() ?? new HashSet<Guid>();
-        return Read().OrderBy(item => item.SavedUtc).ThenBy(item => item.Id).Select(item =>
+        UnsentItem[] items = Read().OrderBy(item => item.SavedUtc).ThenBy(item => item.Id).ToArray();
+        HashSet<Guid> locationIds = [];
+        (UnsentItem Item, Guid? LocationId, string? Channel)[] parsed = new (UnsentItem, Guid?, string?)[items.Length];
+        for (int i = 0; i < items.Length; i++)
         {
+            UnsentItem item = items[i];
             using JsonDocument body = JsonDocument.Parse(item.Json);
             JsonElement root = body.RootElement;
             Guid? locationId = root.TryGetProperty("locationId", out JsonElement shop) && shop.ValueKind == JsonValueKind.String
                 && shop.TryGetGuid(out Guid id) ? id : null;
-            string location = locationId is Guid known
-                ? (gateHeld ? snapshot?.ReadLocationHeld(known) : snapshot?.ReadLocation(known))?.Location.Name ?? "Shop details unavailable"
-                : "Shop details unavailable";
+            if (locationId is Guid known) locationIds.Add(known);
             string? channel = item.Kind == UnsentKind.Call && root.TryGetProperty("channel", out JsonElement value)
                 && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
             // A recorded Call names its channel as the rep reads it; an older body keeps whatever it held.
             if (Enum.TryParse(channel, out CallChannel recorded)) channel = CallContract.Label(recorded);
+            parsed[i] = (item, locationId, channel);
+        }
+        IReadOnlyDictionary<Guid, string>? locationNames = snapshot is null || locationIds.Count == 0
+            ? null
+            : gateHeld ? snapshot.ReadLocationNamesHeld(locationIds) : snapshot.ReadLocationNames(locationIds);
+        UnsentView[] views = new UnsentView[parsed.Length];
+        for (int i = 0; i < parsed.Length; i++)
+        {
+            var (item, locationId, channel) = parsed[i];
+            string location = locationId is Guid known && locationNames is not null
+                && locationNames.TryGetValue(known, out string? name)
+                ? name
+                : "Shop details unavailable";
             TabletOrder? order = OrderStore.Parse(item);
             if (order is not null && order.Lines.Any(line => line is null || line.Price is null)) order = null;
-            return new UnsentView(item, location, order, channel)
+            views[i] = new UnsentView(item, location, order, channel)
             {
                 LocationId = locationId,
                 MissingProductIds = order?.Lines.Where(line => !productIds.Contains(line.ProductId))
                     .Select(line => line.ProductId).ToHashSet() ?? []
             };
-        }).ToArray();
+        }
+        return views;
     }
 }
