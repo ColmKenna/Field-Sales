@@ -23,13 +23,16 @@
     /* WCAG 2.2 AA (SC 1.4.3, 1.4.11, 2.4.7): text tokens reach 4.5:1 on white and on the light greys the console
        sits them on, and anything a user operates is outlined at 3:1 or more. tests/Unit/FieldSales.Identity.Admin
        checks these pairs. */
-    --accent: #2563eb;
+    --accent: #1d56d8;
     --text: #e8eaed;
-    --text-dim: #5f6670;
-    --panel-text-dim: #9aa0a6;   /* secondary text on the dark sidebar */
-    --border: #e6e8eb;           /* dividers and card edges: decoration, not a control */
-    --control-border: #7c838c;   /* inputs, buttons and other controls: 3.8:1 on white */
-    --focus-ring: #2563eb;       /* 5.2:1 on white, 3.4:1 on the sidebar */
+    --text-dim: #596069;
+    --text-on-dark-muted: #a0a7b0; /* secondary text on the dark sidebar: 7.19:1 on #181a1c */
+    --panel-text-dim: var(--text-on-dark-muted);
+    --border: #e6e8eb;             /* dividers and card edges: decoration, not a control */
+    --border-control: #767d87;     /* inputs, buttons and other controls: 4.16:1 on white */
+    --control-border: var(--border-control);
+    --focus-ring: #2563eb;         /* 5.17:1 on white, 3.38:1 on --panel */
+    --focus-ring-on-dark: #7ab0ff; /* 7.88:1 on --panel, 6.67:1 on --panel-hover */
     --shadow: 0 8px 28px rgba(10, 15, 25, .16);
     --ink: #17191c;
     --z-header: 40;
@@ -41,7 +44,7 @@
     --bg-surface: var(--bg);
     --primary: var(--accent);
     --sidebar-bg: var(--panel);
-    --danger: #c8433b;
+    --danger: #b91c1c;
     --danger-soft: #fdf2f2;
     /* Danger scale. These are the values the console already used, now named by role.
        Whether it should collapse to one red is a design question, not a refactor. */
@@ -50,7 +53,7 @@
     --danger-deep: #922b21;    /* danger text sitting on a tinted background */
     --line-soft: #dde3e8;
     --navy: #16324f;
-    --muted: #6b7280;
+    --muted: #596069;
     /* Inter and JetBrains Mono were named here but never loaded — no @font-face, no font
        link, no font package — so both always fell through to the next entry. The stacks now
        say what actually renders. Adding a webfont is a product decision, not a cleanup. */
@@ -66,8 +69,8 @@
     --tab-text: var(--text-dim);
     --tab-hover-bg: #f5f6f8;
     --primary-color: var(--accent);
-    --primary-hover: var(--bg);
-    --text-light: var(--ink);
+    --primary-hover: var(--navy);
+    --text-light: #ffffff;
     --tab-content-bg: var(--bg);
     --tab-content-text: var(--ink);
     --focus-color: var(--accent);
