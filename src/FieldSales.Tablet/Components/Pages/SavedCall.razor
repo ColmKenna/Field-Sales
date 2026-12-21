@@ -77,7 +77,7 @@
     [Parameter] public Guid CallId { get; set; }
 
     private CallView? view;
-    private ProductSearchIndex? products;
+    private SnapshotProductLookup? products;
     private string? shopName;
     private string? problem;
     private bool corrected;
@@ -90,12 +90,13 @@
         try
         {
             CallView? read = null;
-            ProductSearchIndex? current = null;
+            SnapshotProductLookup? current = null;
             string? name = null;
             await Task.Run(() =>
             {
                 read = Tablet.ReadCallView(repSubject, id);
-                if (read?.Call.StockEntries is { Count: > 0 }) current = Tablet.ReadProductIndex(repSubject);
+                if (read is not null && read.Call.LocationId == shop && read.Call.StockEntries is { Count: > 0 } entries)
+                    current = Tablet.ReadProductLookup(repSubject, [.. entries.Select(entry => entry.ProductId)]);
                 name = Tablet.ReadLocation(repSubject, shop)?.Location.Name;
             });
             if (!isCurrent()) return;

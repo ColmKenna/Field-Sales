@@ -211,7 +211,7 @@
             });
             if (!isCurrent()) return;
             rep = repSubject; detail = read; start = readStart; prices = readPrices; callOrder = readOrder; followed = readFollowed;
-            draft = RefreshAvailability(restored, start.Products);
+            draft = RefreshAvailability(restored, start.Products.Find);
             // A follow-up starts with no rows (D2); a new Call from the shop's Suggested List.
             if (draft.Stock is null)
                 draft = draft with { Stock = followUpOf is not null ? [] : [.. start.Suggested.Select(row => new StockLine(row.Product, row.Sources))] };
@@ -229,14 +229,19 @@
         Guid shop = Id;
         try
         {
+            CallDraft? resumed = Tablet.CallDrafts.ReadEdit(repSubject, Tablet.SessionVersion, callId);
             OfflineLocationDetail? read = null;
             CallView? saved = null;
-            ProductSearchIndex? products = null;
+            SnapshotProductLookup? products = null;
             await Task.Run(() =>
             {
                 read = Tablet.ReadLocation(repSubject, shop);
                 saved = Tablet.ReadCallView(repSubject, callId);
-                products = Tablet.ReadProductIndex(repSubject);
+                if (saved is null || saved.Call.LocationId != shop || !saved.CanCorrect) return;
+                Guid[] ids = [.. (saved.Call.StockEntries ?? []).Select(entry => entry.ProductId)
+                    .Concat(resumed?.Lines.Select(line => line.Product.Id) ?? [])
+                    .Distinct()];
+                if (ids.Length > 0) products = Tablet.ReadProductLookup(repSubject, ids);
             });
             if (!isCurrent()) return;
             rep = repSubject; detail = read;
@@ -255,8 +260,8 @@
             countedBefore = [.. (original.StockEntries ?? []).Where(entry => entry.Count is not null).Select(entry => entry.ProductId)];
             hadNotes = original.PitchNotes is not null;
             hadCompetitorNotes = original.CompetitorNotes is { Count: > 0 };
-            draft = RefreshAvailability(Tablet.CallDrafts.ReadEdit(repSubject, Tablet.SessionVersion, callId)
-                ?? FromCall(original, products!), products!);
+            SnapshotProductLookup lookup = products ?? SnapshotProductLookup.Empty;
+            draft = RefreshAvailability(resumed ?? FromCall(original, lookup), lookup.Find);
         }
         catch (Exception error) when (error is InvalidDataException or IOException or Microsoft.Data.Sqlite.SqliteException)
         {
@@ -709,16 +714,16 @@
         @onclick="@(() => Navigation.NavigateTo($"/locations/{Id}/calls/{CallId}/follow-up"))">Record a follow-up call</button>;
 
     // A resumed draft keeps its counts and captured units, but ordering follows the latest download.
-    private static CallDraft RefreshAvailability(CallDraft call, ProductSearchIndex products) =>
+    private static CallDraft RefreshAvailability(CallDraft call, Func<Guid, ProductSearchResult?> find) =>
         call.Stock is null ? call : call with
         {
-            Stock = [.. call.Lines.Select(line => products.Find(line.Product.Id) is { } current
+            Stock = [.. call.Lines.Select(line => find(line.Product.Id) is { } current
                 ? line with { Product = line.Product with { Availability = current.Availability } } : line)]
         };
 
     /// <summary>T-5.6.1: the saved Call as Edit Call starts it — its channel, notes and lines, each with what it recorded, and its
     /// Competitor Notes (T-5.8.1).</summary>
-    private static CallDraft FromCall(TabletCall call, ProductSearchIndex products) => new(call.Id, call.Channel, call.PitchNotes ?? "",
+    private static CallDraft FromCall(TabletCall call, SnapshotProductLookup products) => new(call.Id, call.Channel, call.PitchNotes ?? "",
         call.PitchNotes is not null,
         [.. (call.StockEntries ?? []).Select(entry => new StockLine(
             products.Find(entry.ProductId) ?? new ProductSearchResult(entry.ProductId, entry.ProductCode, entry.ProductName, "", entry.Unit, null),

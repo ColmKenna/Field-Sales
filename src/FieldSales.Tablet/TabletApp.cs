@@ -243,6 +243,10 @@ public sealed partial class TabletApp : IDisposable
     // Order entry: products are found offline in the active snapshot, and each added line is saved at once.
     public ProductSearchIndex ReadProductIndex(string rep) => new SnapshotStore(device.Workspace(rep), clock).ReadProductIndex(PriceToday());
 
+    /// <summary>Targeted lookup of specific product IDs from the active snapshot without scanning or sorting the full catalogue.</summary>
+    public SnapshotProductLookup ReadProductLookup(string rep, IReadOnlyCollection<Guid> productIds, bool includePrices = false) =>
+        new SnapshotStore(device.Workspace(rep), clock).ReadProductLookup(productIds, includePrices ? PriceToday() : null);
+
     /// <summary>What the shop prices with offline: its customer's tiers and the products' breaks (WI-064).</summary>
     public LocationPrices ReadLocationPrices(string rep, Guid locationId) =>
         new SnapshotStore(device.Workspace(rep), clock).ReadLocationPrices(locationId, PriceToday());
@@ -300,7 +304,12 @@ public sealed partial class TabletApp : IDisposable
     /// <summary>T-5.1.6: each product's quantity on the shop's recent accepted orders, from the same downloaded day as
     /// <paramref name="index"/>, for the out-of-pattern marker on Review.</summary>
     public IReadOnlyDictionary<Guid, IReadOnlyList<OrderedQuantity>> ReadOrderedQuantities(string rep, Guid locationId,
-        ProductSearchIndex index) => new SnapshotStore(device.Workspace(rep), clock).ReadOrderedQuantities(index.Generation, locationId);
+        ProductSearchIndex index) => ReadOrderedQuantities(rep, locationId, index.Generation);
+
+    /// <summary>T-5.1.6: each product's quantity on the shop's recent accepted orders in <paramref name="generation"/>, for
+    /// screens that read line metadata without building a full <see cref="ProductSearchIndex"/>.</summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyList<OrderedQuantity>> ReadOrderedQuantities(string rep, Guid locationId,
+        string? generation) => new SnapshotStore(device.Workspace(rep), clock).ReadOrderedQuantities(generation, locationId);
 
     // Changing an unsent order before Sync (T-5.2.1); OrderTransitions decides what each standing allows.
     public OrderView? ReadOrderView(string rep, Guid orderId) => new OrderStore(device.Workspace(rep), clock).Read(orderId);
