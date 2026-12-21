@@ -1,6 +1,5 @@
 using FieldSales.Calls.Contracts;
 using FieldSales.Ordering.Contracts;
-using FieldSales.Pricing;
 using FieldSales.Snapshot.Contracts;
 
 namespace FieldSales.Api.TabletSync;
@@ -30,13 +29,31 @@ public interface ICapturedWorkCheck
 /// <remarks>A snapshot the server didn't record, or has forgotten, is replaced by one built for the rep as the work arrives: work
 /// captured before snapshots were recorded is then judged against what the rep holds now, and naming an unknown snapshot gains
 /// nothing.</remarks>
-public sealed class CapturedWorkCheck(ServedSnapshots served, TabletSnapshotBuilder builder) : ICapturedWorkCheck
+public sealed class CapturedWorkCheck : ICapturedWorkCheck
 {
     private const int NamedLines = 5;
+    private readonly IServedSnapshotReader served;
+    private readonly ServedSnapshotCache cache;
+    private readonly Func<string, CancellationToken, Task<TabletSnapshot>> buildFallback;
+
+    public CapturedWorkCheck(ServedSnapshots served, ServedSnapshotCache cache, TabletSnapshotBuilder builder)
+        : this(served, cache, builder.BuildAsync)
+    {
+    }
+
+    internal CapturedWorkCheck(
+        IServedSnapshotReader served,
+        ServedSnapshotCache cache,
+        Func<string, CancellationToken, Task<TabletSnapshot>> buildFallback)
+    {
+        this.served = served;
+        this.cache = cache;
+        this.buildFallback = buildFallback;
+    }
 
     public async Task<CapturedWorkVerdict> CheckOrderAsync(string repSubject, TabletOrder order, CancellationToken ct)
     {
-        Snapshots snapshots = new(served, builder, repSubject);
+        Snapshots snapshots = new(served, cache, buildFallback, repSubject);
         SnapshotView placed = await snapshots.ReadAsync(order.Snapshot.BuiltUtc, ct);
         if (!placed.CustomerOf(order.LocationId, out Guid customerId) || !placed.CustomerOf(order.OrderedById, out _))
             return CapturedWorkVerdict.Refused("The order is for a Location that wasn't in the rep's snapshot.");
@@ -59,7 +76,7 @@ public sealed class CapturedWorkCheck(ServedSnapshots served, TabletSnapshotBuil
 
     public async Task<CapturedWorkVerdict> CheckCallAsync(string repSubject, TabletCall call, CancellationToken ct)
     {
-        SnapshotView snapshot = await new Snapshots(served, builder, repSubject).ReadAsync(call.Snapshot.BuiltUtc, ct);
+        SnapshotView snapshot = await new Snapshots(served, cache, buildFallback, repSubject).ReadAsync(call.Snapshot.BuiltUtc, ct);
         return snapshot.CustomerOf(call.LocationId, out _)
             ? CapturedWorkVerdict.Passed
             : CapturedWorkVerdict.Refused("The call is for a Location that wasn't in the rep's snapshot.");
@@ -73,80 +90,26 @@ public sealed class CapturedWorkCheck(ServedSnapshots served, TabletSnapshotBuil
             + "Check the prices before releasing the order.";
     }
 
-    // The snapshots one item names, each read once; the one built now stands in for any the server doesn't hold.
-    private sealed class Snapshots(ServedSnapshots served, TabletSnapshotBuilder builder, string repSubject)
+    // The snapshots one item names, each resolved once; the one built now stands in for any the server doesn't hold and is
+    // never stored in the shared cache.
+    private sealed class Snapshots(
+        IServedSnapshotReader served,
+        ServedSnapshotCache cache,
+        Func<string, CancellationToken, Task<TabletSnapshot>> buildFallback,
+        string repSubject)
     {
         private readonly Dictionary<DateTimeOffset, SnapshotView> read = [];
         private SnapshotView? current;
 
         public async Task<SnapshotView> ReadAsync(DateTimeOffset builtUtc, CancellationToken ct)
         {
-            if (read.TryGetValue(builtUtc, out SnapshotView? known)) return known;
-            SnapshotView view = await served.ReadAsync(repSubject, builtUtc, ct) is { } facts
-                ? new SnapshotView(facts)
-                : current ??= new SnapshotView(ServedSnapshotFacts.From(await builder.BuildAsync(repSubject, ct)));
-            read[builtUtc] = view;
+            DateTimeOffset utc = builtUtc.ToUniversalTime();
+            if (read.TryGetValue(utc, out SnapshotView? known)) return known;
+            SnapshotView view = await cache.GetOrLoadAsync(
+                    repSubject, utc, token => served.ReadAsync(repSubject, utc, token), ct)
+                ?? (current ??= new SnapshotView(ServedSnapshotFacts.From(await buildFallback(repSubject, ct))));
+            read[utc] = view;
             return view;
-        }
-    }
-
-    // One snapshot's facts, indexed for the checks.
-    private sealed class SnapshotView
-    {
-        private readonly DateOnly day;
-        private readonly Dictionary<Guid, Guid> customers;
-        private readonly Dictionary<Guid, ServedProduct> products;
-        private readonly ILookup<Guid, decimal> listPrices;
-        private readonly Dictionary<Guid, IReadOnlyList<QuantityBreak>> breaks;
-        private readonly ILookup<Guid, PriceTier> tiersByCustomer;
-
-        public SnapshotView(ServedSnapshotFacts facts)
-        {
-            day = facts.BuildDate;
-            customers = facts.Locations.ToDictionary(location => location.Id, location => location.CustomerId);
-            products = (facts.ServedProducts ?? []).ToDictionary(product => product.Id);
-            listPrices = facts.BasePrices.ToLookup(price => price.ProductId, price => price.Amount);
-            breaks = facts.QuantityBreaks.GroupBy(entry => entry.ProductId).ToDictionary(group => group.Key,
-                group => (IReadOnlyList<QuantityBreak>)[.. group.Select(entry => new QuantityBreak(entry.FromQuantity, entry.Price))]);
-            Dictionary<Guid, PriceTier> tiers = Tiers(facts);
-            tiersByCustomer = facts.CustomerTiers.Where(held => tiers.ContainsKey(held.TierId))
-                .ToLookup(held => held.CustomerId, held => tiers[held.TierId]);
-        }
-
-        public bool CustomerOf(Guid locationId, out Guid customerId) => customers.TryGetValue(locationId, out customerId);
-
-        public bool Holds(Guid productId) => products.ContainsKey(productId);
-
-        public bool Holds(Guid productId, string productCode, string unit) =>
-            products.TryGetValue(productId, out ServedProduct? product)
-            && string.Equals(product.Code, productCode, StringComparison.Ordinal)
-            && string.Equals(product.Unit, unit, StringComparison.Ordinal);
-
-        // Whether the engine, given this snapshot's pricing, offers the line's price at its quantity under any list price the
-        // snapshot holds for the product, or at a break the quantity reaches. The tablet keeps a captured price when more is
-        // added to a line (WI-064 D6), so a lower break than the one now reached still counts.
-        public bool Offers(Guid customerId, OrderLine line)
-        {
-            if (!products.TryGetValue(line.ProductId, out ServedProduct? product)) return false;
-            breaks.TryGetValue(line.ProductId, out IReadOnlyList<QuantityBreak>? productBreaks);
-            if (productBreaks?.Any(entry => entry.FromQuantity <= line.Quantity && entry.Price == line.Price.Amount) == true) return true;
-            PriceTier[] held = [.. tiersByCustomer[customerId]];
-            decimal?[] lists = [null, .. listPrices[line.ProductId].Distinct().Select(amount => (decimal?)amount)];
-            return lists.Any(list => PriceResolver.Resolve(
-                    new PricedProduct(line.ProductId, product.Unit, list is decimal amount ? [new DatedPrice(day, amount)] : [], productBreaks),
-                    held, line.Quantity, day)
-                ?.Candidates.Any(candidate => candidate.Amount == line.Price.Amount) == true);
-        }
-
-        // The same reading of the snapshot's tiers as the tablet's (SnapshotStore.ReadLocationPrices).
-        private static Dictionary<Guid, PriceTier> Tiers(ServedSnapshotFacts facts)
-        {
-            ILookup<Guid, SnapshotPriceTierTerm> terms = facts.PriceTierTerms.ToLookup(term => term.TierId);
-            return facts.PriceTiers.ToDictionary(tier => tier.Id, tier => tier.Shape == SnapshotTierShapes.PriceList
-                ? (PriceTier)new PriceListTier(tier.Name, terms[tier.Id].Where(term => term.FixedPrice is not null)
-                    .ToDictionary(term => term.ProductId, term => term.FixedPrice!.Value))
-                : new PercentageTier(tier.Name, tier.PercentOff ?? 0m,
-                    terms[tier.Id].ToDictionary(term => term.ProductId, term => new TierOverride(term.PercentOff, term.FixedPrice))));
         }
     }
 }
