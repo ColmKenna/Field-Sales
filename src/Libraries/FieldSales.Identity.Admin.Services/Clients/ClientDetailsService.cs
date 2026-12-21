@@ -1,6 +1,9 @@
+using System.Data;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.Validation;
 using FieldSales.Identity.Services.AuditLogs;
+using FieldSales.Identity.Services.Persistence;
+using FieldSales.Identity.Services.Validation;
 using Microsoft.EntityFrameworkCore;
 using Client = Duende.IdentityServer.EntityFramework.Entities.Client;
 
@@ -30,6 +33,101 @@ public sealed partial class ClientDetailsService(
 
     private readonly ConfigurationDbContext configurationDbContext = configurationDbContext;
     private readonly TimeProvider timeProvider = timeProvider;
+
+    private async Task<TResult> DenyAsync<TResult>(
+        AuditAction action,
+        AuditReasonCode reasonCode,
+        string targetId,
+        string targetName,
+        string details,
+        TResult result,
+        CancellationToken cancellationToken)
+    {
+        await audit.DeniedAsync(action, reasonCode, targetId, targetName, details, cancellationToken);
+        return result;
+    }
+
+    private readonly record struct SerializableMutationOutcome<TResult>(
+        TResult Result,
+        bool Succeeded,
+        AuditReasonCode? DenialReason,
+        string AuditDetails)
+    {
+        public static SerializableMutationOutcome<TResult> Commit(TResult result, string auditDetails) =>
+            new(result, true, null, auditDetails);
+
+        public static SerializableMutationOutcome<TResult> Deny(
+            TResult result,
+            AuditReasonCode reasonCode,
+            string auditDetails) =>
+            new(result, false, reasonCode, auditDetails);
+    }
+
+    private static SerializableMutationOutcome<AdminMutationResult> DenyMutationOutcome(
+        AdminMutationResult outcome,
+        string fallbackDetails) =>
+        SerializableMutationOutcome<AdminMutationResult>.Deny(
+            outcome,
+            outcome.Status == AdminMutationStatus.NotFound
+                ? AuditReasonCode.NotFound
+                : AuditReasonCode.ValidationFailed,
+            outcome.ErrorMessage ?? fallbackDetails);
+
+    private async Task<TResult> RunSerializableClientMutationAsync<TResult>(
+        AuditAction action,
+        string clientId,
+        AuditOperation audit,
+        Func<Task<Client?>> loadClient,
+        Func<SerializableMutationOutcome<TResult>> notFoundOutcome,
+        Func<Client, string, Task<SerializableMutationOutcome<TResult>>> mutate,
+        CancellationToken cancellationToken)
+    {
+        audit.TargetName = clientId;
+
+        var (outcome, targetName) = await IdentityTransactions.RunAsync(
+            configurationDbContext,
+            IsolationLevel.Serializable,
+            async transaction =>
+            {
+                string attemptTargetName = clientId;
+                audit.TargetName = attemptTargetName;
+
+                Client? client = await loadClient();
+                if (client is null)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return (Outcome: notFoundOutcome(), TargetName: attemptTargetName);
+                }
+
+                attemptTargetName = client.ClientName ?? clientId;
+                audit.TargetName = attemptTargetName;
+
+                SerializableMutationOutcome<TResult> mutationOutcome = await mutate(client, attemptTargetName);
+                if (!mutationOutcome.Succeeded)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return (Outcome: mutationOutcome, TargetName: attemptTargetName);
+                }
+
+                await configurationDbContext.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return (Outcome: mutationOutcome, TargetName: attemptTargetName);
+            },
+            cancellationToken);
+
+        if (!outcome.Succeeded)
+            return await DenyAsync(
+                action,
+                outcome.DenialReason!.Value,
+                clientId,
+                targetName,
+                outcome.AuditDetails,
+                outcome.Result,
+                cancellationToken);
+
+        await this.audit.SucceededAsync(action, clientId, targetName, outcome.AuditDetails, cancellationToken);
+        return outcome.Result;
+    }
 
     private async Task<Client?> LoadCompleteClientAsync(
         string clientId,

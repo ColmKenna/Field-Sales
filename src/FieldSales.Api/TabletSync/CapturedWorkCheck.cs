@@ -77,39 +77,17 @@ public sealed class CapturedWorkCheck(ServedSnapshots served, TabletSnapshotBuil
     private sealed class Snapshots(ServedSnapshots served, TabletSnapshotBuilder builder, string repSubject)
     {
         private readonly Dictionary<DateTimeOffset, SnapshotView> read = [];
-        private ServedSnapshotFacts? currentFacts;
         private SnapshotView? current;
 
         public async Task<SnapshotView> ReadAsync(DateTimeOffset builtUtc, CancellationToken ct)
         {
             if (read.TryGetValue(builtUtc, out SnapshotView? known)) return known;
-            SnapshotView view;
-            if (await served.ReadAsync(repSubject, builtUtc, ct) is { } facts)
-            {
-                if (facts.ServedProducts is null)
-                {
-                    // Legacy served snapshot rows recorded only product GUIDs; look up canonical Code and Unit from the rep's
-                    // current snapshot for products that were in the legacy snapshot, failing closed if missing or mismatched.
-                    ServedSnapshotFacts fallback = await CurrentFactsAsync(ct);
-                    Dictionary<Guid, ServedProduct> currentById = (fallback.ServedProducts ?? []).ToDictionary(product => product.Id);
-                    ServedProduct[] resolved = [.. (facts.Products ?? []).Where(currentById.ContainsKey).Select(id => currentById[id])];
-                    view = new SnapshotView(facts with { ServedProducts = resolved });
-                }
-                else
-                {
-                    view = new SnapshotView(facts);
-                }
-            }
-            else
-            {
-                view = current ??= new SnapshotView(await CurrentFactsAsync(ct));
-            }
+            SnapshotView view = await served.ReadAsync(repSubject, builtUtc, ct) is { } facts
+                ? new SnapshotView(facts)
+                : current ??= new SnapshotView(ServedSnapshotFacts.From(await builder.BuildAsync(repSubject, ct)));
             read[builtUtc] = view;
             return view;
         }
-
-        private async Task<ServedSnapshotFacts> CurrentFactsAsync(CancellationToken ct) =>
-            currentFacts ??= ServedSnapshotFacts.From(await builder.BuildAsync(repSubject, ct));
     }
 
     // One snapshot's facts, indexed for the checks.

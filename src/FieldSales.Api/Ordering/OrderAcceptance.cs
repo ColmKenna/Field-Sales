@@ -18,7 +18,7 @@ public sealed record OrderAcceptanceRun(int Scheduled, int Accepted, int Already
 /// here first, by the same check. Anything the check would have refused or held at receipt holds it for head office instead of
 /// releasing it to the warehouse: it was already received, so it can't be refused.</para>
 /// </remarks>
-public sealed class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cutOffs, OrderAcceptanceRecords records, ICapturedWorkCheck check,
+public sealed partial class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cutOffs, OrderAcceptanceRecords records, ICapturedWorkCheck check,
     TimeProvider clock, ILogger<OrderAcceptance> logger)
 {
     private enum Outcome { Accepted, AlreadyDone, Held }
@@ -31,7 +31,7 @@ public sealed class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cu
         DateTimeOffset next = cutOffs.NextAfter(now);
         int scheduled = await db.Orders.Where(order => order.Status == OrderLifecycleStatus.Pending && order.DueUtc == null)
             .ExecuteUpdateAsync(set => set.SetProperty(order => order.DueUtc, next), ct);
-        if (scheduled > 0) logger.LogInformation("{Count} Pending orders without a cut-off were given {CutOffUtc}.", scheduled, next);
+        if (scheduled > 0) LogOrdersScheduled(logger, scheduled, next);
 
         List<Guid> due = await db.Orders.AsNoTracking()
             .Where(order => order.Status == OrderLifecycleStatus.Pending && order.DueUtc <= now)
@@ -51,13 +51,12 @@ public sealed class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cu
             catch (Exception error) when (error is not OperationCanceledException)
             {
                 failed++;
-                logger.LogError(error, "Order {OrderId} could not be accepted at its cut-off and stays Pending.", id);
+                LogOrderAcceptanceFailed(logger, error, id);
             }
             finally { db.ChangeTracker.Clear(); }
         }
         if (due.Count > 0)
-            logger.LogInformation("Acceptance at {RunUtc}: {Accepted} accepted, {AlreadyAccepted} already accepted, {Held} held by the upload check, {Failed} failed.",
-                now, accepted, already, held, failed);
+            LogAcceptanceRunSummary(logger, now, accepted, already, held, failed);
         return new OrderAcceptanceRun(scheduled, accepted, already, failed, held);
     }
 
@@ -91,11 +90,9 @@ public sealed class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cu
             return Outcome.AlreadyDone; // Another run accepted it first.
         }
         if (release is null)
-            logger.LogInformation("Order {OrderId} accepted at {AcceptedUtc} for its {CutOffUtc} cut-off with every line removed; nothing is sent.",
-                id, order.AcceptedUtc, order.DueUtc);
+            LogOrderAcceptedAllLinesRemoved(logger, id, order.AcceptedUtc, order.DueUtc);
         else
-            logger.LogInformation("Order {OrderId} accepted at {AcceptedUtc} for its {CutOffUtc} cut-off; release {ReleaseId} is waiting to be sent.",
-                id, order.AcceptedUtc, order.DueUtc, release.Id);
+            LogOrderAcceptedWithRelease(logger, id, order.AcceptedUtc, order.DueUtc, release.Id);
         return Outcome.Accepted;
     }
 
@@ -118,8 +115,25 @@ public sealed class OrderAcceptance(OrderingDbContext db, OrderCutOffSchedule cu
         {
             return Outcome.AlreadyDone; // Another run decided it first.
         }
-        logger.LogWarning("Order {OrderId}, received before uploads were checked, was held at its {CutOffUtc} cut-off: {Detail}",
-            order.Id, order.DueUtc, verdict.Detail);
+        LogOrderHeldAtCutOff(logger, order.Id, order.DueUtc, verdict.Detail);
         return Outcome.Held;
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} Pending orders without a cut-off were given {CutOffUtc}.")]
+    private static partial void LogOrdersScheduled(ILogger logger, int count, DateTimeOffset cutOffUtc);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Order {OrderId} could not be accepted at its cut-off and stays Pending.")]
+    private static partial void LogOrderAcceptanceFailed(ILogger logger, Exception error, Guid orderId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Acceptance at {RunUtc}: {Accepted} accepted, {AlreadyAccepted} already accepted, {Held} held by the upload check, {Failed} failed.")]
+    private static partial void LogAcceptanceRunSummary(ILogger logger, DateTimeOffset runUtc, int accepted, int alreadyAccepted, int held, int failed);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Order {OrderId} accepted at {AcceptedUtc} for its {CutOffUtc} cut-off with every line removed; nothing is sent.")]
+    private static partial void LogOrderAcceptedAllLinesRemoved(ILogger logger, Guid orderId, DateTimeOffset? acceptedUtc, DateTimeOffset? cutOffUtc);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Order {OrderId} accepted at {AcceptedUtc} for its {CutOffUtc} cut-off; release {ReleaseId} is waiting to be sent.")]
+    private static partial void LogOrderAcceptedWithRelease(ILogger logger, Guid orderId, DateTimeOffset? acceptedUtc, DateTimeOffset? cutOffUtc, Guid releaseId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Order {OrderId}, received before uploads were checked, was held at its {CutOffUtc} cut-off: {Detail}")]
+    private static partial void LogOrderHeldAtCutOff(ILogger logger, Guid orderId, DateTimeOffset? cutOffUtc, string? detail);
 }

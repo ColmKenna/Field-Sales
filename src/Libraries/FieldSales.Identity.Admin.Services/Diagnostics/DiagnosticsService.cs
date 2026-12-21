@@ -7,7 +7,7 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace FieldSales.Identity.Services.Diagnostics;
 
-public sealed class DiagnosticsService(
+public sealed partial class DiagnosticsService(
     IIdentityDiagnosticsStore identityStore,
     ConfigurationDbContext configurationDbContext,
     PersistedGrantDbContext persistedGrantDbContext,
@@ -54,7 +54,7 @@ public sealed class DiagnosticsService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed to load signing credentials from key material service.");
+            LogSigningCredentialsLoadFailed(logger, ex);
             model.SigningKeyId = "(error)";
             model.SigningAlgorithm = "(error)";
         }
@@ -77,7 +77,7 @@ public sealed class DiagnosticsService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed to load validation keys from key material service.");
+            LogValidationKeysLoadFailed(logger, ex);
             return [];
         }
     }
@@ -90,7 +90,7 @@ public sealed class DiagnosticsService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed to query reserved claim holders.");
+            LogReservedClaimHoldersQueryFailed(logger, ex);
             return [];
         }
     }
@@ -141,7 +141,7 @@ public sealed class DiagnosticsService(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Exception occurred while checking connectivity for store '{StoreName}'.", name);
+            LogStoreConnectivityCheckFailed(logger, ex, name);
             return new StoreHealthStatus
             {
                 Name = name,
@@ -150,4 +150,16 @@ public sealed class DiagnosticsService(
             };
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to load signing credentials from key material service.")]
+    private static partial void LogSigningCredentialsLoadFailed(ILogger logger, Exception ex);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to load validation keys from key material service.")]
+    private static partial void LogValidationKeysLoadFailed(ILogger logger, Exception ex);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Failed to query reserved claim holders.")]
+    private static partial void LogReservedClaimHoldersQueryFailed(ILogger logger, Exception ex);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Exception occurred while checking connectivity for store '{StoreName}'.")]
+    private static partial void LogStoreConnectivityCheckFailed(ILogger logger, Exception ex, string storeName);
 }

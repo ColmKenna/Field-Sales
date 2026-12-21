@@ -3,7 +3,7 @@ using FieldSales.StaffAccess;
 namespace FieldSales.Api;
 
 /// <summary>Staff display names for subjects stored on records (order reps and deciders, WI-076's availability changer).</summary>
-internal static class StaffNames
+internal static partial class StaffNames
 {
     /// <summary>Each person's display name from the staff directory, read with the caller's token; someone the directory doesn't
     /// know reads as their subject. Empty when the directory can't be read.</summary>
@@ -24,10 +24,13 @@ internal static class StaffNames
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested) // A timeout is an outage.
         {
-            logger.LogWarning(exception, "Staff names could not be read from the staff directory.");
+            LogStaffNamesUnavailable(logger, exception);
             return null;
         }
         foreach (string subject in valid) names.TryAdd(subject, subject);
         return names;
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Staff names could not be read from the staff directory.")]
+    private static partial void LogStaffNamesUnavailable(ILogger logger, Exception exception);
 }

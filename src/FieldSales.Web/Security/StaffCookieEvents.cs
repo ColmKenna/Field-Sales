@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 
 namespace FieldSales.Web.Security;
 
-public sealed class StaffCookieEvents(
+public sealed partial class StaffCookieEvents(
     IHttpClientFactory clients,
     IConfiguration configuration,
     TimeProvider timeProvider,
@@ -64,7 +64,7 @@ public sealed class StaffCookieEvents(
         catch (Exception exception) when (exception is not OperationCanceledException
                                           || !context.HttpContext.RequestAborted.IsCancellationRequested)
         {
-            logger.LogWarning(exception, "Current staff roles could not be checked.");
+            LogStaffRolesLookupFailed(logger, exception);
             MarkUnavailable(context);
             return;
         }
@@ -141,8 +141,7 @@ public sealed class StaffCookieEvents(
             if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized) return RefreshOutcome.Rejected;
             if (!response.IsSuccessStatusCode)
             {
-                logger.LogWarning("The staff access token could not be refreshed: the identity host answered {Status}.",
-                    (int)response.StatusCode);
+                LogStaffTokenRefreshUnexpectedStatus(logger, (int)response.StatusCode);
                 return RefreshOutcome.Unavailable;
             }
 
@@ -150,7 +149,7 @@ public sealed class StaffCookieEvents(
         }
         catch (Exception exception) when (StaffApiTransport.IsOutage(exception, cancellationToken) || exception is JsonException)
         {
-            logger.LogWarning(exception, "The staff access token could not be refreshed.");
+            LogStaffTokenRefreshFailed(logger, exception);
             return RefreshOutcome.Unavailable;
         }
     }
@@ -166,7 +165,7 @@ public sealed class StaffCookieEvents(
             || !expiresIn.TryGetInt32(out int seconds)
             || seconds <= 0)
         {
-            logger.LogWarning("The staff access token could not be refreshed: the identity host's reply was incomplete.");
+            LogStaffTokenRefreshIncompleteReply(logger);
             return RefreshOutcome.Unavailable;
         }
 
@@ -191,4 +190,16 @@ public sealed class StaffCookieEvents(
         context.RejectPrincipal();
         await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Current staff roles could not be checked.")]
+    private static partial void LogStaffRolesLookupFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The staff access token could not be refreshed: the identity host answered {Status}.")]
+    private static partial void LogStaffTokenRefreshUnexpectedStatus(ILogger logger, int status);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The staff access token could not be refreshed.")]
+    private static partial void LogStaffTokenRefreshFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The staff access token could not be refreshed: the identity host's reply was incomplete.")]
+    private static partial void LogStaffTokenRefreshIncompleteReply(ILogger logger);
 }

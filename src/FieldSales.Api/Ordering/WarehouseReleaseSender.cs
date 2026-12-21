@@ -12,7 +12,7 @@ public sealed record WarehouseReleaseRun(int Confirmed, int Retrying, int Reject
 /// release id turns that into the original confirmation. Nothing is ever lost silently: every attempt is in the release log,
 /// a transient failure is retried on its schedule, and a refusal waits for Operations.
 /// </remarks>
-public sealed class WarehouseReleaseSender(OrderingDbContext db, WarehouseReleaseClient warehouse, TimeProvider clock,
+public sealed partial class WarehouseReleaseSender(OrderingDbContext db, WarehouseReleaseClient warehouse, TimeProvider clock,
     ILogger<WarehouseReleaseSender> logger)
 {
     /// <summary>How long a claimed attempt may take before another sender may try the release again. Longer than any
@@ -42,7 +42,7 @@ public sealed class WarehouseReleaseSender(OrderingDbContext db, WarehouseReleas
             catch (Exception error) when (error is not OperationCanceledException)
             {
                 // The claim runs out and the release is tried again under the same id.
-                logger.LogError(error, "Release {ReleaseId} could not be sent or recorded; it will be tried again.", candidate.Id);
+                LogReleaseSendOrRecordFailed(logger, error, candidate.Id);
             }
             finally { db.ChangeTracker.Clear(); }
         }
@@ -71,17 +71,26 @@ public sealed class WarehouseReleaseSender(OrderingDbContext db, WarehouseReleas
         switch (result.Outcome)
         {
             case WarehouseSendOutcome.Confirmed:
-                logger.LogInformation("Release {ReleaseId} of order {OrderId} confirmed by the warehouse as {WarehouseReference}.",
-                    request.Id, request.OrderId, request.WarehouseReference);
+                LogReleaseConfirmed(logger, request.Id, request.OrderId, request.WarehouseReference);
                 break;
             case WarehouseSendOutcome.Transient:
-                logger.LogWarning("Release {ReleaseId} of order {OrderId} failed on attempt {Attempt} and will be retried at {NextAttemptUtc}: {Failure}",
-                    request.Id, request.OrderId, request.Attempts, request.NextAttemptUtc, request.LastFailure);
+                LogReleaseRetrying(logger, request.Id, request.OrderId, request.Attempts, request.NextAttemptUtc, request.LastFailure);
                 break;
             default:
-                logger.LogError("Release {ReleaseId} of order {OrderId} was refused by the warehouse and needs Operations: {Failure}",
-                    request.Id, request.OrderId, request.LastFailure);
+                LogReleaseRefused(logger, request.Id, request.OrderId, request.LastFailure);
                 break;
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Release {ReleaseId} could not be sent or recorded; it will be tried again.")]
+    private static partial void LogReleaseSendOrRecordFailed(ILogger logger, Exception error, Guid releaseId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Release {ReleaseId} of order {OrderId} confirmed by the warehouse as {WarehouseReference}.")]
+    private static partial void LogReleaseConfirmed(ILogger logger, Guid releaseId, Guid orderId, string? warehouseReference);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Release {ReleaseId} of order {OrderId} failed on attempt {Attempt} and will be retried at {NextAttemptUtc}: {Failure}")]
+    private static partial void LogReleaseRetrying(ILogger logger, Guid releaseId, Guid orderId, int attempt, DateTimeOffset nextAttemptUtc, string? failure);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Release {ReleaseId} of order {OrderId} was refused by the warehouse and needs Operations: {Failure}")]
+    private static partial void LogReleaseRefused(ILogger logger, Guid releaseId, Guid orderId, string? failure);
 }

@@ -1,6 +1,3 @@
-using System.Net;
-using FieldSales.Web.Security;
-
 namespace FieldSales.Web.Catalogue;
 
 public enum SetProductClassificationStatus { Saved, Invalid, Missing, Unavailable }
@@ -14,14 +11,8 @@ public sealed partial class CatalogueApiClient
     {
         using var response = await SendAsync(HttpMethod.Put, $"/catalogue/products/{id}/classification",
             classification, cancellationToken);
-        if (response.IsSuccessStatusCode) return new(SetProductClassificationStatus.Saved);
-        if (response.StatusCode == HttpStatusCode.NotFound) return new(SetProductClassificationStatus.Missing);
-        if (StaffApiTransport.IsRefusal(response.StatusCode))
-        {
-            var errors = await ReadErrorsAsync(response, cancellationToken);
-            return errors is null ? new(SetProductClassificationStatus.Unavailable)
-                : new(SetProductClassificationStatus.Invalid, errors);
-        }
-        return new(SetProductClassificationStatus.Unavailable);
+        return await MapSaveResultAsync<SetProductClassificationResult>(response, cancellationToken, new(SetProductClassificationStatus.Saved),
+            new(SetProductClassificationStatus.Unavailable), errors => new(SetProductClassificationStatus.Invalid, errors),
+            new(SetProductClassificationStatus.Missing));
     }
 }
