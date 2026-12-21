@@ -67,15 +67,15 @@ public sealed class CoverageOwnershipReader(DirectoryDbContext db)
 
     public async Task<EffectiveOwner?> ResolveAsync(Location location, CancellationToken ct, string townField = "TownId")
     {
+        // Preflight runs before the write transaction; retirement may win after
+        // the form's Town validation. Preserve the existing validation response.
         var path = await (from town in db.Towns.AsNoTracking()
             where town.Id == location.TownId
             join county in db.Counties on town.CountyId equals county.Id
             join region in db.Regions on county.RegionId equals region.Id
             select new LocationOwnershipPath(location.Id, location.Name, town.Id, town.Name,
-                county.Id, county.Name, region.Id, region.Name)).SingleOrDefaultAsync(ct);
-        // Preflight runs before the write transaction; retirement may win after
-        // the form's Town validation. Preserve the existing validation response.
-        if (path is null) throw new CustomerDirectoryValidationException(townField, "Choose a town");
+                county.Id, county.Name, region.Id, region.Name)).SingleOrDefaultAsync(ct)
+            ?? throw new CustomerDirectoryValidationException(townField, "Choose a town");
         var assignments = await db.TerritoryAssignments.AsNoTracking().Where(assignment =>
             assignment.LocationId == path.LocationId || assignment.TownId == path.TownId
             || assignment.CountyId == path.CountyId || assignment.RegionId == path.RegionId).ToArrayAsync(ct);

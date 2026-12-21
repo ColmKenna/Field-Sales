@@ -89,5 +89,5 @@ dotnet_naming_style.camel_case_style.capitalization = camel_case
 # ==========================================
 
 # Target any file inside a 'Migrations' or 'Generated' folder, anywhere in the project
-[**/{Migrations,Generated}/**/*.cs]
+[**/{Migrations,Generated}/**.cs]
 generated_code = true
