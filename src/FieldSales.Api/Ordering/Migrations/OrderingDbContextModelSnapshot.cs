@@ -435,6 +435,8 @@ namespace FieldSales.Api.Ordering.Migrations
 
                     b.HasKey("CallId", "ProductId");
 
+                    b.HasIndex("ProductId", "Count");
+
                     b.ToTable("ReceivedCallStockEntries", null, t =>
                         {
                             t.HasCheckConstraint("CK_ReceivedCallStockEntries_Entry", "[ProductId] <> '00000000-0000-0000-0000-000000000000' AND LEN([Unit]) > 0 AND ([Count] IS NULL OR [Count] >= 0)");
@@ -532,6 +534,8 @@ namespace FieldSales.Api.Ordering.Migrations
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("EffectiveDateUtc", "Status"), new[] { "LocationId", "CapturingRep", "ReceivedUtc", "DueUtc" });
 
                     b.HasIndex("LocationId", "TakenOn");
+
+                    b.HasIndex("Status", "AcceptedUtc");
 
                     b.HasIndex("Status", "DueUtc");
 
