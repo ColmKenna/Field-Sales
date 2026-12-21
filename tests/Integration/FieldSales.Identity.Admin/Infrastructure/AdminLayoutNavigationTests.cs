@@ -57,6 +57,7 @@ public class AdminLayoutNavigationTests : IClassFixture<AdminWebFactory>
         Assert.Equal("page", document.QuerySelector("#crumbs .current")?.GetAttribute("aria-current"));
         Assert.All(document.QuerySelectorAll("#crumbs .sep"), separator => Assert.Equal("true", separator.GetAttribute("aria-hidden")));
         IElement burger = document.QuerySelector("#burger")!;
+        Assert.Equal("button", burger.GetAttribute("type"));
         Assert.Equal("sidebar", burger.GetAttribute("aria-controls"));
         Assert.Equal("true", burger.GetAttribute("aria-expanded"));
     }
