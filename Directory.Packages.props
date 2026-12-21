@@ -11,7 +11,6 @@
     <PackageVersion Include="coverlet.collector" Version="6.0.4" />
     <PackageVersion Include="Duende.IdentityServer.AspNetIdentity" Version="8.0.5" />
     <PackageVersion Include="Duende.IdentityServer.EntityFramework" Version="8.0.5" />
-    <PackageVersion Include="FluentAssertions" Version="8.10.0" />
     <PackageVersion Include="MessagePack" Version="2.5.307" />
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.10" />
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.10" />
