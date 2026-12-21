@@ -35,6 +35,9 @@ builder.Services.AddScoped<RestrictionPermissionWriter>();
 builder.Services.AddScoped<RestrictionPermissionStore>();
 builder.Services.AddScoped<RestrictionPermissionCohortStore>();
 builder.Services.AddScoped<ReportingLineStore>();
+builder.Services.AddScoped<IDirectorySnapshotReader, DirectorySnapshotReader>();
+builder.Services.AddScoped<ICatalogueSnapshotReader, CatalogueSnapshotReader>();
+builder.Services.AddScoped<IOrderingSnapshotReader, OrderingSnapshotReader>();
 builder.Services.AddScoped<TabletSnapshotBuilder>();
 builder.Services.AddOptions<TabletSnapshotOptions>().Bind(builder.Configuration.GetSection(TabletSnapshotOptions.Section))
     .ValidateDataAnnotations().ValidateOnStart();
@@ -72,17 +75,15 @@ builder.Services.AddOptions<WarehouseReleaseOptions>().Bind(builder.Configuratio
     .Validate(options => options.IsComplete,
         $"{WarehouseReleaseOptions.Section} needs an https BaseAddress and an ApiKey from the secret store when it is Enabled.")
     .ValidateOnStart();
-// The ServiceDefaults resilience handler is removed: retries follow the release's own schedule, always
+// Omits AddSafeReadResilience() by design: retries follow the release's own schedule, always
 // with the same release id and body, and one attempt is bounded by the configured timeout alone.
-#pragma warning disable EXTEXP0001
 builder.Services.AddHttpClient<WarehouseReleaseClient>((services, http) =>
 {
     WarehouseReleaseOptions warehouse = services.GetRequiredService<IOptions<WarehouseReleaseOptions>>().Value;
     if (Uri.TryCreate(warehouse.BaseAddress, UriKind.Absolute, out Uri? address))
         http.BaseAddress = address.AbsoluteUri.EndsWith('/') ? address : new Uri(address.AbsoluteUri + "/");
     http.Timeout = TimeSpan.FromSeconds(warehouse.TimeoutSeconds);
-}).RemoveAllResilienceHandlers();
-#pragma warning restore EXTEXP0001
+});
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddLocationCoordinates(builder.Configuration);
 builder.Services.AddScoped<ContactStore>();

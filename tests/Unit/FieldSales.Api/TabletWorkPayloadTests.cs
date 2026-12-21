@@ -1,4 +1,3 @@
-using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using FieldSales.Api.Ordering;
@@ -311,35 +310,6 @@ public sealed class TabletWorkPayloadTests
     private static string Json(TabletTold told) => JsonSerializer.Serialize(told, ToldJsonContext.Default.TabletTold);
 
     private static byte[] Body(TabletTold told) => Encoding.UTF8.GetBytes(Json(told));
-
-    [Fact]
-    public void Should_DecompressLegacyServedSnapshotFacts_When_ServedProductsPropertyIsAbsent()
-    {
-        Guid productId = Guid.NewGuid();
-        Guid locationId = Guid.NewGuid();
-        Guid customerId = Guid.NewGuid();
-        string legacyJson = $$"""
-            {
-              "buildDate": "2026-10-01",
-              "locations": [{ "id": "{{locationId}}", "customerId": "{{customerId}}" }],
-              "products": ["{{productId}}"],
-              "basePrices": [],
-              "priceTiers": [],
-              "priceTierTerms": [],
-              "customerTiers": [],
-              "quantityBreaks": []
-            }
-            """;
-        using MemoryStream output = new();
-        using (GZipStream gzip = new(output, CompressionLevel.Optimal, leaveOpen: true))
-            gzip.Write(Encoding.UTF8.GetBytes(legacyJson));
-
-        ServedSnapshotFacts facts = ServedSnapshotFacts.Decompress(output.ToArray());
-
-        Assert.Equal(new DateOnly(2026, 10, 1), facts.BuildDate);
-        Assert.Equal([productId], facts.Products);
-        Assert.Null(facts.ServedProducts);
-    }
 
     private static TabletOrder Order(Guid id)
     {

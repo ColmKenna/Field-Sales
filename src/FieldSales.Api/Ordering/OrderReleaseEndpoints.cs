@@ -7,7 +7,7 @@ namespace FieldSales.Api.Ordering;
 
 /// <summary>Head office's view of releases to the warehouse that aren't confirmed (T-7.1.1): list them, refused ones first,
 /// and send a refused one again under the same release id once its cause is corrected. Head Office Users only.</summary>
-public static class OrderReleaseEndpoints
+public static partial class OrderReleaseEndpoints
 {
     public const string Policy = "HeadOfficeOrdering";
 
@@ -39,10 +39,13 @@ public static class OrderReleaseEndpoints
         db.ReleaseLog.Add(request.Replay(clock.GetUtcNow(), actor));
         try { await db.SaveChangesAsync(cancellationToken); }
         catch (DbUpdateConcurrencyException) { return NotRefused(); } // Replayed by someone else a moment ago.
-        logger.LogInformation("Release {ReleaseId} of order {OrderId} replayed by {Actor}.", request.Id, request.OrderId, actor);
+        LogReleaseReplayed(logger, request.Id, request.OrderId, actor);
         return Results.NoContent();
     }
 
     private static IResult NotRefused() =>
         Results.Problem("Only a release the warehouse refused can be sent again.", statusCode: StatusCodes.Status409Conflict);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Release {ReleaseId} of order {OrderId} replayed by {Actor}.")]
+    private static partial void LogReleaseReplayed(ILogger logger, Guid releaseId, Guid orderId, string actor);
 }

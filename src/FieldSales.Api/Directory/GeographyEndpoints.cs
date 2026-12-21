@@ -2,7 +2,6 @@ using System.Text;
 using FieldSales.Api.Catalogue;
 using FieldSales.Directory.Contracts;
 using FieldSales.ReferenceData;
-using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 
@@ -85,10 +84,7 @@ public static class GeographyEndpoints
         {
             T? entity = await db.Set<T>().SingleOrDefaultAsync(item => item.Id == id, ct);
             if (entity is null) return Results.NotFound();
-            byte[] version;
-            try { version = Convert.FromBase64String(request.Version ?? string.Empty); }
-            catch (FormatException) { throw new GeographyValidationException("Reload this page before renaming."); }
-            if (version.Length != 8) throw new GeographyValidationException("Reload this page before renaming.");
+            byte[] version = RowVersionToken.Parse(request.Version, () => new GeographyValidationException("Reload this page before renaming."));
             db.Entry(entity).Property(item => item.Version).OriginalValue = version;
             entity.Rename(request.Name!);
             // Even an unchanged name must check the submitted version.
@@ -123,7 +119,7 @@ public static class GeographyEndpoints
         catch (DbUpdateException exception) when (SqlServerErrors.IsUniqueViolation(exception))
         { return Results.Conflict(new GeographyError("A name like this already exists here. No changes were saved.")); }
         // EF can wrap deadlocks in InvalidOperationException when a provider has no retry policy.
-        catch (Exception exception) when (exception.GetBaseException() is SqlException { Number: 547 or 1205 })
+        catch (Exception exception) when (SqlServerErrors.IsReferenceOrDeadlockConflict(exception))
         { return RetirementConflict(); }
     }
 

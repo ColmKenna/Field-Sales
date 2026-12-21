@@ -25,7 +25,7 @@ public sealed record OrderDespatchState(OrderLifecycleStatus Status, DateOnly? A
 /// <see cref="OrderDespatchOutcome.Changed"/> so the person sees the order as it is now. So a line's outstanding quantity never
 /// goes below zero and always agrees with its history. A warehouse feed would record through <see cref="RecordAsync"/> too.
 /// </remarks>
-public sealed class OrderDespatches(OrderingDbContext db, OrderCutOffSchedule schedule, TimeProvider clock, ILogger<OrderDespatches> logger)
+public sealed partial class OrderDespatches(OrderingDbContext db, OrderCutOffSchedule schedule, TimeProvider clock, ILogger<OrderDespatches> logger)
 {
     /// <summary>The order's despatch state, or empty for an unknown order.</summary>
     public async Task<OrderDespatchState?> ReadAsync(Guid id, CancellationToken ct)
@@ -68,7 +68,7 @@ public sealed class OrderDespatches(OrderingDbContext db, OrderCutOffSchedule sc
             {
                 return OrderDespatchResult.Of(OrderDespatchOutcome.Changed); // Another despatch for this order was saved first.
             }
-            logger.LogInformation("Despatch {Number} recorded against order {OrderId} by {Actor}.", last + 1, id, recordedBy);
+            LogDespatchRecorded(logger, last + 1, id, recordedBy);
             return OrderDespatchResult.Of(OrderDespatchOutcome.Made);
         }
         finally { db.ChangeTracker.Clear(); }
@@ -79,4 +79,7 @@ public sealed class OrderDespatches(OrderingDbContext db, OrderCutOffSchedule sc
 
     private static IReadOnlyList<OrderLine> Lines(string body) =>
         JsonSerializer.Deserialize(body, OrderJsonContext.Default.TabletOrder)?.Lines ?? [];
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Despatch {Number} recorded against order {OrderId} by {Actor}.")]
+    private static partial void LogDespatchRecorded(ILogger logger, int number, Guid orderId, string actor);
 }

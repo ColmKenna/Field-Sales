@@ -13,7 +13,7 @@ public enum OrderDecisionOutcome { Made, Missing, NotAllowed, Changed }
 /// order's status is a concurrency token, so a decision and the acceptance job can't both move the same Pending order: the
 /// second save fails, and a hold that succeeded can never be followed by an acceptance at the cut-off.
 /// </remarks>
-public sealed class OrderDecisions(OrderingDbContext db, OrderAcceptanceRecords records, TimeProvider clock, ILogger<OrderDecisions> logger)
+public sealed partial class OrderDecisions(OrderingDbContext db, OrderAcceptanceRecords records, TimeProvider clock, ILogger<OrderDecisions> logger)
 {
     public Task<OrderDecisionOutcome> HoldAsync(Guid id, string note, string actor, CancellationToken ct) =>
         DecideAsync(id, OrderLifecycleStatus.Pending, actor, (order, now) => order.Hold(note, actor, now), ct);
@@ -63,9 +63,12 @@ public sealed class OrderDecisions(OrderingDbContext db, OrderAcceptanceRecords 
             {
                 return OrderDecisionOutcome.Changed; // The cut-off or another person moved the order first.
             }
-            logger.LogInformation("Order {OrderId} moved from {From} to {To} by {Actor}.", id, before, order.Status, actor);
+            LogOrderDecisionMade(logger, id, before, order.Status, actor);
             return OrderDecisionOutcome.Made;
         }
         finally { db.ChangeTracker.Clear(); }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Order {OrderId} moved from {From} to {To} by {Actor}.")]
+    private static partial void LogOrderDecisionMade(ILogger logger, Guid orderId, OrderLifecycleStatus from, OrderLifecycleStatus to, string actor);
 }

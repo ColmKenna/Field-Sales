@@ -1,6 +1,3 @@
-using System.Net;
-using FieldSales.Web.Security;
-
 namespace FieldSales.Web.Catalogue;
 
 public enum SaveQuantityBreaksStatus { Saved, Invalid, Missing, Unavailable }
@@ -16,12 +13,8 @@ public sealed partial class CatalogueApiClient
     {
         using HttpResponseMessage response = await SendAsync(HttpMethod.Put, $"/catalogue/products/{id}/quantity-breaks",
             new SetProductQuantityBreaksRequest(breaks), cancellationToken);
-        if (response.IsSuccessStatusCode) return new(SaveQuantityBreaksStatus.Saved);
-        if (response.StatusCode == HttpStatusCode.NotFound) return new(SaveQuantityBreaksStatus.Missing);
-        if (StaffApiTransport.IsRefusal(response.StatusCode))
-            return await ReadErrorsAsync(response, cancellationToken) is { } errors
-                ? new(SaveQuantityBreaksStatus.Invalid, errors)
-                : new(SaveQuantityBreaksStatus.Unavailable);
-        return new(SaveQuantityBreaksStatus.Unavailable);
+        return await MapSaveResultAsync<SaveQuantityBreaksResult>(response, cancellationToken, new(SaveQuantityBreaksStatus.Saved),
+            new(SaveQuantityBreaksStatus.Unavailable), errors => new(SaveQuantityBreaksStatus.Invalid, errors),
+            new(SaveQuantityBreaksStatus.Missing));
     }
 }
