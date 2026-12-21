@@ -17,7 +17,6 @@ using ReferenceCatalogueRegistry = CatalogueApi::FieldSales.Api.Catalogue.Refere
 using RestrictedProductVisibility = CatalogueApi::FieldSales.Api.Catalogue.RestrictedProductVisibility;
 using RestrictionGroupListStore = CatalogueApi::FieldSales.Api.Catalogue.RestrictionGroupListStore;
 using RestrictionPermissionReader = CatalogueApi::FieldSales.Api.Coverage.RestrictionPermissionReader;
-using RestrictionPermissionUsageSource = CatalogueApi::FieldSales.Api.Coverage.RestrictionPermissionUsageSource;
 using static FieldSales.Web.Tests.RestrictionPermissionHost;
 
 namespace FieldSales.Web.Tests;
@@ -159,16 +158,14 @@ public sealed class RestrictionPermissionHandOffTests(CoverageReadApplication ap
             registry.ValidateRegistrations();
             Assert.Equal(["products", RestrictionGroupListStore.PermissionSource],
                 registry.Find(ReferenceListKeys.RestrictionGroups)!.Definition.RequiredUsageSources);
-            Assert.Contains(registry.SourcesFor(ReferenceListKeys.RestrictionGroups), source => source is RestrictionPermissionUsageSource);
+            Assert.Contains(registry.SourcesFor(ReferenceListKeys.RestrictionGroups),
+                source => source.SourceKey == RestrictionGroupListStore.PermissionSource && source.Supports(ReferenceListKeys.RestrictionGroups));
         }
 
         // Without the source, Restriction Groups can be neither listed nor retired: a missing count is not zero.
         await using var missing = _host!.Api.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-        {
-            foreach (var real in services.Where(service => service.ServiceType == typeof(IReferenceUsageSource)
-                && service.ImplementationType == typeof(RestrictionPermissionUsageSource)).ToArray())
-                services.Remove(real);
-        }));
+            services.RemoveUsageSources(null, source => source.SourceKey == RestrictionGroupListStore.PermissionSource
+                && source.Supports(ReferenceListKeys.RestrictionGroups))));
         using var api = missing.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
         api.DefaultRequestHeaders.Authorization = new("Bearer", app.Token());
         using (var list = await api.GetAsync("/catalogue/reference-data/" + ReferenceListKeys.RestrictionGroups))
