@@ -35,6 +35,9 @@ builder.Services.AddScoped<RestrictionPermissionWriter>();
 builder.Services.AddScoped<RestrictionPermissionStore>();
 builder.Services.AddScoped<RestrictionPermissionCohortStore>();
 builder.Services.AddScoped<ReportingLineStore>();
+builder.Services.AddScoped<IDirectorySnapshotReader, DirectorySnapshotReader>();
+builder.Services.AddScoped<ICatalogueSnapshotReader, CatalogueSnapshotReader>();
+builder.Services.AddScoped<IOrderingSnapshotReader, OrderingSnapshotReader>();
 builder.Services.AddScoped<TabletSnapshotBuilder>();
 builder.Services.AddOptions<TabletSnapshotOptions>().Bind(builder.Configuration.GetSection(TabletSnapshotOptions.Section))
     .ValidateDataAnnotations().ValidateOnStart();
