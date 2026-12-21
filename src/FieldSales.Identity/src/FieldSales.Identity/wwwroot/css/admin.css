@@ -101,7 +101,7 @@ body.collapsed .brand {
 .brand-text .brand-sub {
     font-size: .68rem;
     letter-spacing: .28em;
-    color: var(--panel-text-dim);
+    color: var(--text-on-dark-muted);
     font-weight: 600;
     margin-top: 3px;
 }
@@ -112,9 +112,15 @@ body.collapsed .brand {
     font-size: .72rem;
     letter-spacing: .22em;
     text-transform: uppercase;
-    color: #6a6f76;
+    color: var(--text-on-dark-muted);
     font-weight: 600;
     white-space: nowrap;
+}
+
+/* High-contrast focus ring inside the dark sidebar (7.88:1 on --panel, 6.67:1 on --panel-hover). */
+.sidebar :where(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+    outline: 2px solid var(--focus-ring-on-dark);
+    outline-offset: -2px;
 }
 
 /* nav items */
@@ -404,7 +410,8 @@ body.collapsed .header {
 
 .dropdown .logout:hover,
 .dropdown .logout:focus-visible {
-    background: #fdf0ef;
+    background: #fef2f2;
+    color: var(--danger);
 }
 
 /* ============ Skip link and focus clearance ============ */
@@ -1376,8 +1383,8 @@ ck-responsive-col.actions-cell {
 
 .badge-success {
     background: #e6f4ea;
-    color: #137333;
-    border: 1px solid #1e8e3e;
+    color: #146c32;
+    border: 1px solid #146c32;
     border-radius: 999px;
     padding: 2px 8px;
     font-size: 0.75rem;
@@ -1386,8 +1393,8 @@ ck-responsive-col.actions-cell {
 
 .badge-primary {
     background: #e8f0fe;
-    color: #1557b0;
-    border: 1px solid #1a73e8;
+    color: #1558b0;
+    border: 1px solid #1558b0;
     border-radius: 999px;
     padding: 2px 8px;
     font-size: 0.75rem;
@@ -1851,7 +1858,7 @@ ck-responsive-col.actions-cell {
     height: 20px;
     padding: 0 6px;
     border-radius: 999px;
-    background: #9a6200;
+    background: #9a6000;
     color: #fff;
     font-size: .72rem;
     font-weight: 700;

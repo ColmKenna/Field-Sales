@@ -75,4 +75,51 @@ public class ConsoleContrastTests
         Contrast.AtLeast(Contrast.NonText, ring, White, "Focus ring on white");
         Contrast.AtLeast(Contrast.NonText, ring, Admin.Token("--panel"), "Focus ring on the sidebar");
     }
+
+    [Fact]
+    public void Should_ReadSidebarSectionLabelsAndRingSidebarFocus_When_ItemsAreIdleHoveredOrActive()
+    {
+        Contrast.AtLeast(Contrast.Text, Admin.Value(".section-label", "color"), Admin.Token("--panel"), "Sidebar section label");
+
+        const string sidebarFocus = ".sidebar :where(a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex=\"-1\"])):focus-visible";
+        string sidebarRing = Admin.LineColour(sidebarFocus, "outline");
+        Contrast.AtLeast(Contrast.NonText, sidebarRing, Admin.Token("--panel"), "Sidebar focus ring on panel");
+        Contrast.AtLeast(Contrast.NonText, sidebarRing, Admin.Token("--panel-hover"), "Sidebar focus ring on hover");
+        Contrast.AtLeast(Contrast.NonText, sidebarRing, Admin.Token("--panel-active"), "Sidebar focus ring on active");
+    }
+
+    [Fact]
+    public void Should_ReadMutedAndDangerText_When_PlacedOnTintedSurfaces()
+    {
+        string muted = Admin.Value(".preset-desc", "color");
+        Contrast.AtLeast(Contrast.Text, muted, White, "Muted text on white");
+        Contrast.AtLeast(Contrast.Text, muted, Admin.Value(".preset-card:hover", "background"), "Preset description on hovered card");
+        Contrast.AtLeast(Contrast.Text, muted, Admin.Value(".preset-card.active", "background"), "Preset description on active card");
+
+        string danger = Admin.Token("--danger");
+        Contrast.AtLeast(Contrast.Text, danger, White, "Danger text on white");
+        Contrast.AtLeast(Contrast.Text, danger, Admin.Token("--danger-soft"), "Danger text on soft danger surface");
+        Contrast.AtLeast(Contrast.Text, Admin.Value(".dropdown .logout:hover", "color"), Admin.Value(".dropdown .logout:hover", "background"),
+            "Logout dropdown item on hover");
+    }
+
+    [Theory]
+    [InlineData(".form-control")]
+    [InlineData(".btn-secondary")]
+    [InlineData(".pagination-btn")]
+    [InlineData(".preset-card")]
+    [InlineData(".scope-checkbox")]
+    [InlineData(".btn-danger-outline")]
+    public void Should_OutlineTheControlAtThreeToOne_When_ItSitsOnLightTints(string selector)
+    {
+        string border = Admin.LineColour(selector, "border");
+        Contrast.AtLeast(Contrast.NonText, border, "#f5f6f8", selector + " border on #f5f6f8");
+        Contrast.AtLeast(Contrast.NonText, border, "#f8fafc", selector + " border on #f8fafc");
+    }
+
+    [Theory]
+    [InlineData(".badge-success")]
+    [InlineData(".badge-primary")]
+    public void Should_OutlineStatusBadgesAtThreeToOne_When_DrawnOnTheirTint(string selector) =>
+        Contrast.AtLeast(Contrast.NonText, Admin.LineColour(selector, "border"), Admin.Value(selector, "background"), selector + " border");
 }
