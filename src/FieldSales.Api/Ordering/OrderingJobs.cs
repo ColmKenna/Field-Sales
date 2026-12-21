@@ -4,7 +4,7 @@ namespace FieldSales.Api.Ordering;
 
 /// <summary>An ordering job that runs once at start-up, to catch up on anything missed while the API was down, and then
 /// every minute (T-7.1.1, WI-067 D4.5). It does nothing while its setting is off. Several API instances may run it at once.</summary>
-public abstract class PeriodicOrderingJob(IServiceScopeFactory scopes, TimeProvider clock, ILogger logger) : BackgroundService
+public abstract partial class PeriodicOrderingJob(IServiceScopeFactory scopes, TimeProvider clock, ILogger logger) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
 
@@ -17,7 +17,7 @@ public abstract class PeriodicOrderingJob(IServiceScopeFactory scopes, TimeProvi
     {
         if (!Enabled)
         {
-            logger.LogInformation("{Job} is off; set {Setting} to run it.", GetType().Name, Setting);
+            LogJobDisabled(logger, GetType().Name, Setting);
             return;
         }
         using PeriodicTimer timer = new(Interval, clock);
@@ -35,9 +35,15 @@ public abstract class PeriodicOrderingJob(IServiceScopeFactory scopes, TimeProvi
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             // The next tick tries again; nothing is lost in between.
-            logger.LogError(exception, "{Job} could not run.", GetType().Name);
+            LogJobRunFailed(logger, exception, GetType().Name);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Job} is off; set {Setting} to run it.")]
+    private static partial void LogJobDisabled(ILogger logger, string job, string setting);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "{Job} could not run.")]
+    private static partial void LogJobRunFailed(ILogger logger, Exception exception, string job);
 }
 
 /// <summary>Accepts Pending orders at their cut-off, when <c>OrderAcceptance:Enabled</c> is on.</summary>
