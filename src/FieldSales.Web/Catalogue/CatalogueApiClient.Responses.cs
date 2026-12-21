@@ -133,30 +133,16 @@ public sealed partial class CatalogueApiClient
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return default; }
     }
 
-    private static async Task<TResult> MapSaveResultAsync<TResult>(
-        HttpResponseMessage response,
-        CancellationToken cancellationToken,
-        TResult? saved,
-        TResult unavailable,
-        Func<IReadOnlyDictionary<string, string[]>, TResult> invalid,
-        TResult? missing = null,
-        HttpStatusCode? requiredSuccessStatus = null,
-        bool acceptConflictAsInvalid = true)
-        where TResult : class
+    internal static async Task<CatalogueSaveResult> ReadSaveResultAsync(
+        HttpResponseMessage response, CancellationToken cancellationToken)
     {
-        bool succeeded = requiredSuccessStatus is { } required
-            ? response.StatusCode == required
-            : response.IsSuccessStatusCode;
-        if (saved is not null && succeeded) return saved;
-        if (missing is not null && response.StatusCode == HttpStatusCode.NotFound) return missing;
-        bool isInvalid = acceptConflictAsInvalid
-            ? StaffApiTransport.IsRefusal(response.StatusCode)
-            : response.StatusCode == HttpStatusCode.BadRequest;
-        if (isInvalid)
+        if (response.IsSuccessStatusCode) return new(CatalogueSaveStatus.Saved);
+        if (response.StatusCode == HttpStatusCode.NotFound) return new(CatalogueSaveStatus.Missing);
+        if (StaffApiTransport.IsRefusal(response.StatusCode))
             return await ReadErrorsAsync(response, cancellationToken) is { } errors
-                ? invalid(errors)
-                : unavailable;
-        return unavailable;
+                ? new(CatalogueSaveStatus.Invalid, errors)
+                : new(CatalogueSaveStatus.Unavailable);
+        return new(CatalogueSaveStatus.Unavailable);
     }
 
     private static async Task<IReadOnlyDictionary<string, string[]>?> ReadErrorsAsync(

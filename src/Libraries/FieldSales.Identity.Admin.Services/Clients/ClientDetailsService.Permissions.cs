@@ -93,50 +93,65 @@ public sealed partial class ClientDetailsService
             audit,
             () => LoadCompleteClientAsync(clientId, false, cancellationToken),
             () => DenyMutationOutcome(AdminMutationResult.NotFoundResult(), "Client permissions validation failed."),
-            async (client, _) =>
-            {
-                var identityScopeSet = new HashSet<string>(
-                    await configurationDbContext.IdentityResources.AsNoTracking()
-                        .Select(resource => resource.Name).ToListAsync(cancellationToken),
-                    StringComparer.Ordinal);
-                var apiScopeSet = new HashSet<string>(
-                    await configurationDbContext.ApiScopes.AsNoTracking()
-                        .Select(scope => scope.Name).ToListAsync(cancellationToken),
-                    StringComparer.Ordinal);
-                var unknownScopes = requestedScopes
-                    .Where(scope => !identityScopeSet.Contains(scope) && !apiScopeSet.Contains(scope))
-                    .ToList();
-                if (unknownScopes.Count > 0)
-                    return DenyMutationOutcome(
-                        AdminMutationResult.ValidationFailure(
-                            "Input.AllowedScopes",
-                            $"Unknown scope(s): {string.Join(", ", unknownScopes)}."),
-                        "Client permissions validation failed.");
-
-                bool isInteractive = IsInteractiveClient(client);
-                List<string> finalScopes = isInteractive
-                    ? requestedScopes.Union(new[] { "openid" }, StringComparer.Ordinal).ToList()
-                    : requestedScopes.Where(scope => !identityScopeSet.Contains(scope)).ToList();
-                if (isInteractive && !identityScopeSet.Contains("openid"))
-                    return DenyMutationOutcome(
-                        AdminMutationResult.ValidationFailure(
-                            "Input.AllowedScopes",
-                            "The required 'openid' identity resource is not configured."),
-                        "Client permissions validation failed.");
-
-                Duende.IdentityServer.Models.Client proposed = client.ToModel();
-                proposed.AllowedScopes = finalScopes;
-                string? validationError = await ValidateClientAsync(proposed, cancellationToken);
-                if (validationError is not null)
-                    return DenyMutationOutcome(
-                        AdminMutationResult.ValidationFailure("Input.AllowedScopes", validationError),
-                        "Client permissions validation failed.");
-
-                ReplaceCollection(client.AllowedScopes, finalScopes, scope => new ClientScope { Scope = scope });
-                return SerializableMutationOutcome<AdminMutationResult>.Commit(
-                    AdminMutationResult.Success(),
-                    "Updated allowed scopes");
-            },
+            (client, _) => ApplyClientPermissionsUpdateAsync(client, requestedScopes, cancellationToken),
             cancellationToken);
+    }
+
+    private async Task<SerializableMutationOutcome<AdminMutationResult>> ApplyClientPermissionsUpdateAsync(
+        Client client,
+        IReadOnlyList<string> requestedScopes,
+        CancellationToken cancellationToken)
+    {
+        (List<string>? finalScopes, AdminMutationResult? scopeFailure) =
+            await ResolveFinalScopesAsync(client, requestedScopes, cancellationToken);
+        if (scopeFailure is not null)
+            return DenyMutationOutcome(scopeFailure, "Client permissions validation failed.");
+
+        Duende.IdentityServer.Models.Client proposed = client.ToModel();
+        proposed.AllowedScopes = finalScopes!;
+        string? validationError = await ValidateClientAsync(proposed, cancellationToken);
+        if (validationError is not null)
+            return DenyMutationOutcome(
+                AdminMutationResult.ValidationFailure("Input.AllowedScopes", validationError),
+                "Client permissions validation failed.");
+
+        ReplaceCollection(client.AllowedScopes, finalScopes!, scope => new ClientScope { Scope = scope });
+        return SerializableMutationOutcome<AdminMutationResult>.Commit(
+            AdminMutationResult.Success(),
+            "Updated allowed scopes");
+    }
+
+    private async Task<(List<string>? FinalScopes, AdminMutationResult? Failure)> ResolveFinalScopesAsync(
+        Client client,
+        IReadOnlyList<string> requestedScopes,
+        CancellationToken cancellationToken)
+    {
+        var identityScopeSet = new HashSet<string>(
+            await configurationDbContext.IdentityResources.AsNoTracking()
+                .Select(resource => resource.Name).ToListAsync(cancellationToken),
+            StringComparer.Ordinal);
+        var apiScopeSet = new HashSet<string>(
+            await configurationDbContext.ApiScopes.AsNoTracking()
+                .Select(scope => scope.Name).ToListAsync(cancellationToken),
+            StringComparer.Ordinal);
+
+        var unknownScopes = requestedScopes
+            .Where(scope => !identityScopeSet.Contains(scope) && !apiScopeSet.Contains(scope))
+            .ToList();
+        if (unknownScopes.Count > 0)
+            return (null, AdminMutationResult.ValidationFailure(
+                "Input.AllowedScopes",
+                $"Unknown scope(s): {string.Join(", ", unknownScopes)}."));
+
+        bool isInteractive = IsInteractiveClient(client);
+        if (isInteractive && !identityScopeSet.Contains("openid"))
+            return (null, AdminMutationResult.ValidationFailure(
+                "Input.AllowedScopes",
+                "The required 'openid' identity resource is not configured."));
+
+        List<string> finalScopes = isInteractive
+            ? requestedScopes.Union(new[] { "openid" }, StringComparer.Ordinal).ToList()
+            : requestedScopes.Where(scope => !identityScopeSet.Contains(scope)).ToList();
+        return (finalScopes, null);
     }
 }

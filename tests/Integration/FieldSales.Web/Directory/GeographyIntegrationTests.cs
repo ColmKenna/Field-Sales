@@ -7,7 +7,6 @@ using System.Text.RegularExpressions;
 using FieldSales.Directory.Contracts;
 using FieldSales.StaffAccess;
 using FieldSales.Web.Security;
-using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Web.Tests;
 

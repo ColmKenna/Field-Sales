@@ -10,9 +10,6 @@ public sealed record RenameCategoryResult(RenameCategoryStatus Status, CategoryI
 public enum CreateProductStatus { Created, Invalid, Unavailable }
 public sealed record CreateProductResult(CreateProductStatus Status, ProductItem? Product = null,
     IReadOnlyDictionary<string, string[]>? Errors = null);
-public enum UpdateProductUnitStatus { Saved, Invalid, Missing, Unavailable }
-public sealed record UpdateProductUnitResult(UpdateProductUnitStatus Status,
-    IReadOnlyDictionary<string, string[]>? Errors = null);
 public enum AddProductBasePriceStatus { Created, Invalid, Missing, Unavailable }
 public sealed record AddProductBasePriceResult(AddProductBasePriceStatus Status,
     IReadOnlyDictionary<string, string[]>? Errors = null);
@@ -84,21 +81,24 @@ public sealed partial class CatalogueApiClient(HttpClient client, IHttpContextAc
             new { Code = code, Name = name, CategoryId = categoryId, Unit = unit, BasePrice = basePrice,
                 QuantityStep = quantityStep, MinimumQuantity = minimumQuantity }, cancellationToken);
         if (response.StatusCode == HttpStatusCode.Created)
-            return await ReadBodyAsync<ProductItem>(response, cancellationToken) is { } body
-                ? new(CreateProductStatus.Created, body)
-                : new(CreateProductStatus.Unavailable);
-        return await MapSaveResultAsync<CreateProductResult>(response, cancellationToken, null,
-            new(CreateProductStatus.Unavailable), errors => new(CreateProductStatus.Invalid, Errors: errors));
+        {
+            ProductItem? body = await ReadBodyAsync<ProductItem>(response, cancellationToken);
+            return body is null ? new(CreateProductStatus.Unavailable) : new(CreateProductStatus.Created, body);
+        }
+        if (StaffApiTransport.IsRefusal(response.StatusCode))
+        {
+            var errors = await ReadErrorsAsync(response, cancellationToken);
+            return errors is null ? new(CreateProductStatus.Unavailable) : new(CreateProductStatus.Invalid, Errors: errors);
+        }
+        return new(CreateProductStatus.Unavailable);
     }
 
-    public async Task<UpdateProductUnitResult> UpdateProductUnitAsync(Guid id, string unit,
+    public async Task<CatalogueSaveResult> UpdateProductUnitAsync(Guid id, string unit,
         decimal? quantityStep, decimal? minimumQuantity, CancellationToken cancellationToken)
     {
         using HttpResponseMessage response = await SendAsync(HttpMethod.Put, $"/catalogue/products/{id}/unit",
             new { Unit = unit, QuantityStep = quantityStep, MinimumQuantity = minimumQuantity }, cancellationToken);
-        return await MapSaveResultAsync<UpdateProductUnitResult>(response, cancellationToken, new(UpdateProductUnitStatus.Saved),
-            new(UpdateProductUnitStatus.Unavailable), errors => new(UpdateProductUnitStatus.Invalid, errors),
-            new(UpdateProductUnitStatus.Missing), acceptConflictAsInvalid: false);
+        return await ReadSaveResultAsync(response, cancellationToken);
     }
 
     public async Task<AddProductBasePriceResult> AddProductBasePriceAsync(Guid id, decimal? basePrice,
@@ -107,9 +107,14 @@ public sealed partial class CatalogueApiClient(HttpClient client, IHttpContextAc
         using HttpResponseMessage response = await SendAsync(HttpMethod.Post,
             $"/catalogue/products/{id}/base-prices",
             new { BasePrice = basePrice, EffectiveFrom = effectiveFrom }, cancellationToken);
-        return await MapSaveResultAsync<AddProductBasePriceResult>(response, cancellationToken, new(AddProductBasePriceStatus.Created),
-            new(AddProductBasePriceStatus.Unavailable), errors => new(AddProductBasePriceStatus.Invalid, errors),
-            new(AddProductBasePriceStatus.Missing), requiredSuccessStatus: HttpStatusCode.Created);
+        if (response.StatusCode == HttpStatusCode.Created) return new(AddProductBasePriceStatus.Created);
+        if (response.StatusCode == HttpStatusCode.NotFound) return new(AddProductBasePriceStatus.Missing);
+        if (StaffApiTransport.IsRefusal(response.StatusCode))
+        {
+            var errors = await ReadErrorsAsync(response, cancellationToken);
+            return errors is null ? new(AddProductBasePriceStatus.Unavailable) : new(AddProductBasePriceStatus.Invalid, errors);
+        }
+        return new(AddProductBasePriceStatus.Unavailable);
     }
 
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path,

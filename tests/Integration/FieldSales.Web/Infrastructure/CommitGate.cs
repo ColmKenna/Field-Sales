@@ -1,7 +1,6 @@
 extern alias CatalogueApi;
 
 using System.Data.Common;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
 namespace FieldSales.Web.Tests;

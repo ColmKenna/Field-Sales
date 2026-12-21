@@ -1,5 +1,3 @@
-using FieldSales.Identity.Services.Persistence;
-using System.Data;
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using FieldSales.Identity.Services.AuditLogs;
@@ -24,7 +22,7 @@ public sealed class IdentityResourceListService(
         Pagination pagination = query.Pagination.Normalize();
 
         IQueryable<IdentityResource> dbQuery =
-            ApplyFilter(configurationDbContext.IdentityResources.AsNoTracking(), query.Filter);
+            ScopeListQueryHelper.ApplyNameFilter(configurationDbContext.IdentityResources.AsNoTracking(), query.Filter);
 
         int totalCount = await dbQuery.CountAsync(cancellationToken);
 
@@ -48,12 +46,12 @@ public sealed class IdentityResourceListService(
             })
             .ToListAsync(cancellationToken);
 
-        var scopeNames = ScopeSet.FromStrings(items.Select(i => i.Name));
-        ScopeUsageCounts referenceCounts =
-            await scopeUsageService.GetClientReferenceCountsAsync(scopeNames, cancellationToken);
-
-        foreach (IdentityResourceListItem item in items)
-            item.ClientReferenceCount = referenceCounts[ScopeName.Create(item.Name)];
+        await ScopeListQueryHelper.HydrateClientReferenceCountsAsync(
+            items,
+            scopeUsageService,
+            item => item.Name,
+            (item, count) => item.ClientReferenceCount = count,
+            cancellationToken);
 
         return ListResult<IdentityResourceListItem>.Page(items, totalCount, pagination);
     }
@@ -64,65 +62,28 @@ public sealed class IdentityResourceListService(
         if (BuiltInIdentityResourcePolicy.IsProtectedName(name))
             return await DenyProtectedNameBlockedAsync(name, cancellationToken);
 
-        string targetName = name;
-
-        return await AuditOperation.RunAsync(auditWriter, AuditCategory.IdentityResource, AuditAction.Delete, name, targetName, async audit =>
-        {
-            var (outcome, deniedReason, deniedDetails) = await IdentityTransactions.RunAsync(configurationDbContext, IsolationLevel.Serializable, async transaction =>
+        return await ScopeSerializableDeleteHelper.DeleteAsync(
+            configurationDbContext,
+            scopeUsageService,
+            auditWriter,
+            AuditCategory.IdentityResource,
+            entityLabel: "Identity Resource",
+            name,
+            ct => configurationDbContext.IdentityResources
+                .Include(r => r.UserClaims)
+                .FirstOrDefaultAsync(r => r.Name == name, ct),
+            resource => resource.DisplayName,
+            resource => configurationDbContext.IdentityResources.Remove(resource),
+            outcome => outcome switch
             {
-                IdentityResource? resource = await configurationDbContext.IdentityResources
-                    .Include(r => r.UserClaims)
-                    .FirstOrDefaultAsync(r => r.Name == name, cancellationToken);
-
-                if (resource is null)
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    return (Outcome: IdentityResourceDeleteResult.NotFound,
-                        Reason: AuditReasonCode.NotFound, Details: (string?)$"Identity Resource '{name}' was not found.");
-                }
-
-                targetName = resource.DisplayName ?? name;
-                audit.TargetName = targetName;
-
-                if (resource.NonEditable)
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    return (Outcome: IdentityResourceDeleteResult.Blocked,
-                        Reason: AuditReasonCode.ProtectedResource, Details: (string?)$"Identity Resource '{name}' is not editable.");
-                }
-
-                ScopeUsageCounts referenceCounts = await scopeUsageService.GetClientReferenceCountsAsync(
-                    ScopeSet.FromStrings(new[] { name }), cancellationToken);
-                if (referenceCounts[ScopeName.Create(name)] > 0)
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    return (Outcome: IdentityResourceDeleteResult.Blocked,
-                        Reason: AuditReasonCode.ReferencedResource, Details: (string?)$"Identity Resource '{name}' is referenced by one or more clients.");
-                }
-
-                configurationDbContext.IdentityResources.Remove(resource);
-                await configurationDbContext.SaveChangesAsync(cancellationToken);
-
-                await transaction.CommitAsync(cancellationToken);
-                return (Outcome: IdentityResourceDeleteResult.Deleted,
-                        Reason: AuditReasonCode.Succeeded, Details: (string?)null);
-            }, cancellationToken);
-
-            if (outcome != IdentityResourceDeleteResult.Deleted)
-            {
-                await auditWriter.WriteAsync(new AdminAuditEvent(
-                    AuditCategory.IdentityResource, AuditAction.Delete, AuditOutcome.Denied,
-                    deniedReason,
-                    name, targetName, Details: deniedDetails), cancellationToken);
-                return outcome;
-            }
-
-            await auditWriter.WriteAsync(new AdminAuditEvent(
-                AuditCategory.IdentityResource, AuditAction.Delete, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                name, targetName,
-                Details: $"Deleted Identity Resource '{name}'"), cancellationToken);
-            return IdentityResourceDeleteResult.Deleted;
-        }, cancellationToken);
+                ScopeDeleteOutcome.Deleted => IdentityResourceDeleteResult.Deleted,
+                ScopeDeleteOutcome.NotFound => IdentityResourceDeleteResult.NotFound,
+                _ => IdentityResourceDeleteResult.Blocked
+            },
+            cancellationToken,
+            checkBlocked: resource => resource.NonEditable
+                ? new ScopeDeleteDenial(AuditReasonCode.ProtectedResource, $"Identity Resource '{name}' is not editable.")
+                : null);
     }
 
     private async Task<IdentityResourceDeleteResult> DenyProtectedNameBlockedAsync(string name, CancellationToken cancellationToken)
@@ -132,17 +93,5 @@ public sealed class IdentityResourceListService(
             AuditReasonCode.ProtectedResource,
             name, name, Details: $"'{name}' is a protected identity resource name."), cancellationToken);
         return IdentityResourceDeleteResult.Blocked;
-    }
-
-    private static IQueryable<IdentityResource> ApplyFilter(IQueryable<IdentityResource> query, string? filter)
-    {
-        if (string.IsNullOrWhiteSpace(filter))
-            return query;
-
-        string? escaped = LikeExtensions.EscapeLikePattern(filter.Trim());
-        string pattern = $"%{escaped}%";
-
-        return query.Where(r => EF.Functions.Like(r.Name, pattern) ||
-                                (r.DisplayName != null && EF.Functions.Like(r.DisplayName, pattern)));
     }
 }

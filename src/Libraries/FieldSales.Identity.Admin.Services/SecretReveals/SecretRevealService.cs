@@ -43,6 +43,36 @@ public sealed partial class SecretRevealService : ISecretRevealService
         string plaintext,
         CancellationToken cancellationToken = default)
     {
+        SecretSecurityContext securityContext =
+            await ResolveIssueSecurityContextAsync(target, plaintext, cancellationToken);
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        DateTimeOffset expiresUtc = now.Add(Lifetime);
+        string protectedPayload = BindingProtector(
+            securityContext.ActorSubjectId.Value,
+            securityContext.Purpose,
+            securityContext.TargetId).Protect(plaintext);
+
+        for (int attempt = 1; attempt <= HandleGenerationAttempts; attempt++)
+        {
+            SecretRevealTicket? ticket = await TryIssueHandleAsync(
+                securityContext, protectedPayload, now, expiresUtc, cancellationToken);
+            if (ticket is not null)
+                return ticket;
+
+            // Digest collision: loop around with a freshly generated handle.
+        }
+
+        var collisionFailure = new InvalidOperationException("Unable to allocate a secret reveal handle.");
+        await AuditAsync(AuditAction.Issue, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
+            securityContext.TargetId, "Secret reveal handle allocation failed.", cancellationToken);
+        throw collisionFailure;
+    }
+
+    private async Task<SecretSecurityContext> ResolveIssueSecurityContextAsync(
+        SecretRevealTarget target,
+        string plaintext,
+        CancellationToken cancellationToken)
+    {
         SecretRevealPurpose purpose = target.Purpose;
         string targetId = target.TargetId;
         string normalizedTarget = NormalizeTarget(targetId);
@@ -57,45 +87,40 @@ public sealed partial class SecretRevealService : ISecretRevealService
         if (actorSubjectId.IsEmpty)
             await ThrowUnauthenticatedSubjectAsync(normalizedTarget, cancellationToken);
 
-        var securityContext = SecretSecurityContext.Create(actorSubjectId, purpose, normalizedTarget);
-        DateTimeOffset now = timeProvider.GetUtcNow();
-        DateTimeOffset expiresUtc = now.Add(Lifetime);
-        string protectedPayload = BindingProtector(actorSubjectId.Value, purpose, normalizedTarget).Protect(plaintext);
+        return SecretSecurityContext.Create(actorSubjectId, purpose, normalizedTarget);
+    }
 
-        for (int attempt = 1; attempt <= HandleGenerationAttempts; attempt++)
+    private async Task<SecretRevealTicket?> TryIssueHandleAsync(
+        SecretSecurityContext securityContext,
+        string protectedPayload,
+        DateTimeOffset now,
+        DateTimeOffset expiresUtc,
+        CancellationToken cancellationToken)
+    {
+        byte[] rawHandle = RandomNumberGenerator.GetBytes(32);
+        string handle = WebEncoders.Base64UrlEncode(rawHandle);
+        byte[] digest = SHA256.HashData(rawHandle);
+
+        SecretRevealInsertStatus insertStatus;
+        try
         {
-            byte[] rawHandle = RandomNumberGenerator.GetBytes(32);
-            string handle = WebEncoders.Base64UrlEncode(rawHandle);
-            byte[] digest = SHA256.HashData(rawHandle);
-
-            SecretRevealInsertStatus insertStatus;
-            try
-            {
-                insertStatus = await store.TryInsertAsync(
-                    digest, securityContext, protectedPayload, now, expiresUtc, cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                await AuditAsync(AuditAction.Issue, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
-                    normalizedTarget, $"Secret reveal issuance failed ({ex.GetType().Name}).", cancellationToken);
-                throw;
-            }
-
-            if (insertStatus == SecretRevealInsertStatus.Inserted)
-            {
-                await AuditAsync(AuditAction.Issue, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
-                    normalizedTarget, $"Issued {purpose} secret reveal.", cancellationToken);
-                await TryCleanupExpiredAsync(now, cancellationToken);
-                return new SecretRevealTicket(SecretRevealHandle.Create(handle), expiresUtc);
-            }
-
-            // Digest collision: loop around with a freshly generated handle.
+            insertStatus = await store.TryInsertAsync(
+                digest, securityContext, protectedPayload, now, expiresUtc, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            await AuditAsync(AuditAction.Issue, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
+                securityContext.TargetId, $"Secret reveal issuance failed ({ex.GetType().Name}).", cancellationToken);
+            throw;
         }
 
-        var collisionFailure = new InvalidOperationException("Unable to allocate a secret reveal handle.");
-        await AuditAsync(AuditAction.Issue, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
-            normalizedTarget, "Secret reveal handle allocation failed.", cancellationToken);
-        throw collisionFailure;
+        if (insertStatus != SecretRevealInsertStatus.Inserted)
+            return null;
+
+        await AuditAsync(AuditAction.Issue, AuditOutcome.Succeeded, AuditReasonCode.Succeeded,
+            securityContext.TargetId, $"Issued {securityContext.Purpose} secret reveal.", cancellationToken);
+        await TryCleanupExpiredAsync(now, cancellationToken);
+        return new SecretRevealTicket(SecretRevealHandle.Create(handle), expiresUtc);
     }
 
     private async Task ThrowMissingTargetIdAsync(string targetId, CancellationToken cancellationToken)

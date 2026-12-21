@@ -36,6 +36,15 @@ public sealed partial class DiagnosticsService(
             }
         };
 
+        await LoadSigningCredentialsAsync(model, cancellationToken);
+        model.ActiveValidationKeys = await LoadValidationKeysAsync(cancellationToken);
+        model.ReservedClaimHolders = await LoadReservedClaimHoldersAsync(cancellationToken);
+
+        return model;
+    }
+
+    private async Task LoadSigningCredentialsAsync(DiagnosticsModel model, CancellationToken cancellationToken)
+    {
         try
         {
             SigningCredentials? signingCredential =
@@ -49,12 +58,15 @@ public sealed partial class DiagnosticsService(
             model.SigningKeyId = "(error)";
             model.SigningAlgorithm = "(error)";
         }
+    }
 
+    private async Task<List<SigningKeySummary>> LoadValidationKeysAsync(CancellationToken cancellationToken)
+    {
         try
         {
             IReadOnlyCollection<SecurityKeyInfo> validationKeys =
                 await keyMaterialService.GetValidationKeysAsync(cancellationToken);
-            model.ActiveValidationKeys = validationKeys
+            return validationKeys
                 .Select(k => new SigningKeySummary
                 {
                     KeyId = k.Key.KeyId ?? "(unknown)",
@@ -66,20 +78,21 @@ public sealed partial class DiagnosticsService(
         catch (Exception ex)
         {
             LogValidationKeysLoadFailed(logger, ex);
-            model.ActiveValidationKeys = [];
+            return [];
         }
+    }
 
+    private async Task<List<ReservedClaimHolder>> LoadReservedClaimHoldersAsync(CancellationToken cancellationToken)
+    {
         try
         {
-            model.ReservedClaimHolders = await FindReservedClaimHoldersAsync(cancellationToken);
+            return await FindReservedClaimHoldersAsync(cancellationToken);
         }
         catch (Exception ex)
         {
             LogReservedClaimHoldersQueryFailed(logger, ex);
-            model.ReservedClaimHolders = [];
+            return [];
         }
-
-        return model;
     }
 
     /// <summary>

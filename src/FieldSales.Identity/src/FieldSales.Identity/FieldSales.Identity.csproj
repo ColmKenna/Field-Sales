@@ -2,8 +2,6 @@
 
     <PropertyGroup>
         <TargetFramework>net10.0</TargetFramework>
-        <ImplicitUsings>enable</ImplicitUsings>
-        <Nullable>enable</Nullable>
         <RootNamespace>FieldSales.Identity</RootNamespace>
         <UserSecretsId>d5c2deb1-d68c-45f5-8441-089f7263f13c</UserSecretsId>
     </PropertyGroup>

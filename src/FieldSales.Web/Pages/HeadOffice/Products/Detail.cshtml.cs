@@ -45,8 +45,8 @@ public sealed partial class DetailModel(CatalogueApiClient catalogue) : PageMode
         if (!ModelState.IsValid) return await ShowAsync(id, populate: true);
         var result = await catalogue.AddProductAttributeAsync(id, new(Attribute.NameId, Attribute.Value),
             HttpContext.RequestAborted);
-        if (Finished(id, result.Status == AddProductAttributeStatus.Saved, result.Status == AddProductAttributeStatus.Missing,
-                result.Status == AddProductAttributeStatus.Invalid ? result.Errors : null) is { } done) return done;
+        if (Finished(id, result.Status == CatalogueSaveStatus.Saved, result.Status == CatalogueSaveStatus.Missing,
+                result.Status == CatalogueSaveStatus.Invalid ? result.Errors : null) is { } done) return done;
         ModelState.AddErrors(result.Errors!, nameof(Attribute));
         return await ShowAsync(id, populate: true);
     }
@@ -57,8 +57,8 @@ public sealed partial class DetailModel(CatalogueApiClient catalogue) : PageMode
         Classification ??= new();
         if (!ModelState.IsValid) return await ShowAsync(id, populate: true);
         var result = await catalogue.SetProductClassificationAsync(id, Classification.ToRequest(), HttpContext.RequestAborted);
-        if (Finished(id, result.Status == SetProductClassificationStatus.Saved, result.Status == SetProductClassificationStatus.Missing,
-                result.Status == SetProductClassificationStatus.Invalid ? result.Errors : null) is { } done) return done;
+        if (Finished(id, result.Status == CatalogueSaveStatus.Saved, result.Status == CatalogueSaveStatus.Missing,
+                result.Status == CatalogueSaveStatus.Invalid ? result.Errors : null) is { } done) return done;
         ModelState.AddErrors(result.Errors!, nameof(Classification));
         return await ShowAsync(id, populate: true);
     }
@@ -85,9 +85,9 @@ public sealed partial class DetailModel(CatalogueApiClient catalogue) : PageMode
         // Which form row each sent break came from, so the API's refusals land on the right row.
         int[] rows = [.. Enumerable.Range(0, Breaks.Count).Where(row => Breaks[row].FromQuantity is not null || Breaks[row].Price is not null)];
         QuantityBreakRequestItem[] sent = [.. rows.Select(row => new QuantityBreakRequestItem(Breaks[row].FromQuantity, Breaks[row].Price))];
-        SaveQuantityBreaksResult result = await catalogue.SetProductQuantityBreaksAsync(id, sent, HttpContext.RequestAborted);
-        if (Finished(id, result.Status == SaveQuantityBreaksStatus.Saved, result.Status == SaveQuantityBreaksStatus.Missing,
-                result.Status == SaveQuantityBreaksStatus.Invalid ? result.Errors : null) is { } done) return done;
+        CatalogueSaveResult result = await catalogue.SetProductQuantityBreaksAsync(id, sent, HttpContext.RequestAborted);
+        if (Finished(id, result.Status == CatalogueSaveStatus.Saved, result.Status == CatalogueSaveStatus.Missing,
+                result.Status == CatalogueSaveStatus.Invalid ? result.Errors : null) is { } done) return done;
         ModelState.AddErrors(result.Errors!, field =>
         {
             System.Text.RegularExpressions.Match match = BreakField().Match(field);
@@ -112,10 +112,10 @@ public sealed partial class DetailModel(CatalogueApiClient catalogue) : PageMode
     {
         (Unit, QuantityStep, MinimumQuantity) = ProductUnitForm.Normalize(ModelState, Unit, QuantityStep, MinimumQuantity);
         if (!ModelState.IsValid) return await ShowAsync(id);
-        UpdateProductUnitResult result = await catalogue.UpdateProductUnitAsync(id, Unit, QuantityStep,
+        CatalogueSaveResult result = await catalogue.UpdateProductUnitAsync(id, Unit, QuantityStep,
             MinimumQuantity, HttpContext.RequestAborted);
-        if (Finished(id, result.Status == UpdateProductUnitStatus.Saved, result.Status == UpdateProductUnitStatus.Missing,
-                result.Status == UpdateProductUnitStatus.Invalid ? result.Errors : null) is { } done) return done;
+        if (Finished(id, result.Status == CatalogueSaveStatus.Saved, result.Status == CatalogueSaveStatus.Missing,
+                result.Status == CatalogueSaveStatus.Invalid ? result.Errors : null) is { } done) return done;
         ModelState.AddErrors(result.Errors!);
         return await ShowAsync(id);
     }

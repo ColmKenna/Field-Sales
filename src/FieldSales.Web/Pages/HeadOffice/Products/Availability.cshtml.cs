@@ -49,24 +49,24 @@ public sealed class AvailabilityModel(CatalogueApiClient catalogue) : PageModel
             Impact = preview.Value;
             return page;
         }
-        SaveAvailabilityResult result = await catalogue.SetProductAvailabilityAsync(id,
+        CatalogueSaveResult result = await catalogue.SetProductAvailabilityAsync(id,
             new(State, ExpectedBack, CurrentState, CurrentExpectedBack), HttpContext.RequestAborted);
         return await FinishAsync(id, result);
     }
 
     public async Task<IActionResult> OnPostRetireAsync(Guid id, string previewProof, bool confirmed)
     {
-        SaveAvailabilityResult result = await catalogue.ConfirmRetirementAsync(id,
+        CatalogueSaveResult result = await catalogue.ConfirmRetirementAsync(id,
             new(previewProof, confirmed), HttpContext.RequestAborted);
         ModelState.Clear();
         return await FinishAsync(id, result, reload: true);
     }
 
-    private async Task<IActionResult> FinishAsync(Guid id, SaveAvailabilityResult result, bool reload = false)
+    private async Task<IActionResult> FinishAsync(Guid id, CatalogueSaveResult result, bool reload = false)
     {
-        if (result.Status == SaveAvailabilityStatus.Saved) return RedirectToPage("Detail", new { id });
-        if (result.Status == SaveAvailabilityStatus.Missing) return NotFound();
-        if (result.Status != SaveAvailabilityStatus.Invalid || result.Errors is null)
+        if (result.Status == CatalogueSaveStatus.Saved) return RedirectToPage("Detail", new { id });
+        if (result.Status == CatalogueSaveStatus.Missing) return NotFound();
+        if (result.Status != CatalogueSaveStatus.Invalid || result.Errors is null)
             return StatusCode(StatusCodes.Status503ServiceUnavailable);
         ModelState.AddErrors(result.Errors);
         return reload ? await OnGetAsync(id) : await ShowAsync(id);
