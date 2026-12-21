@@ -11,6 +11,24 @@ public static class FieldProblem
 
     public static string MessageId(string inputId) => inputId + "-problem";
 
-    public static IReadOnlyDictionary<string, object> For(string inputId, string? problem) => problem is null ? None
+    public static string ErrorId(string inputId) => inputId + "-error";
+
+    public static IReadOnlyDictionary<string, object> For(string inputId, string? problem) =>
+        string.IsNullOrWhiteSpace(problem) ? None
         : new Dictionary<string, object> { ["aria-invalid"] = "true", ["aria-describedby"] = MessageId(inputId) };
+
+    public static IReadOnlyDictionary<string, object> For(string inputId, string? problem, string? error)
+    {
+        bool hasProblem = !string.IsNullOrWhiteSpace(problem);
+        bool hasError = !string.IsNullOrWhiteSpace(error);
+        if (!hasProblem && !hasError) return None;
+
+        string describedBy = (hasProblem, hasError) switch
+        {
+            (true, true) => $"{MessageId(inputId)} {ErrorId(inputId)}",
+            (true, false) => MessageId(inputId),
+            _ => ErrorId(inputId)
+        };
+        return new Dictionary<string, object> { ["aria-invalid"] = "true", ["aria-describedby"] = describedBy };
+    }
 }

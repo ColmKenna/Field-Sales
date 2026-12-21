@@ -14,6 +14,9 @@
         bool refused = Model.RefusedProduct == productId;
         string chosen = refused ? Model.Override!.Kind : kind;
         decimal? shown = refused ? Model.Override!.Value : value;
+        string valueErrorId = $"override-value-{productId}-error";
+        string? valueInvalid = refused ? "true" : null;
+        string? valueDescribedBy = refused ? valueErrorId : null;
         <form method="post" asp-page-handler="Override" asp-route-id="@Model.Tier.Id" class="tier-override-form">
             <input type="hidden" name="Override.ProductId" value="@productId" />
             <input type="hidden" name="Find" value="@Model.Find" />
@@ -22,7 +25,8 @@
                 <input type="hidden" name="Override.Kind" value="@OverrideInput.FixedKind" />
                 <label for="@($"override-value-{productId}")">Listed price (€)</label>
                 <input id="@($"override-value-{productId}")" name="Override.Value" type="number" min="0.01" step="0.01" required
-                       value="@(shown?.ToString(CultureInfo.InvariantCulture))" />
+                       value="@(shown?.ToString(CultureInfo.InvariantCulture))"
+                       aria-invalid="@valueInvalid" aria-describedby="@valueDescribedBy" />
             }
             else
             {
@@ -33,12 +37,13 @@
                 </select>
                 <label for="@($"override-value-{productId}")">Override value</label>
                 <input id="@($"override-value-{productId}")" name="Override.Value" type="number" min="0.01" step="0.01" required
-                       value="@(shown?.ToString(CultureInfo.InvariantCulture))" />
+                       value="@(shown?.ToString(CultureInfo.InvariantCulture))"
+                       aria-invalid="@valueInvalid" aria-describedby="@valueDescribedBy" />
             }
             <button type="submit" class="button">@label</button>
             @if (refused)
             {
-                <span role="alert">@string.Join(" ", ViewData.ModelState[$"{nameof(DetailModel.Override)}.{nameof(OverrideInput.Value)}"]?.Errors.Select(error => error.ErrorMessage) ?? [])</span>
+                <span id="@valueErrorId" role="alert">@string.Join(" ", ViewData.ModelState[$"{nameof(DetailModel.Override)}.{nameof(OverrideInput.Value)}"]?.Errors.Select(error => error.ErrorMessage) ?? [])</span>
             }
         </form>
     }

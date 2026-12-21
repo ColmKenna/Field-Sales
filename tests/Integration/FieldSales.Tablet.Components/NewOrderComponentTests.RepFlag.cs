@@ -39,6 +39,9 @@ public sealed partial class NewOrderComponentTests
 
         Assert.Equal(tooLong, screen.Renderer.InputValue(screen.Id, "flag-note"));
         Assert.Null(saved.Order.Flag!.Note);
+        string markup = screen.Renderer.Markup(screen.Id);
+        Assert.Matches("<input id=\"flag-note\"[^>]*aria-invalid=\"true\" aria-describedby=\"flag-note-problem\"", markup);
+        Assert.Contains($"id=\"flag-note-problem\"", markup);
     }
 
     [Theory]

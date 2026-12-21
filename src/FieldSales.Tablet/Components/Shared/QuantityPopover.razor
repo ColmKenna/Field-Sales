@@ -21,9 +21,9 @@
     @ChildContent
     <label for="@QuantityId">Quantity@(Product.Unit == "Each" ? "" : $" ({Product.Unit})")</label>
     <input id="@QuantityId" type="text" inputmode="decimal" autocomplete="off" value="@text" @oninput="Changed"
-           autofocus disabled="@(Busy || !Priced)" @attributes="FieldProblem.For(QuantityId, Problem)" />
-    @if (Problem is { } problem) { <p id="@FieldProblem.MessageId(QuantityId)" class="problem" role="alert">@problem</p> }
-    @if (Error is not null) { <p class="problem" role="alert">@Error</p> }
+           autofocus disabled="@(Busy || !Priced)" @attributes="FieldProblem.For(QuantityId, Problem, Error)" />
+    @if (!string.IsNullOrWhiteSpace(Problem)) { <p id="@FieldProblem.MessageId(QuantityId)" class="problem" role="alert">@Problem</p> }
+    @if (!string.IsNullOrWhiteSpace(Error)) { <p id="@FieldProblem.ErrorId(QuantityId)" class="problem" role="alert">@Error</p> }
     <div class="order-actions">
         <button type="button" class="secondary" data-dialog-cancel disabled="@Busy" @onclick="CancelAsync">Cancel</button>
         @* Named as shown; the rows behind name theirs "Add to order: {product}". *@

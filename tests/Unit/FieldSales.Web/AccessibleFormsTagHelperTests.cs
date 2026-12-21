@@ -71,6 +71,27 @@ public sealed class AccessibleFormsTagHelperTests
     }
 
     [Fact]
+    public void Should_PreserveHintAndPageNamedError_When_BothExistInDescribedBy()
+    {
+        TagHelperOutput output = Field(Context("Input.Name"), "Input.Name", ("type", "text"), ("aria-describedby", "scope-name-help scope-name-error"));
+
+        Assert.Equal("true", Attribute(output, "aria-invalid"));
+        Assert.Equal("scope-name-help scope-name-error", Attribute(output, "aria-describedby"));
+    }
+
+    [Theory]
+    [InlineData("select")]
+    [InlineData("textarea")]
+    public void Should_MarkSelectAndTextareaInvalid_When_TheirFieldHasAnError(string tag)
+    {
+        TagHelperOutput output = Output(tag);
+        new InvalidFieldTagHelper { For = For("Input.Description"), ViewContext = Context("Input.Description") }.Process(TagContext(), output);
+
+        Assert.Equal("true", Attribute(output, "aria-invalid"));
+        Assert.Equal("Input_Description-error", Attribute(output, "aria-describedby"));
+    }
+
+    [Fact]
     public void Should_LeaveTheControlAsWritten_When_ItsFieldIsValidOrHidden()
     {
         TagHelperOutput valid = Field(Context("Other"), "Name", ("type", "text"), ("aria-describedby", "name-help"));

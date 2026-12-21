@@ -63,6 +63,7 @@
             <label asp-for="Input.Description" class="form-label">Description</label>
             <textarea asp-for="Input.Description" class="form-control" rows="2"
                       placeholder="Optional notes about this client application"></textarea>
+            <span asp-validation-for="Input.Description" class="text-danger"></span>
         </div>
     </div>
 
