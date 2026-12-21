@@ -88,6 +88,8 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
         orders.HasIndex(item => new { item.Status, item.ReceivedUtc });
         // The acceptance job reads Pending orders that are due (T-7.1.1).
         orders.HasIndex(item => new { item.Status, item.DueUtc });
+        // Product retirement impact reads Pending, Held, and recently Accepted orders within its window.
+        orders.HasIndex(item => new { item.Status, item.AcceptedUtc });
         // The Suggested List reads a Location's newest Accepted orders (T-5.4.1).
         orders.HasIndex(item => new { item.LocationId, item.Status, item.TakenOn, item.ReceivedUtc });
         // The order list (H-31) reads one business day's orders, counts them by status and pages them newest first; the index
@@ -229,6 +231,10 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
         calls.HasMany(item => item.CompetitorNotes).WithOne().HasForeignKey(note => note.CallId).OnDelete(DeleteBehavior.Cascade);
         // A Location's last Stock Check is its newest In-person Call with stock entries (T-5.4.1).
         calls.HasIndex(item => new { item.LocationId, item.Channel, item.SavedAt });
+        // LatestStockChecks walks follow-up chains outward from each location's latest in-person check.
+        calls.HasIndex(item => item.FollowUpOf)
+            .HasFilter("[FollowUpOf] IS NOT NULL")
+            .IncludeProperties(item => item.LocationId);
 
         var entries = modelBuilder.Entity<ReceivedCallStockEntry>();
         entries.ToTable("ReceivedCallStockEntries", table => table.HasCheckConstraint("CK_ReceivedCallStockEntries_Entry",
@@ -236,6 +242,8 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
         entries.HasKey(entry => new { entry.CallId, entry.ProductId });
         entries.Property(entry => entry.Unit).HasMaxLength(20).IsUnicode(false);
         entries.Property(entry => entry.Count).HasPrecision(18, 6);
+        // Product retirement impact finds candidate locations that ever recorded a positive count for a product.
+        entries.HasIndex(entry => new { entry.ProductId, entry.Count });
 
         // T-5.8.1: one link type per note; a Range or Category note names exactly that, None and Products name neither.
         var notes = modelBuilder.Entity<ReceivedCallCompetitorNote>();
