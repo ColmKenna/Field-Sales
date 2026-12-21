@@ -199,6 +199,42 @@ public sealed class TabletSignOutScenarios
         Assert.Equal(saved, new UnsentStore(device.Workspace("colm")).Read());
     }
 
+    [Fact]
+    public async Task Should_HandleConcurrentScheduleAndDisposeSafely_When_MonitorStopsDuringActivity()
+    {
+        using TestTablet files = new();
+        StrictTimerClock clock = new(SessionTablet.Morning);
+        MemorySecureStore secure = new();
+        TabletDevice device = new(files.Root, secure, clock);
+        await device.CompleteSignInAsync(SessionTablet.SignIn("colm"));
+
+        for (int iteration = 0; iteration < 50; iteration++)
+        {
+            List<Exception> errors = [];
+            TabletSessionMonitor monitor = new(device, clock, errors.Add);
+            using ManualResetEventSlim go = new(false);
+
+            Task scheduler = Task.Run(() =>
+            {
+                go.Wait();
+                for (int step = 0; step < 50; step++)
+                {
+                    monitor.Start();
+                    monitor.Stop();
+                }
+            });
+            Task disposer = Task.Run(() =>
+            {
+                go.Wait();
+                monitor.Dispose();
+            });
+
+            go.Set();
+            await Task.WhenAll(scheduler, disposer);
+            Assert.Empty(errors);
+        }
+    }
+
     internal static UnsentItem[] SaveWork(TabletDevice device)
     {
         UnsentItem[] items = [
@@ -235,12 +271,55 @@ public sealed class TabletSignOutScenarios
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => Timers.CreateTimer(callback, state, dueTime, period);
     }
 
+    private sealed class StrictTimerClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => new StrictTimer();
+
+        private sealed class StrictTimer : ITimer
+        {
+            private int inUse;
+            private bool disposed;
+
+            public bool Change(TimeSpan dueTime, TimeSpan period)
+            {
+                if (Interlocked.Exchange(ref inUse, 1) != 0)
+                    throw new InvalidOperationException("Concurrent timer access detected.");
+                try
+                {
+                    if (disposed) throw new ObjectDisposedException(nameof(StrictTimer));
+                    Thread.SpinWait(20);
+                    return true;
+                }
+                finally { Interlocked.Exchange(ref inUse, 0); }
+            }
+
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref inUse, 1) != 0)
+                    throw new InvalidOperationException("Concurrent timer access detected.");
+                try
+                {
+                    Thread.SpinWait(20);
+                    disposed = true;
+                }
+                finally { Interlocked.Exchange(ref inUse, 0); }
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
+    }
+
     private sealed class RefusingRemoval : ISecureStore
     {
         private readonly MemorySecureStore inner = new();
         public bool Refuse { get; set; }
         public Task<string?> GetAsync(string key) => inner.GetAsync(key);
         public Task SetAsync(string key, string value) => inner.SetAsync(key, value);
-        public bool Remove(string key) => !Refuse && inner.Remove(key);
+        public Task<bool> RemoveAsync(string key) => Refuse ? Task.FromResult(false) : inner.RemoveAsync(key);
     }
 }

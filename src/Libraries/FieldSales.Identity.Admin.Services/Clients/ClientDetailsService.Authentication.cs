@@ -1,5 +1,3 @@
-using FieldSales.Identity.Services.Persistence;
-using System.Data;
 using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.EntityFramework.Mappers;
 using FieldSales.Identity.Services.AuditLogs;
@@ -79,44 +77,37 @@ public sealed partial class ClientDetailsService
         AuthenticationLists lists = ReadAuthenticationLists(input, errors);
 
         if (errors.HasErrors)
-            return await DenyAuthenticationValidationFailureAsync(clientId, errors, cancellationToken);
+            return await DenyAsync(
+                AuditAction.UpdateAuthentication,
+                AuditReasonCode.ValidationFailed,
+                clientId,
+                clientId,
+                "Client authentication validation failed.",
+                AdminMutationResult.ValidationFailure(errors),
+                cancellationToken);
 
-        string targetName = clientId;
-        audit.TargetName = targetName;
-
-        var outcome = await IdentityTransactions.RunAsync(configurationDbContext, IsolationLevel.Serializable, async transaction =>
-        {
-            Client? client = await LoadCompleteClientAsync(clientId, false, cancellationToken);
-            if (client is null)
+        return await RunSerializableClientMutationAsync(
+            AuditAction.UpdateAuthentication,
+            clientId,
+            audit,
+            () => LoadCompleteClientAsync(clientId, false, cancellationToken),
+            () => DenyMutationOutcome(AdminMutationResult.NotFoundResult(), "Client authentication validation failed."),
+            async (client, _) =>
             {
-                await transaction.RollbackAsync(cancellationToken);
-                return AdminMutationResult.NotFoundResult();
-            }
+                Duende.IdentityServer.Models.Client proposed = client.ToModel();
+                Propose(proposed, input, lists);
+                string? validationError = await ValidateClientAsync(proposed, cancellationToken);
+                if (validationError is not null)
+                    return DenyMutationOutcome(
+                        AdminMutationResult.ValidationFailure("Input.GrantTypes", validationError),
+                        "Client authentication validation failed.");
 
-            targetName = client.ClientName ?? clientId;
-
-            audit.TargetName = targetName;
-            Duende.IdentityServer.Models.Client proposed = client.ToModel();
-            Propose(proposed, input, lists);
-            string? validationError = await ValidateClientAsync(proposed, cancellationToken);
-            if (validationError is not null)
-            {
-                await transaction.RollbackAsync(cancellationToken);
-                return AdminMutationResult.ValidationFailure("Input.GrantTypes", validationError);
-            }
-
-            Apply(client, input, lists);
-            await configurationDbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return AdminMutationResult.Success();
-        }, cancellationToken);
-
-        if (!outcome.Succeeded)
-            return await DenyAuthenticationFailedAsync(clientId, targetName, outcome, cancellationToken);
-
-        await this.audit.SucceededAsync(AuditAction.UpdateAuthentication, clientId, targetName,
-            "Updated authentication settings", cancellationToken);
-        return outcome;
+                Apply(client, input, lists);
+                return SerializableMutationOutcome<AdminMutationResult>.Commit(
+                    AdminMutationResult.Success(),
+                    "Updated authentication settings");
+            },
+            cancellationToken);
     }
 
     /// <summary>The lists an admin entered, trimmed and de-duplicated.</summary>
@@ -244,24 +235,5 @@ public sealed partial class ClientDetailsService
         client.FrontChannelLogoutSessionRequired = input.FrontChannelLogoutSessionRequired;
         client.BackChannelLogoutUri = input.BackChannelLogoutUri;
         client.BackChannelLogoutSessionRequired = input.BackChannelLogoutSessionRequired;
-    }
-
-    private async Task<AdminMutationResult> DenyAuthenticationValidationFailureAsync(
-        string clientId, ValidationErrorDictionary errors, CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.UpdateAuthentication, AuditReasonCode.ValidationFailed, clientId, clientId,
-            "Client authentication validation failed.", cancellationToken);
-        return AdminMutationResult.ValidationFailure(errors);
-    }
-
-    private async Task<AdminMutationResult> DenyAuthenticationFailedAsync(
-        string clientId, string targetName, AdminMutationResult outcome, CancellationToken cancellationToken)
-    {
-        AuditReasonCode reason = outcome.Status == AdminMutationStatus.NotFound
-            ? AuditReasonCode.NotFound
-            : AuditReasonCode.ValidationFailed;
-        await audit.DeniedAsync(AuditAction.UpdateAuthentication, reason, clientId, targetName,
-            outcome.ErrorMessage ?? "Client authentication validation failed.", cancellationToken);
-        return outcome;
     }
 }

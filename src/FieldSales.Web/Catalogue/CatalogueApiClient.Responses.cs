@@ -32,8 +32,8 @@ public sealed partial class CatalogueApiClient
         RetirementPreview preview => preview is { StockedLocations: >= 0, RecentOrders: >= 0, OpenOrders: >= 0, WindowDays: > 0 }
             && !string.IsNullOrWhiteSpace(preview.PreviewProof),
         CategoryDetails details => ValidCategoryDetails(details),
-        FieldSales.ReferenceData.ReferenceListViewModel list => ReferenceDataReplyValidator.ValidReferenceList(list),
-        FieldSales.ReferenceData.ReferenceListItem item => ReferenceDataReplyValidator.ValidReferenceItem(item),
+        FieldSales.ReferenceData.ReferenceListViewModel list => ReferenceDataReplyValidator.ValidReferenceList(list, requireVersion: false),
+        FieldSales.ReferenceData.ReferenceListItem item => ReferenceDataReplyValidator.ValidReferenceItem(item, requireVersion: false),
         PriceTierDetails tier => ValidPriceTier(tier),
         IReadOnlyList<PriceTierListItem> tiers => ValidPriceTiers(tiers),
         CustomerTiersDetails held => ValidCustomerTiers(held),

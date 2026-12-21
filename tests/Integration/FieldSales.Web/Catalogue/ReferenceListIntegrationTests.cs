@@ -16,7 +16,6 @@ using RestrictionGroupListStore = CatalogueApi::FieldSales.Api.Catalogue.Restric
 using Product = CatalogueApi::FieldSales.Api.Catalogue.Product;
 using NamedReferenceItem = CatalogueApi::FieldSales.Api.Catalogue.NamedReferenceItem;
 using ProductReferenceAssignments = CatalogueApi::FieldSales.Api.Catalogue.ProductReferenceAssignments;
-using RestrictionPermissionUsageSource = CatalogueApi::FieldSales.Api.Coverage.RestrictionPermissionUsageSource;
 
 namespace FieldSales.Web.Tests;
 
@@ -355,9 +354,8 @@ public sealed class ReferenceListIntegrationTests(ProductApplication app) : ICla
     private WebApplicationFactory<CatalogueDbContext> WithPermissions(Guid group, long count) =>
         app.NewApi().WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
-            foreach (var real in services.Where(service => service.ServiceType == typeof(IReferenceUsageSource)
-                && service.ImplementationType == typeof(RestrictionPermissionUsageSource)).ToArray())
-                services.Remove(real);
+            services.RemoveUsageSources(null, source => source.SourceKey == RestrictionGroupListStore.PermissionSource
+                && source.Supports(ReferenceListKeys.RestrictionGroups));
             services.AddSingleton<IReferenceUsageSource>(new PermissionUsageSource(group, count));
         }));
 

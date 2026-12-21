@@ -43,7 +43,7 @@ public static class ContactEndpoints
         catch (CustomerDirectoryValidationException exception) { return Results.BadRequest(new ContactDirectoryError(exception.Message, exception.Field)); }
         catch (MainContactChangedException exception) { return Results.Conflict(new ContactDirectoryError(exception.Message)); }
         catch (DbUpdateConcurrencyException) { return Conflict(); }
-        catch (Exception exception) when (exception.GetBaseException() is SqlException { Number: 547 or 1205 or 2601 or 2627 }) { return Conflict(); }
+        catch (Exception exception) when (SqlServerErrors.IsReferenceOrDeadlockConflict(exception) || SqlServerErrors.IsUniqueViolation(exception)) { return Conflict(); }
         catch (Exception exception) when (exception.GetBaseException() is SqlException { Number: >= 51001 and <= 51004 } error)
         { return Results.BadRequest(new ContactDirectoryError(error.Message)); }
     }

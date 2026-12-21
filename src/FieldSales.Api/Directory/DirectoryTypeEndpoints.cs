@@ -1,7 +1,6 @@
 using FieldSales.Api.Catalogue;
 using FieldSales.Directory.Contracts;
 using FieldSales.ReferenceData;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Api.Directory;
@@ -71,6 +70,6 @@ public static class DirectoryTypeEndpoints
         catch (DbUpdateConcurrencyException) { return Conflict(); }
         catch (DbUpdateException exception) when (SqlServerErrors.IsUniqueViolation(exception))
         { return Results.Conflict(new CustomerDirectoryError("A type with this name already exists.", "Name")); }
-        catch (Exception exception) when (exception.GetBaseException() is SqlException { Number: 547 or 1205 }) { return Conflict(); }
+        catch (Exception exception) when (SqlServerErrors.IsReferenceOrDeadlockConflict(exception)) { return Conflict(); }
     }
 }

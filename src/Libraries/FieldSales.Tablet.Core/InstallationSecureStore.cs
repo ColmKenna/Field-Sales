@@ -28,10 +28,10 @@ public sealed class InstallationSecureStore : ISecureStore
         await inner.SetAsync(key, value).ConfigureAwait(false);
     }
 
-    public bool Remove(string key)
+    public async Task<bool> RemoveAsync(string key)
     {
-        initialize.Value.GetAwaiter().GetResult();
-        return inner.Remove(key);
+        await initialize.Value.ConfigureAwait(false);
+        return await inner.RemoveAsync(key).ConfigureAwait(false);
     }
 
     private async Task InitializeAsync()
@@ -49,7 +49,7 @@ public sealed class InstallationSecureStore : ISecureStore
         }
         foreach (string key in keys)
         {
-            inner.Remove(key);
+            await inner.RemoveAsync(key).ConfigureAwait(false);
             if (await inner.GetAsync(key).ConfigureAwait(false) is not null)
                 throw new IOException("Previous installation credentials could not be removed.");
         }
