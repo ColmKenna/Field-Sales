@@ -11,7 +11,7 @@ namespace FieldSales.Tablet;
 public sealed record HomeView(string LastSynced, IReadOnlyList<HomeLocation> Locations);
 
 /// <summary>The screens' single entry point to the tablet's rules; the rules themselves live in Tablet.Core.</summary>
-public sealed class TabletApp : IDisposable
+public sealed partial class TabletApp : IDisposable
 {
     private readonly TabletDevice device;
     private readonly TabletEndpoints endpoints;
@@ -32,7 +32,7 @@ public sealed class TabletApp : IDisposable
         this.clock = clock;
         handOff = new(clock, TimeSpan.FromSeconds(5));
         device.SessionChanged += OnSessionChanged;
-        monitor = new(device, clock, error => logger.LogError(error, "Could not check the tablet session."));
+        monitor = new(device, clock, error => LogSessionCheckFailed(logger, error));
         monitor.Start();
         priceDay = new(clock, () => PriceDayChanged?.Invoke());
         priceDay.Start();
@@ -320,4 +320,7 @@ public sealed class TabletApp : IDisposable
     private DateOnly PriceToday() => BusinessCalendar.Today(clock.GetUtcNow());
 
     private TabletSync Sync(string rep) => new(device.Workspace(rep), endpoints.Api, device.Tokens(rep, endpoints.Identity), space, clock);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Could not check the tablet session.")]
+    private static partial void LogSessionCheckFailed(ILogger logger, Exception error);
 }

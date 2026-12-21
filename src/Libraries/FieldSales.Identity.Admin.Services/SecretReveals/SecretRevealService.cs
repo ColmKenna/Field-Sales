@@ -8,7 +8,7 @@ using Microsoft.Extensions.Logging;
 
 namespace FieldSales.Identity.Services.SecretReveals;
 
-public sealed class SecretRevealService : ISecretRevealService
+public sealed partial class SecretRevealService : ISecretRevealService
 {
     internal const string ProtectorPurpose = "FieldSales.Identity.Admin.SecretReveal.v1";
     private const int CleanupBatchSize = 100;
@@ -161,9 +161,7 @@ public sealed class SecretRevealService : ISecretRevealService
         }
         catch (CryptographicException)
         {
-            logger.LogWarning(
-                "A consumed secret reveal payload could not be unprotected for target {TargetId}.",
-                normalizedTarget);
+            LogSecretRevealUnprotectFailed(logger, normalizedTarget);
             await AuditAsync(AuditAction.Consume, AuditOutcome.Failed, AuditReasonCode.PersistenceFailure,
                 normalizedTarget, "Consumed secret reveal payload could not be unprotected.", cancellationToken);
             return SecretRevealConsumeResult.Unavailable();
@@ -199,7 +197,7 @@ public sealed class SecretRevealService : ISecretRevealService
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Expired secret reveal cleanup failed; issuance remains committed.");
+            LogExpiredSecretRevealCleanupFailed(logger, ex);
         }
     }
 
@@ -256,4 +254,10 @@ public sealed class SecretRevealService : ISecretRevealService
             string.IsNullOrWhiteSpace(targetId) ? null : targetId,
             string.IsNullOrWhiteSpace(targetId) ? null : targetId,
             Details: details), cancellationToken);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A consumed secret reveal payload could not be unprotected for target {TargetId}.")]
+    private static partial void LogSecretRevealUnprotectFailed(ILogger logger, string targetId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Expired secret reveal cleanup failed; issuance remains committed.")]
+    private static partial void LogExpiredSecretRevealCleanupFailed(ILogger logger, Exception ex);
 }

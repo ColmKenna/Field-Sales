@@ -6,7 +6,7 @@ namespace FieldSales.Api.Ordering;
 /// whose product can no longer be supplied is removed with its reason (T-8.4.1, BR-NEW-001), every other line goes to the
 /// warehouse in one release, and the order's notes are recorded (T-7.4.1). Nothing is saved here: the caller saves it all with the
 /// acceptance in one transaction.</summary>
-public sealed class OrderAcceptanceRecords(OrderingDbContext db, IOrderProductAvailability availability, OrderAnnotations annotations,
+public sealed partial class OrderAcceptanceRecords(OrderingDbContext db, IOrderProductAvailability availability, OrderAnnotations annotations,
     ILogger<OrderAcceptanceRecords> logger)
 {
     /// <summary>Adds the accepted <paramref name="order"/>'s removed lines, release and notes to the context, unsaved.</summary>
@@ -25,8 +25,7 @@ public sealed class OrderAcceptanceRecords(OrderingDbContext db, IOrderProductAv
             if (!products.TryGetValue(line.ProductId, out ProductAvailabilityFacts? facts))
             {
                 // WI-080 D9: nothing says the product is gone, so the line is sent.
-                logger.LogWarning("Order {OrderId} line {LineId} is on product {ProductId}, which the catalogue doesn't know; the line is sent.",
-                    order.Id, line.Id, line.ProductId);
+                LogUnknownProductLineSent(logger, order.Id, line.Id, line.ProductId);
                 supplied.Add(line);
             }
             else if (OrderRemovedLine.ReasonToRemove(facts) is { } reason)
@@ -40,8 +39,13 @@ public sealed class OrderAcceptanceRecords(OrderingDbContext db, IOrderProductAv
         // T-7.4.1: the notes that apply are recorded with the acceptance and never worked out again.
         db.OrderAnnotations.AddRange(await annotations.AnnotateAsync(new OrderAnnotationContext(order, captured), now, ct));
         if (supplied.Count < captured.Lines.Count)
-            logger.LogInformation("Order {OrderId}: {Removed} of {Lines} lines removed at acceptance because their products can no longer be supplied.",
-                order.Id, captured.Lines.Count - supplied.Count, captured.Lines.Count);
+            LogOrderLinesRemovedAtAcceptance(logger, order.Id, captured.Lines.Count - supplied.Count, captured.Lines.Count);
         return release;
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Order {OrderId} line {LineId} is on product {ProductId}, which the catalogue doesn't know; the line is sent.")]
+    private static partial void LogUnknownProductLineSent(ILogger logger, Guid orderId, Guid lineId, Guid productId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Order {OrderId}: {Removed} of {Lines} lines removed at acceptance because their products can no longer be supplied.")]
+    private static partial void LogOrderLinesRemovedAtAcceptance(ILogger logger, Guid orderId, int removed, int lines);
 }

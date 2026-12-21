@@ -6,7 +6,7 @@ namespace FieldSales.Api.Catalogue;
 public sealed class ReferenceUsageUnavailableException(string message, Exception? inner = null)
     : Exception(message, inner);
 
-public sealed class ReferenceUsageReader(ReferenceCatalogueRegistry registry, ILogger<ReferenceUsageReader> logger)
+public sealed partial class ReferenceUsageReader(ReferenceCatalogueRegistry registry, ILogger<ReferenceUsageReader> logger)
     : IReferenceUsageReader
 {
     public async Task<ReferenceUsage> ReadAsync(ReferenceItemKey item, CancellationToken cancellationToken)
@@ -58,9 +58,12 @@ public sealed class ReferenceUsageReader(ReferenceCatalogueRegistry registry, IL
 
     private ReferenceUsageUnavailableException Unavailable(string listKey, Exception exception)
     {
-        logger.LogWarning(exception, "Reference usage for {ListKey} could not be checked.", listKey);
+        LogReferenceUsageUnavailable(logger, exception, listKey);
         return new("Reference usage could not be checked.", exception);
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Reference usage for {ListKey} could not be checked.")]
+    private static partial void LogReferenceUsageUnavailable(ILogger logger, Exception exception, string listKey);
 }
 
 public sealed class ProductBrandUsageSource(CatalogueDbContext db) : IReferenceUsageSource
