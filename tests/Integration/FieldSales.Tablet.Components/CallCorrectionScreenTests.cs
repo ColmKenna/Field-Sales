@@ -206,7 +206,7 @@ public sealed partial class TabletSessionScreenTests
             sync.Tablet.ReadViews = _ => [view];
             sync.Tablet.ReadSummary = _ => new(1, 0, 1);
             await sync.Open(new());
-            await sync.ClickLink("Murphy's Pharmacy");
+            await sync.ClickContaining("Murphy's Pharmacy");
 
             await sync.Click("Open call");
 

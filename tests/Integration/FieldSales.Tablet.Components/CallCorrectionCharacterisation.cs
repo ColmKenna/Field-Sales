@@ -19,7 +19,7 @@ public sealed partial class TabletSessionScreenTests
         screen.Tablet.ReadSummary = _ => new(1, 0, 1);
         await screen.Open(new());
 
-        await screen.ClickLink("Murphy's Pharmacy");
+        await screen.ClickContaining("Murphy's Pharmacy");
 
         string text = screen.Renderer.Text(screen.Id);
         Assert.Contains("Call review", text);

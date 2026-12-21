@@ -1,5 +1,6 @@
 @page "/products"
 @inherits OfflineCataloguePage
+@using FieldSales.Tablet.Components.Shared
 <PageTitle>Products · Field Sales</PageTitle>
 
 <section class="catalogue">
@@ -20,7 +21,7 @@
         </ul>
         <nav aria-label="Product pages" class="product-pages">
             <button class="secondary" disabled="@(page == 0)" @onclick="PreviousAsync">Previous</button>
-            <span role="status">Page @(page + 1)</span>
+            <LiveStatusRegion Inline="true">Page @(page + 1)</LiveStatusRegion>
             <button class="secondary" disabled="@(!products.HasNext)" @onclick="NextAsync">Next</button>
         </nav>
     }

@@ -1,0 +1,13 @@
+@namespace FieldSales.Tablet.Components.Shared
+
+@* Paired tab panel for AccessibleTabList (WCAG 2.2 SC 4.1.2; technique G108). *@
+<div id="@Id" class="@Class" role="tabpanel" aria-labelledby="@LabelledBy">
+    @ChildContent
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Id { get; set; } = default!;
+    [Parameter, EditorRequired] public string LabelledBy { get; set; } = default!;
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

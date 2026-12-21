@@ -117,4 +117,113 @@ public sealed partial class TabletSessionScreenTests
         Assert.Equal(["review-heading", $"unsent-open-{call.Item.Id:N}"], screen.JS.Focused);
         Assert.Contains($"id=\"unsent-open-{call.Item.Id:N}\"", screen.Renderer.Markup(screen.Id));
     }
+
+    [Fact]
+    public async Task Should_UseButtonReviewTriggerAndRestoreFocus_When_NonRejectedUnsentItemIsReviewed()
+    {
+        await using Screen screen = new(typeof(Sync));
+        UnsentView ready = WaitingItem(UnsentKind.Call) with { Item = WaitingItem(UnsentKind.Call).Item with { Rejection = null } };
+        screen.Tablet.ReadViews = _ => [ready];
+        screen.Tablet.ReadSummary = _ => new(1, 0, 1);
+        await screen.Open(new());
+
+        string markup = screen.Renderer.Markup(screen.Id);
+        Assert.DoesNotContain("href=\"#unsent-review\"", markup);
+        Assert.Contains($"<button type=\"button\" class=\"unsent-item-trigger\" id=\"unsent-open-{ready.Item.Id:N}\"", markup);
+
+        await screen.ClickContaining("Quinn's Centra");
+        Assert.Equal(["review-heading"], screen.JS.Focused);
+
+        await screen.Click("Back to unsent items");
+        Assert.Equal(["review-heading", $"unsent-open-{ready.Item.Id:N}"], screen.JS.Focused);
+    }
+
+    [Fact]
+    public async Task Should_FallBackFocusToSyncHeading_When_RejectedItemIsDeleted()
+    {
+        await using Screen screen = new(typeof(Sync));
+        UnsentView rejected = WaitingItem(UnsentKind.Call);
+        bool deleted = false;
+        screen.Tablet.ReadViews = _ => deleted ? [] : [rejected];
+        screen.Tablet.ReadSummary = _ => deleted ? new(0, 0, 0) : new(1, 0, 0, 1);
+        screen.Tablet.ChangeRejected = (_, _, _, isDelete, confirmed) =>
+        {
+            Assert.True(isDelete && confirmed);
+            deleted = true;
+            return Task.FromResult(true);
+        };
+        await screen.Open(new());
+
+        Assert.Contains("<h1 id=\"sync-heading\" tabindex=\"-1\">Sync</h1>", screen.Renderer.Markup(screen.Id));
+
+        await screen.Click("Delete");
+        await screen.Click("Delete item");
+
+        Assert.Equal(["sync-heading"], screen.JS.Focused);
+    }
+
+    [Fact]
+    public async Task Should_AnnounceProductPaginationThroughMountedLiveRegion_When_PagingProducts()
+    {
+        await using Screen screen = new(typeof(Products));
+        OfflineProductRow first = new(Guid.NewGuid(), "P-01", "Vitamin C 500mg");
+        OfflineProductRow second = new(Guid.NewGuid(), "P-02", "Vitamin D 1000IU");
+        screen.Tablet.ProductsPage = (_, page) => page == 0
+            ? new([first], true)
+            : new([second], false);
+
+        await screen.Open(new());
+        await screen.Until(() => screen.Renderer.Text(screen.Id).Contains("Page 1"));
+
+        Assert.Contains("<span role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">Page 1</span>", screen.Renderer.Markup(screen.Id));
+
+        await screen.Click("Next");
+        await screen.Until(() => screen.Renderer.Text(screen.Id).Contains("Page 2"));
+
+        Assert.Contains("<span role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">Page 2</span>", screen.Renderer.Markup(screen.Id));
+        Assert.Empty(screen.JS.Focused);
+    }
+
+    [Fact]
+    public async Task Should_AnnounceNonTruncatedSearchMatchCountsThroughMountedLiveRegion_When_SearchingInRecordCall()
+    {
+        SavedCalls calls = new();
+        CallOrders orders = new();
+        await using Screen screen = await CallAtMurphysAsync(calls, orders, ColdFlu, Tea);
+        await screen.Click("In person");
+        await screen.Click("Add product");
+
+        // Live region is mounted before typing so assistive technologies observe updates without focus shifts.
+        Assert.Contains("<div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"></div>", screen.Renderer.Markup(screen.Id));
+
+        await screen.Type("stock-search", "vitamin d");
+        await screen.Until(() => screen.Renderer.Text(screen.Id).Contains("1 matching product"));
+        Assert.Contains("<div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"><p>1 matching product</p></div>", screen.Renderer.Markup(screen.Id));
+
+        await screen.Type("stock-search", "product 0");
+        await screen.Until(() => screen.Renderer.Text(screen.Id).Contains("matching products"));
+        Assert.Contains("<div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"><p>", screen.Renderer.Markup(screen.Id));
+        Assert.Contains("matching products</p></div>", screen.Renderer.Markup(screen.Id));
+
+        await screen.Type("stock-search", "NoSuchProduct");
+        await screen.Until(() => screen.Renderer.Text(screen.Id).Contains("No products match"));
+        Assert.Contains("<div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"><p>No products match 'NoSuchProduct'</p></div>", screen.Renderer.Markup(screen.Id));
+        Assert.Empty(screen.JS.Focused);
+    }
+
+    [Fact]
+    public async Task Should_StartAddToOrderAccessibleNameWithVisibleLabelAndUseLiveRegionInPopover_When_LowItemIsOrderedInRecordCall()
+    {
+        SavedCalls calls = new();
+        CallOrders orders = new();
+        await using Screen screen = await LowAtMurphysAsync(calls, orders);
+
+        string? label = screen.Renderer.ButtonAttribute(screen.Id, "Add to order", "aria-label");
+        Assert.NotNull(label);
+        Assert.StartsWith("Add to order", label, StringComparison.Ordinal);
+
+        await screen.ClickLabelled(label);
+        string markup = screen.Renderer.Markup(screen.Id);
+        Assert.Contains("<div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"><p class=\"popover-price\">€8.95 · list price</p></div>", markup);
+    }
 }

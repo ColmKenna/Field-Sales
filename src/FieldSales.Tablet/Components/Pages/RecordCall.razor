@@ -507,12 +507,16 @@
             <label for="stock-search">Find a product</label>
             <input id="stock-search" type="search" value="@query" @oninput="SearchAsync" autocomplete="off" />
         </div>
-        @if (!string.IsNullOrWhiteSpace(query))
-        {
-            <div role="status" aria-live="polite">
+        <LiveStatusRegion>
+            @if (!string.IsNullOrWhiteSpace(query))
+            {
                 @if (found.Total == 0) { <p>No products match '@query.Trim()'</p> }
                 else if (found.Total > found.Results.Count) { <p>Showing @found.Results.Count of @found.Total matching products. Keep typing to narrow the list.</p> }
-            </div>
+                else { <p>@found.Total matching @(found.Total == 1 ? "product" : "products")</p> }
+            }
+        </LiveStatusRegion>
+        @if (!string.IsNullOrWhiteSpace(query))
+        {
             <ul class="product-results">
                 @foreach (ProductSearchResult product in found.Results) { @AddRow(product) }
             </ul>

@@ -1,0 +1,23 @@
+@namespace FieldSales.Tablet.Components.Shared
+
+@* Reusable mounted live region for polite status updates and assertive alerts (WCAG 2.2 SC 4.1.3; techniques ARIA22, ARIA19).
+   Keep this component mounted in the DOM and update its child content so TalkBack and WebView announce changes without shifting focus. *@
+@if (Inline)
+{
+    <span id="@Id" class="@Class" role="@Role" aria-live="@Politeness" aria-atomic="true">@ChildContent</span>
+}
+else
+{
+    <div id="@Id" class="@Class" role="@Role" aria-live="@Politeness" aria-atomic="true">@ChildContent</div>
+}
+
+@code {
+    [Parameter] public bool Alert { get; set; }
+    [Parameter] public bool Inline { get; set; }
+    [Parameter] public string? Id { get; set; }
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string Role => Alert ? "alert" : "status";
+    private string Politeness => Alert ? "assertive" : "polite";
+}

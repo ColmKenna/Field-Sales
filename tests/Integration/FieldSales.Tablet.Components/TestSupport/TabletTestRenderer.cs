@@ -86,11 +86,20 @@ internal sealed class TabletTestRenderer(IServiceProvider services, ILoggerFacto
         _ => ""
     }));
 
-    public string TextWithinClass(int id, string className)
+    public string TextWithinClass(int id, string className) =>
+        FindTextWithinClass(id, className) ?? throw new InvalidOperationException($"Rendered element .{className} was not found.");
+
+    private string? FindTextWithinClass(int id, string className)
     {
         RenderTreeFrame[] frames = Frames(id);
         for (int index = 0; index < frames.Length; index++)
         {
+            if (frames[index].FrameType == RenderTreeFrameType.Component &&
+                FindTextWithinClass(frames[index].ComponentId, className) is { } inner)
+            {
+                return inner;
+            }
+
             if (frames[index].FrameType != RenderTreeFrameType.Element)
             {
                 continue;
@@ -106,7 +115,7 @@ internal sealed class TabletTestRenderer(IServiceProvider services, ILoggerFacto
             return TextOf(children);
         }
 
-        throw new InvalidOperationException($"Rendered element .{className} was not found.");
+        return null;
     }
 
     /// <summary>Every value of this attribute, in document order, child components included.</summary>
@@ -151,34 +160,27 @@ internal sealed class TabletTestRenderer(IServiceProvider services, ILoggerFacto
             .FirstOrDefault(a => a.AttributeName == name).AttributeValue?.ToString();
 
     /// <summary>The value of an attribute on the button whose text is <paramref name="text"/>, or null when absent.</summary>
-    public string? ButtonAttribute(int id, string text, string name)
+    public string? ButtonAttribute(int id, string text, string name) =>
+        FindButtonFrames(id, text) is { } button
+            ? button.FirstOrDefault(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == name).AttributeValue?.ToString()
+            : throw new InvalidOperationException($"Button {text} was not found.");
+
+    public IReadOnlyList<string> AttributeNamesOnButton(int id, string text) =>
+        FindButtonFrames(id, text) is { } button
+            ? button.Where(frame => frame.FrameType == RenderTreeFrameType.Attribute).Select(frame => frame.AttributeName).ToArray()
+            : throw new InvalidOperationException($"Button {text} was not found.");
+
+    private RenderTreeFrame[]? FindButtonFrames(int id, string text)
     {
         RenderTreeFrame[] frames = Frames(id);
         for (int index = 0; index < frames.Length; index++)
         {
-            if (frames[index].FrameType != RenderTreeFrameType.Element || frames[index].ElementName != "button")
+            if (frames[index].FrameType == RenderTreeFrameType.Component &&
+                FindButtonFrames(frames[index].ComponentId, text) is { } inner)
             {
-                continue;
+                return inner;
             }
 
-            RenderTreeFrame[] children = frames.Skip(index + 1).Take(frames[index].ElementSubtreeLength - 1).ToArray();
-            if (TextOf(children) != text)
-            {
-                continue;
-            }
-
-            return children.FirstOrDefault(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == name)
-                .AttributeValue?.ToString();
-        }
-
-        throw new InvalidOperationException($"Button {text} was not found.");
-    }
-
-    public IReadOnlyList<string> AttributeNamesOnButton(int id, string text)
-    {
-        RenderTreeFrame[] frames = Frames(id);
-        for (int index = 0; index < frames.Length; index++)
-        {
             if (frames[index].FrameType != RenderTreeFrameType.Element || frames[index].ElementName != "button")
             {
                 continue;
@@ -187,13 +189,11 @@ internal sealed class TabletTestRenderer(IServiceProvider services, ILoggerFacto
             RenderTreeFrame[] button = frames.Skip(index + 1).Take(frames[index].ElementSubtreeLength - 1).ToArray();
             if (TextOf(button) == text)
             {
-                return button.Where(frame => frame.FrameType == RenderTreeFrameType.Attribute)
-                    .Select(frame => frame.AttributeName)
-                    .ToArray();
+                return button;
             }
         }
 
-        throw new InvalidOperationException($"Button {text} was not found.");
+        return null;
     }
 
     /// <summary>The value attribute of the element with this id.</summary>
@@ -217,11 +217,20 @@ internal sealed class TabletTestRenderer(IServiceProvider services, ILoggerFacto
         null,
         new ChangeEventArgs { Value = value });
 
-    private RenderTreeFrame[] LabelledButtonFrames(int id, string label)
+    private RenderTreeFrame[] LabelledButtonFrames(int id, string label) =>
+        FindLabelledButtonFrames(id, label) ?? throw new InvalidOperationException($"Button labelled {label} was not found.");
+
+    private RenderTreeFrame[]? FindLabelledButtonFrames(int id, string label)
     {
         RenderTreeFrame[] frames = Frames(id);
         for (int index = 0; index < frames.Length; index++)
         {
+            if (frames[index].FrameType == RenderTreeFrameType.Component &&
+                FindLabelledButtonFrames(frames[index].ComponentId, label) is { } inner)
+            {
+                return inner;
+            }
+
             if (frames[index].FrameType != RenderTreeFrameType.Element || frames[index].ElementName != "button")
             {
                 continue;
@@ -237,7 +246,7 @@ internal sealed class TabletTestRenderer(IServiceProvider services, ILoggerFacto
             }
         }
 
-        throw new InvalidOperationException($"Button labelled {label} was not found.");
+        return null;
     }
 
     private RenderTreeFrame[] ElementAttributes(int id, Func<RenderTreeFrame[], bool> match) =>

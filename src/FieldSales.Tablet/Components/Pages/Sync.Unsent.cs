@@ -44,8 +44,12 @@ public partial class Sync
         (items, listProblem) = (list.Items, list.Problem);
     }
 
-    // Where focus goes after the next render: the review's heading when it opens, the item's control when it closes.
+    private const string SyncHeadingId = "sync-heading";
+
+    // Where focus goes after the next render: the review's heading when it opens, the item's control when it closes,
+    // or the Sync heading if the item was deleted or is no longer in the list.
     private string? focusAfterRender;
+    private string? focusFallbackAfterRender;
 
     private static string ReviewTrigger(UnsentView view) => $"unsent-open-{view.Item.Id:N}";
 
@@ -56,19 +60,28 @@ public partial class Sync
         deleting = null;
         actionMessage = null;
         focusAfterRender = "review-heading";
+        focusFallbackAfterRender = null;
     }
 
     private void CloseReview()
     {
-        if (reviewing is { } closing) focusAfterRender = ReviewTrigger(closing);
+        if (reviewing is { } closing)
+        {
+            bool stillPresent = items?.Any(view => view.Item.Id == closing.Item.Id) == true;
+            focusAfterRender = stillPresent ? ReviewTrigger(closing) : SyncHeadingId;
+            focusFallbackAfterRender = stillPresent ? SyncHeadingId : null;
+        }
         reviewing = null;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (focusAfterRender is not { } target || disposed) return;
+        string? fallback = focusFallbackAfterRender;
         focusAfterRender = null;
-        await JS.InvokeVoidAsync("tabletFocus.to", target);
+        focusFallbackAfterRender = null;
+        if (fallback is null) await JS.InvokeVoidAsync("tabletFocus.to", target);
+        else await JS.InvokeVoidAsync("tabletFocus.to", target, fallback);
     }
 
     private async Task ChangeWorkAsync(Guid id, bool delete)
@@ -78,6 +91,7 @@ public partial class Sync
         string capturedRep = rep;
         long version = unsentVersion;
         if (version != Tablet.SessionVersion) return;
+        bool hadOpenItem = reviewing?.Item.Id == id || deleting?.Item.Id == id;
         changing = true; actionMessage = null;
         try
         {
@@ -89,6 +103,12 @@ public partial class Sync
             (UnsentSummary? left, UnsentList list) = await ReadQueueAsync(capturedRep);
             if (disposed || version != Tablet.SessionVersion) return;
             ShowItems(list, version);
+            if (delete || hadOpenItem)
+            {
+                UnsentView? remaining = list.Items?.FirstOrDefault(view => view.Item.Id == id);
+                focusAfterRender = remaining is null ? SyncHeadingId : ReviewTrigger(remaining);
+                focusFallbackAfterRender = remaining is null ? null : SyncHeadingId;
+            }
             unsent = left;
             actionMessage = changed ? (delete ? "Item deleted." : "Ready to Send. It goes at your next Sync.")
                 : "This item couldn't be changed. Open the list again to check it.";
