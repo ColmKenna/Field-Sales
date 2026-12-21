@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+using FieldSales.Identity.Pages.Shared;
 using FieldSales.Identity.Services.ApiScopes;
 using FieldSales.Identity.Services.Scopes;
 using FieldSales.Identity.Services.Validation;
@@ -6,24 +6,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace FieldSales.Identity.Pages.Admin.ApiScopes;
-
-public sealed class EditInputModel
-{
-    [StringLength(ValidationConstants.MaxDisplayNameLength)]
-    [Display(Name = "Display Name")]
-    public string? DisplayName { get; set; }
-
-    [StringLength(ValidationConstants.MaxDescriptionLength)] public string? Description { get; set; }
-
-    public bool Enabled { get; set; } = true;
-
-    public bool Required { get; set; }
-
-    public bool Emphasize { get; set; }
-
-    [Display(Name = "Show in Discovery Document")]
-    public bool ShowInDiscoveryDocument { get; set; } = true;
-}
 
 public sealed class EditModel(IApiScopeEditorService apiScopeEditorService) : PageModel
 {
@@ -33,7 +15,7 @@ public sealed class EditModel(IApiScopeEditorService apiScopeEditorService) : Pa
     // field can never redirect a save/claim edit onto a different scope's row.
     [FromQuery] public string Name { get; set; } = string.Empty;
 
-    [BindProperty] public EditInputModel Input { get; set; } = new();
+    [BindProperty] public ScopeBasicsInputModel Input { get; set; } = new();
 
     public ApiScopeEditorModel Editor { get; private set; } = new()
     {
@@ -54,15 +36,13 @@ public sealed class EditModel(IApiScopeEditorService apiScopeEditorService) : Pa
             return NotFound();
 
         Editor = editor;
-        Input = new EditInputModel
-        {
-            DisplayName = editor.DisplayName,
-            Description = editor.Description,
-            Enabled = editor.Enabled,
-            Required = editor.Required,
-            Emphasize = editor.Emphasize,
-            ShowInDiscoveryDocument = editor.ShowInDiscoveryDocument
-        };
+        Input = ScopeBasicsInputModel.FromValues(
+            editor.DisplayName,
+            editor.Description,
+            editor.Enabled,
+            editor.Required,
+            editor.Emphasize,
+            editor.ShowInDiscoveryDocument);
 
         return Page();
     }
