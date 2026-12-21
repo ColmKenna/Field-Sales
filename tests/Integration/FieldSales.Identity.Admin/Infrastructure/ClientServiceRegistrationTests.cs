@@ -1,4 +1,9 @@
+using Duende.IdentityServer.EntityFramework.DbContexts;
+using Duende.IdentityServer.EntityFramework.Mappers;
+using Duende.IdentityServer.Models;
 using FieldSales.Identity.Services.Clients;
+using FieldSales.Identity.Services.Validation;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace FieldSales.Identity.Admin.Tests.Infrastructure;
@@ -51,6 +56,51 @@ public sealed class ClientServiceRegistrationTests : IDisposable
             var second = sp.GetRequiredService<IClientOverviewService>();
             Assert.NotSame(first, second);
             return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task Should_ShareScopedConfigurationDbContext_When_SeparateClientInterfacesResolvedInOneScope()
+    {
+        string clientId = $"scoped-db-share-{Guid.NewGuid():N}";
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext db = sp.GetRequiredService<ConfigurationDbContext>();
+            db.Clients.Add(new Client
+            {
+                ClientId = clientId,
+                ClientName = "Initial Name",
+                RequireClientSecret = false,
+                RequirePkce = true,
+                AllowedGrantTypes = ["authorization_code"],
+                RedirectUris = ["https://example.com/callback"],
+                AccessTokenLifetime = 3600
+            }.ToEntity());
+            await db.SaveChangesAsync();
+        });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext db = sp.GetRequiredService<ConfigurationDbContext>();
+            IClientOverviewService overview = sp.GetRequiredService<IClientOverviewService>();
+            IClientTokenSettingsService tokenSettings = sp.GetRequiredService<IClientTokenSettingsService>();
+
+            var trackedClient = await db.Clients.SingleAsync(c => c.ClientId == clientId);
+
+            AdminMutationResult basicsResult = await overview.UpdateClientBasicsAsync(
+                ClientId.Create(clientId), "Updated Name", "Updated Description");
+            Assert.True(basicsResult.Succeeded, basicsResult.ErrorMessage);
+            Assert.Equal("Updated Name", trackedClient.ClientName);
+
+            AdminMutationResult tokenResult = await tokenSettings.UpdateClientTokenSettingsAsync(
+                ClientId.Create(clientId),
+                new ClientTokenSettingsInputModel
+                {
+                    AccessTokenLifetime = TokenLifetime.FromSeconds(1800),
+                    IdentityTokenLifetime = TokenLifetime.FromSeconds(300)
+                });
+            Assert.True(tokenResult.Succeeded, tokenResult.ErrorMessage);
+            Assert.Equal(1800, trackedClient.AccessTokenLifetime);
         });
     }
 }
