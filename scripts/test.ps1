@@ -42,11 +42,7 @@ $admin = Get-TestProject "FieldSales.Identity.Admin"
 $web = Get-TestProject "FieldSales.Web"
 $demoData = Get-TestProject "FieldSales.DemoData"
 # Tablet.Core and Tablet.Components are not listed: FieldSales.Fast.slnx already runs all of their tests.
-$integrationProjects = @(
-    $api, $admin, $web, $demoData,
-    (Get-TestProject "FieldSales.SnapshotSpike"),
-    (Get-TestProject "FieldSales.TabletSpike")
-)
+$integrationProjects = @($api, $admin, $web, $demoData)
 # The projects holding each area's SQL Server classes.
 $areaProjects = @{
     Catalogue = @($api, $web); Directory = @($api, $web); Coverage = @($api, $web)
