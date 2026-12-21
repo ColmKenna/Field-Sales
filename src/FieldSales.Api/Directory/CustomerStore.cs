@@ -167,12 +167,20 @@ public sealed class CustomerStore(DirectoryDbContext db, GeographyStore geograph
             type == null ? null : (bool?)type.IsArchived,
             location.Latitude, location.Longitude, location.PositionPrecision, location.PositionedAt);
 
-    private static TownChoice Town(LocationRow row)
+    private static TownChoice Town(LocationRow row) => BuildTownChoice(
+        row.TownId, row.TownName, row.TownArchived,
+        row.CountyId, row.CountyName, row.CountyArchived,
+        row.RegionId, row.RegionName, row.RegionArchived);
+
+    internal static TownChoice BuildTownChoice(
+        Guid townId, string townName, bool townArchived,
+        Guid countyId, string countyName, bool countyArchived,
+        Guid regionId, string regionName, bool regionArchived)
     {
         static string Label(string name, bool archived) => name + (archived ? " (archived)" : "");
-        return new(row.TownId, row.TownName, row.CountyId, row.CountyName, row.RegionId, row.RegionName,
-            $"{Label(row.TownName, row.TownArchived)} — {Label(row.CountyName, row.CountyArchived)}, {Label(row.RegionName, row.RegionArchived)}",
-            row.TownArchived, row.CountyArchived, row.RegionArchived);
+        return new(townId, townName, countyId, countyName, regionId, regionName,
+            $"{Label(townName, townArchived)} — {Label(countyName, countyArchived)}, {Label(regionName, regionArchived)}",
+            townArchived, countyArchived, regionArchived);
     }
 
     private sealed record LocationRow(Guid Id, Guid CustomerId, string CustomerName, string Name, string? Eircode, byte[] Version,
