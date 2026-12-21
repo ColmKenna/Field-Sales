@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -341,18 +342,42 @@ public sealed class CatalogueHttpContractTests
     public async Task StaffWrite_IsSentExactlyOnceDespiteInheritedRetryPolicy(string method)
     {
         int sent = 0;
-        ServiceCollection services = new();
-        services.AddLogging();
-        services.ConfigureHttpClientDefaults(client => client.AddStandardResilienceHandler());
-        services.AddHttpClient("staff", client => client.BaseAddress = new Uri("https://api.test"))
+        HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings
+        {
+            ApplicationName = "test"
+        });
+        builder.AddServiceDefaults();
+        builder.Services.AddHttpClient("staff", client => client.BaseAddress = new Uri("https://api.test"))
             .ConfigurePrimaryHttpMessageHandler(() => new ReplyHandler((_, _) =>
             {
                 Interlocked.Increment(ref sent);
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
             })).AddSafeReadResilience();
-        using ServiceProvider provider = services.BuildServiceProvider();
-        using HttpClient http = provider.GetRequiredService<IHttpClientFactory>().CreateClient("staff");
+        using IHost host = builder.Build();
+        using HttpClient http = host.Services.GetRequiredService<IHttpClientFactory>().CreateClient("staff");
         using HttpResponseMessage response = await http.SendAsync(new HttpRequestMessage(new HttpMethod(method), "/write"));
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.Equal(1, sent);
+    }
+
+    [Fact]
+    public async Task PlainClientUnderServiceDefaults_DoesNotRetryOnServiceUnavailable()
+    {
+        int sent = 0;
+        HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings
+        {
+            ApplicationName = "test"
+        });
+        builder.AddServiceDefaults();
+        builder.Services.AddHttpClient("plain", client => client.BaseAddress = new Uri("https://api.test"))
+            .ConfigurePrimaryHttpMessageHandler(() => new ReplyHandler((_, _) =>
+            {
+                Interlocked.Increment(ref sent);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            }));
+        using IHost host = builder.Build();
+        using HttpClient http = host.Services.GetRequiredService<IHttpClientFactory>().CreateClient("plain");
+        using HttpResponseMessage response = await http.GetAsync("/check");
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         Assert.Equal(1, sent);
     }
