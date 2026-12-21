@@ -19,6 +19,13 @@ public sealed partial class UnsentStore
             CHECK(sent_utc IS NULL OR refused_utc IS NULL));
         """;
 
+    // Format 7: index told records by order_id for screen reads and by pending status for Sync uploads.
+    // Every row in told_pending has sent_utc IS NULL, so SQLite's implicit rowid suffix keeps the index in rowid order.
+    private const string ToldIndexes = """
+        CREATE INDEX told_order ON told(order_id);
+        CREATE INDEX told_pending ON told(sent_utc) WHERE sent_utc IS NULL AND refused_utc IS NULL;
+        """;
+
     /// <summary>Every told record on this tablet, in the order they were made. Asking never creates the database.</summary>
     public IReadOnlyList<StoredTold> ReadTold()
     {
@@ -26,6 +33,33 @@ public sealed partial class UnsentStore
         using SqliteConnection connection = Open();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "SELECT json, saved_utc, sent_utc, refusal FROM told ORDER BY rowid";
+        return ReadToldRows(command);
+    }
+
+    /// <summary>Told records still waiting to upload, in the order they were made. Asking never creates the database.</summary>
+    internal IReadOnlyList<StoredTold> ReadPendingTold()
+    {
+        if (!File.Exists(workspace.UnsentPath)) return [];
+        using SqliteConnection connection = Open();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT json, saved_utc, sent_utc, refusal FROM told WHERE sent_utc IS NULL AND refused_utc IS NULL ORDER BY rowid";
+        return ReadToldRows(command);
+    }
+
+    /// <summary>Every told record for these orders (waiting, sent, or refused), in the order they were made. Asking never creates the database.</summary>
+    internal IReadOnlyList<StoredTold> ReadToldForOrders(IReadOnlyCollection<Guid> orderIds)
+    {
+        if (orderIds.Count == 0 || !File.Exists(workspace.UnsentPath)) return [];
+        using SqliteConnection connection = Open();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = "SELECT json, saved_utc, sent_utc, refusal FROM told WHERE order_id IN (SELECT value FROM json_each($ids)) ORDER BY rowid";
+        // Guids need no escaping, and building the array here needs no reflection-based JSON in a trimmed build.
+        command.Parameters.AddWithValue("$ids", $"[{string.Join(',', orderIds.Select(id => $"\"{id}\""))}]");
+        return ReadToldRows(command);
+    }
+
+    private static List<StoredTold> ReadToldRows(SqliteCommand command)
+    {
         using SqliteDataReader reader = command.ExecuteReader();
         List<StoredTold> rows = [];
         while (reader.Read())

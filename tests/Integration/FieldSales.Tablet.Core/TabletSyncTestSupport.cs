@@ -253,4 +253,7 @@ internal static class UnsentFormats
         DROP INDEX sent_location; DROP INDEX sent_work_date;
         ALTER TABLE sent DROP COLUMN location_id; ALTER TABLE sent DROP COLUMN work_date;
         """;
+
+    /// <summary>Removes format 7's told indexes, leaving the told table as format 6 had it.</summary>
+    public const string DropToldIndexes = "DROP INDEX told_order; DROP INDEX told_pending;";
 }
