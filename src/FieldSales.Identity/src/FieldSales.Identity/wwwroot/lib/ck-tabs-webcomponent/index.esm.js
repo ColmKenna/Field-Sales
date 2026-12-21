@@ -257,8 +257,25 @@ class CKTabs extends HTMLElement {
         const styleElement = this.createStyles();
         // Patched (SC 4.1.2, 2.1.1): the headings are a named tablist, only the chosen tab is in the Tab order, and
         // each panel takes focus so a keyboard user reaches its content next.
-        const listLabel = this.getAttribute('aria-label') || this.getAttribute('label');
+        const listLabelledBy = (this.getAttribute('aria-labelledby') || '').trim();
+        let listLabel = this.getAttribute('aria-label') || this.getAttribute('label');
+        if (!listLabel && listLabelledBy) {
+            const root = typeof this.getRootNode === 'function' ? this.getRootNode() : document;
+            const resolvedLabel = listLabelledBy
+                .split(/\s+/)
+                .map((id) => {
+                    const el = (root && typeof root.getElementById === 'function' ? root.getElementById(id) : null)
+                        || document.getElementById(id);
+                    return el ? (el.textContent || '').trim() : '';
+                })
+                .filter(Boolean)
+                .join(' ');
+            if (resolvedLabel) {
+                listLabel = resolvedLabel;
+            }
+        }
         const listLabelAttribute = listLabel ? ` aria-label="${this.escapeHtml(listLabel).replace(/"/g, '&quot;')}"` : '';
+        const listLabelledByAttribute = listLabelledBy ? ` aria-labelledby="${this.escapeHtml(listLabelledBy).replace(/"/g, '&quot;')}"` : '';
         const headingsHtml = tabs
             .map((tab, index) => `
       <button 
@@ -293,7 +310,7 @@ class CKTabs extends HTMLElement {
             .join('');
         this.shadow.innerHTML = `
       ${styleElement}
-      <div class="tab-headings" role="tablist"${listLabelAttribute}>${headingsHtml}</div>
+      <div class="tab-headings" role="tablist"${listLabelAttribute}${listLabelledByAttribute}>${headingsHtml}</div>
       ${panelsHtml}
     `;
         // Assign slot names to tabs

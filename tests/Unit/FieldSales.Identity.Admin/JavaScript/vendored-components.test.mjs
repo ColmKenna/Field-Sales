@@ -71,6 +71,18 @@ test('ck-tabs escapes a quote in the tab list name', async () => {
     assert.equal(list.getAttribute('aria-label'), 'Say "hi"');
 });
 
+test('ck-tabs forwards aria-labelledby onto the tablist and resolves light-DOM label text', async () => {
+    const document = await load(tabsPath, `
+        <h2 id="editor-heading">API Resource Settings</h2>
+        <ck-tabs aria-labelledby="editor-heading">
+            <ck-tab label="Basics" active><p>Form</p></ck-tab>
+            <ck-tab label="Secrets"><p>List</p></ck-tab>
+        </ck-tabs>`);
+    const list = document.querySelector('ck-tabs').shadowRoot.querySelector('[role="tablist"]');
+    assert.equal(list.getAttribute('aria-labelledby'), 'editor-heading');
+    assert.equal(list.getAttribute('aria-label'), 'API Resource Settings');
+});
+
 test('ck-tabs lets a panel grow with its content and rings keyboard focus at 3px', async () => {
     const source = await readFile(new URL(tabsPath, projectRoot), 'utf8');
     assert.doesNotMatch(source, /height:\s*450px/);
@@ -79,7 +91,7 @@ test('ck-tabs lets a panel grow with its content and rings keyboard focus at 3px
     assert.doesNotMatch(source, /\.tab-heading:active\s*\{\s*background:\s*var\(--primary-color/);
 });
 
-test('ck-responsive-table keeps table roles, column scope and its name after it becomes a table', async () => {
+test('ck-responsive-table keeps table roles, column scope, mobile semantics, and its name after it becomes a table', async () => {
     const document = await load(tablePath, `
         <ck-responsive-table mobile-breakpoint="768px" aria-label="Clients">
             <ck-responsive-thead><ck-responsive-col-head>Name</ck-responsive-col-head><ck-responsive-col-head>Actions</ck-responsive-col-head></ck-responsive-thead>
@@ -95,6 +107,28 @@ test('ck-responsive-table keeps table roles, column scope and its name after it 
         [['columnheader', 'col'], ['columnheader', 'col']]);
     assert.deepEqual([...table.querySelectorAll('td')].map(td => td.getAttribute('role')), ['cell', 'cell']);
     assert.equal(table.querySelector('td a').getAttribute('aria-label'), 'Manage Web');
+    const mobileLabels = [...table.querySelectorAll('td span.small-screen-only')];
+    assert.equal(mobileLabels.length, 2);
+    assert.deepEqual(mobileLabels.map(span => span.getAttribute('aria-hidden')), ['true', 'true']);
+
+    const source = await readFile(new URL(tablePath, projectRoot), 'utf8');
+    assert.doesNotMatch(source, /thead\s*\{\s*display:\s*none;/);
+    assert.match(source, /thead\s*\{[^}]*clip-path:\s*inset\(50%\)/);
+});
+
+test('ck-responsive-table renders a caption element when given a caption attribute', async () => {
+    const document = await load(tablePath, `
+        <ck-responsive-table mobile-breakpoint="768px" caption="Registered Clients">
+            <ck-responsive-thead><ck-responsive-col-head>Name</ck-responsive-col-head></ck-responsive-thead>
+            <ck-responsive-tbody><ck-responsive-row><ck-responsive-col>Web</ck-responsive-col></ck-responsive-row></ck-responsive-tbody>
+        </ck-responsive-table>`);
+
+    const table = document.querySelector('table');
+    assert.equal(table.hasAttribute('caption'), false);
+    const caption = table.querySelector('caption');
+    assert.ok(caption);
+    assert.equal(caption.textContent, 'Registered Clients');
+    assert.equal(table.firstElementChild, caption);
 });
 
 test('both vendored bundles are marked as patched, so npm install keeps them', async () => {

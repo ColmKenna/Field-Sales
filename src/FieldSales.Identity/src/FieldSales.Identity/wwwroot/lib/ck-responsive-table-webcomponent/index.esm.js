@@ -31,9 +31,17 @@ class CkResponsiveTable extends HTMLElement {
         // default remains 600px for backwards compatibility
         const breakpoint = (this.getAttribute('mobile-breakpoint') || '600px').trim();
         // create table element and copy attributes
+        const captionText = (this.getAttribute('caption') || '').trim();
         const table = document.createElement('table');
         for (const { name, value } of Array.from(this.attributes)) {
+            if (name === 'caption')
+                continue;
             table.setAttribute(name, value ?? '');
+        }
+        if (captionText) {
+            const caption = document.createElement('caption');
+            caption.textContent = captionText;
+            table.appendChild(caption);
         }
         // give this table a unique scoped class so we can inject per-table CSS
         CkResponsiveTable._counter = (CkResponsiveTable._counter || 0) + 1;
@@ -69,7 +77,23 @@ class CkResponsiveTable extends HTMLElement {
         .${scopeClass} tr:last-child {
           border-bottom: none;
         }
-        .${scopeClass} thead { display: none; }
+        .${scopeClass} {
+          position: relative;
+        }
+        .${scopeClass} thead {
+          position: absolute;
+          top: 0;
+          left: 0;
+          width: 1px;
+          height: 1px;
+          padding: 0;
+          margin: -1px;
+          overflow: hidden;
+          clip: rect(0, 0, 0, 0);
+          clip-path: inset(50%);
+          white-space: nowrap;
+          border: 0;
+        }
         .${scopeClass} td span.small-screen-only {
           display: block;
           font-weight: bold;
@@ -109,6 +133,7 @@ class CkResponsiveTable extends HTMLElement {
             headerValues = Array.from(ckThead.querySelectorAll('ck-responsive-col-head')).map(col => {
                 const span = document.createElement('span');
                 span.classList.add('small-screen-only');
+                span.setAttribute('aria-hidden', 'true');
                 span.innerHTML = col.innerHTML;
                 const align = (col.getAttribute('align') || '').toLowerCase();
                 const alignClass = align ? `align-${align}` : null;
