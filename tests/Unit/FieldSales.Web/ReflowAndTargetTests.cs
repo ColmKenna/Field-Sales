@@ -69,6 +69,7 @@ public sealed partial class ReflowAndTargetTests
     public void Should_ScrollWideTablesAndShowFocus_When_TheRegionIsStyled()
     {
         Assert.Equal("auto", Site.Value(".table-scroll", "overflow-x"));
+        Assert.Equal("relative", Site.Value(".table-scroll", "position"));
         // The region's tabindex="0" brings it under the one focus ring everything focusable shares.
         Assert.StartsWith("3px solid", Site.Value(FocusRing.Everything, "outline"));
         Assert.Contains("[tabindex]", FocusRing.Everything, StringComparison.Ordinal);
@@ -84,11 +85,20 @@ public sealed partial class ReflowAndTargetTests
 
     [Theory]
     [InlineData(".product-form .brand-choice input", "width")]
+    [InlineData(".product-form .brand-choice input", "height")]
     [InlineData(".product-form .brand-choice input", "min-height")]
     [InlineData(".pagination a", "min-width")]
     [InlineData(".pagination a", "min-height")]
+    [InlineData(".coverage-navigation a", "min-width")]
+    [InlineData(".coverage-navigation a", "min-height")]
     public void Should_MakeSmallTargetsAtLeast24Pixels_When_TheyAreTappedOrClicked(string selector, string property) =>
         Assert.True(Pixels(Site.Value(selector, property)) >= 24, $"{selector} {property} is {Site.Value(selector, property)}");
+
+    [Theory]
+    [InlineData(".pagination a")]
+    [InlineData(".coverage-navigation a")]
+    public void Should_RenderAdjacentNavigationTargetsAsInlineFlex_When_StyledForTouchTargets(string selector) =>
+        Assert.Equal("inline-flex", Site.Value(selector, "display"));
 
     private static double Pixels(string value) =>
         value.EndsWith("rem", StringComparison.Ordinal) ? double.Parse(value[..^3], System.Globalization.CultureInfo.InvariantCulture) * 16
