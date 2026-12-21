@@ -15,6 +15,8 @@ public sealed class AssignmentTransferClientTests
     [InlineData("duplicate")] [InlineData("foreign-parent")] [InlineData("invalid-level")] [InlineData("null-child")]
     [InlineData("duplicate-child")] [InlineData("wrong-total")] [InlineData("bad-owner")]
     [InlineData("missing-selection")] [InlineData("child-with-children")] [InlineData("wrong-level")]
+    [InlineData("town-with-children")] [InlineData("null-children")] [InlineData("null-context")]
+    [InlineData("blank-name")] [InlineData("empty-assignment-id")]
     public async Task U3_TypedReviewRejectsMalformedResponses(string kind)
     {
         var id=Guid.NewGuid(); var child=new TransferScope(new(id,new(TerritoryLevel.Town,Guid.NewGuid())),"Bray",false,1,null,[]);
@@ -31,6 +33,11 @@ public sealed class AssignmentTransferClientTests
             "missing-selection" => review with { Assignments = [parent with { Selection = null! }] },
             "child-with-children" => review with { Assignments = [parent with { Children = [child with { Children = [child] }] }] },
             "wrong-level" => review with { Assignments = [parent with { Children = [child with { Selection = parent.Selection }] }] },
+            "town-with-children" => review with { Assignments = [child with { Children = [new(new(id, new(TerritoryLevel.Location, Guid.NewGuid())), "Shop", false, 1, null, [])] }] },
+            "null-children" => review with { Assignments = [parent with { Children = null! }] },
+            "null-context" => review with { Assignments = [parent with { Context = null! }] },
+            "blank-name" => review with { Assignments = [parent with { Name = " " }] },
+            "empty-assignment-id" => review with { Assignments = [parent with { Selection = parent.Selection with { AssignmentId = Guid.Empty } }] },
             "foreign-parent"=>review with {Assignments=[parent with {Children=[child with {Selection=child.Selection with {AssignmentId=Guid.NewGuid()}}]}]},
             "invalid-level"=>review with {Assignments=[parent with {Selection=parent.Selection with {Target=new((TerritoryLevel)999,Guid.NewGuid())}}]},
             "null-child"=>review with {Assignments=[parent with {Children=[null!]}]}, _=>review
