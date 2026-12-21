@@ -24,24 +24,24 @@ public sealed class RestrictionPermissionCohortSafetyTests(CoverageReadApplicati
     private const string Pharmacy = "Pharmacy-only medicines";
     private RestrictionPermissionHost? _host;
     private readonly CohortSaveFailure _failure = new();
-    public Task InitializeAsync() { _host = new(app, _failure); return Task.CompletedTask; }
+    private readonly CohortSaveCounter _saveCounter = new();
+    public Task InitializeAsync() { _host = new(app, _failure, _saveCounter); return Task.CompletedTask; }
     public async Task DisposeAsync()
     {
         var host = Interlocked.Exchange(ref _host, null);
         if (host is not null) await host.DisposeAsync();
     }
 
-    [Theory]
-    [InlineData(1)] [InlineData(2)]
-    public async Task Should_SaveNoPartialGrants_When_AWriteFailsPartWay(int failAfter)
+    [Fact]
+    public async Task Should_SaveNoPartialGrants_When_AWriteFailsPartWay()
     {
         var group = (await _host!.ResetAsync(Pharmacy))[0];
         using var api = _host!.ApiAs("orla", BusinessRoles.HeadOfficeUser);
-        _failure.FailAfter = failAfter;
+        _failure.FailAfter = 1;
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => GrantAsync(api, group, ["aoife", "brian", "colm"]));
-        Assert.Equal("Injected failure after saving part of a cohort.", error.Message);
-        // Both tables really contained the writes inside the transaction before the injected failure.
-        Assert.Equal((failAfter, failAfter), _failure.WrittenBeforeFailure);
+        Assert.Equal("Injected failure after saving a cohort.", error.Message);
+        // Both tables really contained the batched writes inside the uncommitted transaction before the injected failure.
+        Assert.Equal((3, 3), _failure.WrittenBeforeFailure);
         Assert.Equal((0, 0), await _host!.CountsAsync());
         using var retry = await GrantAsync(api, group, ["aoife", "brian", "colm"]);
         Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
@@ -91,26 +91,46 @@ public sealed class RestrictionPermissionCohortSafetyTests(CoverageReadApplicati
         Assert.False(app.Staff.SawTransaction);
     }
 
-    [Theory]
-    [InlineData(1)] [InlineData(2)]
-    public async Task Should_RollBackAllRemovals_When_APersistenceFailureOccursPartWay(int failAfter)
+    [Fact]
+    public async Task Should_RollBackAllRemovals_When_APersistenceFailureOccursPartWay()
     {
         var group = (await _host!.ResetAsync(Pharmacy))[0];
         using var office = _host!.ApiAs("orla", BusinessRoles.HeadOfficeUser);
         using var seed = await GrantAsync(office, group, ["aoife", "brian", "colm"]);
         Assert.Equal(HttpStatusCode.OK, seed.StatusCode);
         var held = (await seed.Content.ReadFromJsonAsync<CohortPermissionGrantResult>())!.Changes;
-        _failure.FailAfter = failAfter;
+        _failure.FailAfter = 1;
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => RemoveAsync(office, group, held));
-        Assert.Equal("Injected failure after saving part of a cohort.", error.Message);
+        Assert.Equal("Injected failure after saving a cohort.", error.Message);
         // Read inside the failed transaction, then from a fresh scope after rollback.
-        Assert.Equal((3 + failAfter, 3 - failAfter), _failure.WrittenBeforeFailure);
+        Assert.Equal((6, 0), _failure.WrittenBeforeFailure);
         Assert.Equal((3, 3), await _host!.CountsAsync());
         foreach (var old in held)
             Assert.Equal(old, Assert.Single((await RestrictionPermissionHost.PageAsync(office, old.Rep.Subject)).Groups).LastChange);
         using var retry = await RemoveAsync(office, group, held);
         Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
         Assert.Equal((6, 0), await _host!.CountsAsync());
+    }
+
+    [Fact]
+    public async Task Should_SaveOncePerCohort_When_GrantingAndRemovingMultipleReps()
+    {
+        var group = (await _host!.ResetAsync(Pharmacy))[0];
+        using var office = _host!.ApiAs("orla", BusinessRoles.HeadOfficeUser);
+        string[] reps = ["aoife", "brian", "colm", "ciara", "sorcha"];
+
+        _saveCounter.Reset();
+        using var grant = await GrantAsync(office, group, reps);
+        Assert.Equal(HttpStatusCode.OK, grant.StatusCode);
+        Assert.Equal(1, _saveCounter.Count);
+        Assert.Equal((5, 5), await _host!.CountsAsync());
+        var granted = (await grant.Content.ReadFromJsonAsync<CohortPermissionGrantResult>())!.Changes;
+
+        _saveCounter.Reset();
+        using var removal = await RemoveAsync(office, group, granted);
+        Assert.Equal(HttpStatusCode.OK, removal.StatusCode);
+        Assert.Equal(1, _saveCounter.Count);
+        Assert.Equal((10, 0), await _host!.CountsAsync());
     }
 
     [Fact]
@@ -179,9 +199,22 @@ public sealed class RestrictionPermissionCohortSafetyTests(CoverageReadApplicati
                 var db = (CatalogueDbContext)eventData.Context!;
                 WrittenBeforeFailure = (await db.RestrictionPermissionChanges.CountAsync(ct), await db.RestrictionPermissions.CountAsync(ct));
                 FailAfter = 0;
-                throw new InvalidOperationException("Injected failure after saving part of a cohort.");
+                _saves = 0;
+                throw new InvalidOperationException("Injected failure after saving a cohort.");
             }
             return result;
+        }
+    }
+
+    private sealed class CohortSaveCounter : SaveChangesInterceptor
+    {
+        private int _count;
+        public int Count => Volatile.Read(ref _count);
+        public void Reset() => Interlocked.Exchange(ref _count, 0);
+        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref _count);
+            return base.SavingChangesAsync(eventData, result, ct);
         }
     }
 }
