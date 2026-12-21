@@ -43,9 +43,9 @@
         @if (CanAdd)
         {
             @* T7.1: the Low list is a tab, its count always in view. "Search all" joins when Ranges split the pad from the catalogue. *@
-            <TabStrip Class="order-tabs" Label="Order entry" PanelId="order-entry-panel" Tabs="OrderTabs" Selected="@(lowTab ? 1 : 0)"
-                      SelectedChanged="ChooseTab" />
-            <div id="order-entry-panel" role="tabpanel" aria-labelledby="@(lowTab ? "order-tab-low" : "order-tab-pad")">
+            <AccessibleTabList Class="order-tabs" Label="Order entry" PanelId="order-entry-panel" Tabs="OrderTabs" Selected="@(lowTab ? 1 : 0)"
+                               SelectedChanged="ChooseTab" />
+            <AccessibleTabPanel Id="order-entry-panel" LabelledBy="@(lowTab ? "order-tab-low" : "order-tab-pad")">
                 @if (lowTab) { @LowTab }
                 else
                 {
@@ -53,13 +53,16 @@
                         <label for="product-search">Find a product</label>
                         <input id="product-search" type="search" value="@query" @oninput="SearchAsync" autocomplete="off" />
                     </div>
-                    @if (!string.IsNullOrWhiteSpace(query))
-                    {
-                        <div role="status" aria-live="polite">
+                    <LiveStatusRegion>
+                        @if (!string.IsNullOrWhiteSpace(query))
+                        {
                             @if (results.Total == 0) { <p>No products match '@query.Trim()'</p> }
                             else if (results.Total > results.Results.Count) { <p>Showing @results.Results.Count of @results.Total matching products. Keep typing to narrow the list.</p> }
                             else { <p>@results.Total matching @(results.Total == 1 ? "product" : "products")</p> }
-                        </div>
+                        }
+                    </LiveStatusRegion>
+                    @if (!string.IsNullOrWhiteSpace(query))
+                    {
                         <ul class="product-results">
                             @foreach (ProductSearchResult product in results.Results)
                             {
@@ -83,7 +86,7 @@
                         </section>
                     }
                 }
-            </div>
+            </AccessibleTabPanel>
         }
         @if (lowProduct is { } adding && lowEntry is { } marked)
         {
@@ -324,22 +327,24 @@
         }
         @{ decimal quantity = ParseQuantity(editText); }
         @{ bool unavailable = index?.Find(line.ProductId)?.Availability.IsOrderable == false; }
-        @if (unavailable)
-        {
-            <p class="captured-line-notice">You can reduce the quantity or remove the line.</p>
-        }
-        else if (index?.Find(line.ProductId) is { } product && product.Unit == line.Unit
-            && EditRules(line) is { } editRules && editRules.ValidateOrder(quantity).IsValid)
-        {
-            @if (prices.PriceAfterQuantityChange(line, product.ListPrice ?? product.Price, quantity) is { } quote)
+        <LiveStatusRegion>
+            @if (unavailable)
             {
-                <p class="quantity-quote">At this quantity: @QuantityPopover.PriceText(quote.Winner.Amount, line.Unit, quote.Winner)</p>
+                <p class="captured-line-notice">You can reduce the quantity or remove the line.</p>
             }
-            @if (prices.BreakPrompt(product, quantity, line) is { } prompt)
+            else if (index?.Find(line.ProductId) is { } product && product.Unit == line.Unit
+                && EditRules(line) is { } editRules && editRules.ValidateOrder(quantity).IsValid)
             {
-                <p class="break-prompt">@prompt</p>
+                @if (prices.PriceAfterQuantityChange(line, product.ListPrice ?? product.Price, quantity) is { } quote)
+                {
+                    <p class="quantity-quote">At this quantity: @QuantityPopover.PriceText(quote.Winner.Amount, line.Unit, quote.Winner)</p>
+                }
+                @if (prices.BreakPrompt(product, quantity, line) is { } prompt)
+                {
+                    <p class="break-prompt">@prompt</p>
+                }
             }
-        }
+        </LiveStatusRegion>
         <div class="order-actions">
             <button type="button" class="primary" disabled="@(busy || (unavailable && quantity > line.Quantity))" @onclick="() => SaveChangeAsync(line)">Save</button>
             <button type="button" class="secondary" disabled="@busy" @onclick="CancelChange">Cancel</button>
@@ -395,8 +400,10 @@
             <section class="add-line" aria-labelledby="add-line-heading">
                 <h2 id="add-line-heading">@chosen.Name</h2>
                 <p class="add-line-detail">@chosen.Code · @chosen.Breadcrumb</p>
-                @if (Quote(chosen) is decimal unitPrice) { <p class="add-line-price">@Money(unitPrice)@PerUnit(chosen.Unit)</p> }
-                else { <p class="problem" role="status">No price yet — this product can't be ordered.</p> }
+                <LiveStatusRegion>
+                    @if (Quote(chosen) is decimal unitPrice) { <p class="add-line-price">@Money(unitPrice)@PerUnit(chosen.Unit)</p> }
+                    else { <p class="problem">No price yet — this product can't be ordered.</p> }
+                </LiveStatusRegion>
                 <label for="@LineQuantityId">Quantity@(chosen.Unit == "Each" ? "" : $" ({chosen.Unit})")</label>
                 <input id="@LineQuantityId" type="text" inputmode="decimal" value="@quantityText" @oninput="QuantityChanged"
                        disabled="@(chosen.Price is null)" autocomplete="off" @attributes="FieldProblem.For(LineQuantityId, MeasureError)" />
@@ -485,7 +492,7 @@
         savedCall = null; carried = null; orderedQuantities = NoQuantities; ResetEntry();
     }
 
-    private IReadOnlyList<TabStrip.Tab> OrderTabs => [new("order-tab-pad", "Order pad"), new("order-tab-low", $"Low ({Low.Outstanding})")];
+    private IReadOnlyList<AccessibleTabList.Tab> OrderTabs => [new("order-tab-pad", "Order pad"), new("order-tab-low", $"Low ({Low.Outstanding})")];
 
     private void ChooseTab(int tab) { if (tab == 1) ShowLow(); else ShowPad(); }
 

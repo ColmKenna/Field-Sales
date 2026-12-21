@@ -9,7 +9,7 @@
 
 @* T-01 · Manual Sync and Unsent work. Technical faults need a rep decision; captured work stays unchanged. *@
 <section class="sync">
-    <h1>Sync</h1>
+    <h1 id="sync-heading" tabindex="-1">Sync</h1>
     @if (home is not null)
     {
         <p class="last-sync">@home.LastSynced</p>
@@ -142,18 +142,19 @@
                                     <p>@reason.Sentence</p>
                                     <div class="order-actions">
                                         @* Named for their item, starting with what they show (SC 2.4.6, 2.5.3). *@
-                                        <button id="@ReviewTrigger(view)" aria-label="@($"Open {view.KindLabel}, {view.LocationName}")"
+                                        <button type="button" id="@ReviewTrigger(view)" aria-label="@($"Open {view.KindLabel}, {view.LocationName}")"
                                                 disabled="@(busy || changing)" @onclick="() => OpenReview(view)">Open</button>
-                                        <button aria-label="@($"Delete {view.KindLabel}, {view.LocationName}")" disabled="@(busy || changing)"
+                                        <button type="button" aria-label="@($"Delete {view.KindLabel}, {view.LocationName}")" disabled="@(busy || changing)"
                                                 @onclick="() => deleting = view">Delete</button>
                                     </div>
                                 }
                                 else
                                 {
-                                    <a id="@ReviewTrigger(view)" href="#unsent-review" @onclick="() => OpenReview(view)" @onclick:preventDefault="true">
+                                    <button type="button" class="unsent-item-trigger" id="@ReviewTrigger(view)" disabled="@(busy || changing)"
+                                            @onclick="() => OpenReview(view)">
                                         <strong>@view.KindLabel · @view.LocationName</strong>
                                         <span>@view.Item.SavedUtc.ToLocalTime().ToString("d MMM HH:mm") · Open to review</span>
-                                    </a>
+                                    </button>
                                 }
                             </li>
                         }

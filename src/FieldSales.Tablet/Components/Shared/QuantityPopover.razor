@@ -11,13 +11,15 @@
         <button type="button" class="secondary popover-close" aria-label="Close" disabled="@Busy" @onclick="CancelAsync">✕</button>
     </header>
     @if (Recorded.Length > 0) { <p class="popover-recorded">@Recorded</p> }
-    @* The quote and break prompt change as the quantity is typed, so they are announced (SC 4.1.3). *@
-    @if (Quote is { } quote) { <p class="popover-price" role="status">@PriceText(quote.Winner.Amount, Product.Unit, quote.Winner)</p> }
-    else { <p class="problem" role="status">@OrderStore.NoPrice</p> }
-    @if (Priced && text.Length > 0 && Prices.BreakPrompt(Product, Amount) is { } prompt)
-    {
-        <p class="break-prompt" role="status">@prompt</p>
-    }
+    @* The quote and break prompt change as the quantity is typed, so they are announced through a mounted live region (SC 4.1.3). *@
+    <LiveStatusRegion>
+        @if (Quote is { } quote) { <p class="popover-price">@PriceText(quote.Winner.Amount, Product.Unit, quote.Winner)</p> }
+        else { <p class="problem">@OrderStore.NoPrice</p> }
+        @if (Priced && text.Length > 0 && Prices.BreakPrompt(Product, Amount) is { } prompt)
+        {
+            <p class="break-prompt">@prompt</p>
+        }
+    </LiveStatusRegion>
     @ChildContent
     <label for="@QuantityId">Quantity@(Product.Unit == "Each" ? "" : $" ({Product.Unit})")</label>
     <input id="@QuantityId" type="text" inputmode="decimal" autocomplete="off" value="@text" @oninput="Changed"

@@ -183,8 +183,9 @@ p.rep-flag-set { font-weight: 600; overflow-wrap: anywhere; }
 .unsent-list li { padding: 16px; overflow-wrap: anywhere; }
 .unsent-list li + li { border-top: 1px solid var(--line); }
 .needs-attention .unsent-list { border-left: 5px solid var(--alert); }
-.unsent-list a { display: flex; flex-direction: column; gap: 8px; min-height: 48px; justify-content: center; text-decoration: none; }
-.unsent-list a span { color: var(--muted); }
+.unsent-list a, .unsent-list .unsent-item-trigger { display: flex; flex-direction: column; gap: 8px; min-height: 48px; justify-content: center; text-decoration: none; }
+.unsent-list .unsent-item-trigger { width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.unsent-list a span, .unsent-list .unsent-item-trigger span { color: var(--muted); }
 .unsent-review, .unsent-confirm { margin-top: 24px; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
 .unsent-confirm { border-left: 5px solid var(--alert); }
 .review-lines { list-style: none; padding: 0; }

@@ -28,7 +28,7 @@ public sealed partial class TabletSessionScreenTests
         await screen.Open(new());
         Assert.DoesNotContain("Mark ready to send", screen.Renderer.Buttons(screen.Id));
 
-        await screen.ClickLink("Quinn's Centra");
+        await screen.ClickContaining("Quinn's Centra");
 
         string text = screen.Renderer.Text(screen.Id);
         Assert.Equal(1, text.Split("No longer available to you", StringSplitOptions.None).Length - 1);
@@ -56,7 +56,7 @@ public sealed partial class TabletSessionScreenTests
         };
         screen.Tablet.ChangeRejected = (_, _, _, _, _) => throw new InvalidOperationException("An In Progress order is not a rejected item.");
         await screen.Open(new());
-        await screen.ClickLink("Quinn's Centra");
+        await screen.ClickContaining("Quinn's Centra");
 
         await screen.Click("Mark ready to send");
 
@@ -74,7 +74,7 @@ public sealed partial class TabletSessionScreenTests
         int changes = 0;
         screen.Tablet.ReviewOrder = (_, _, _) => { changes++; return Task.FromResult(true); };
         await screen.Open(new());
-        await screen.ClickLink("Quinn's Centra");
+        await screen.ClickContaining("Quinn's Centra");
         await screen.Renderer.Dispatcher.InvokeAsync(() => screen.Tablet.SessionVersion++);
 
         await screen.Click("Mark ready to send");

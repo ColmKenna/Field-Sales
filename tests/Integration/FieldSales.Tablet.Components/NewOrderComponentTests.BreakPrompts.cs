@@ -31,6 +31,8 @@ public sealed partial class NewOrderComponentTests
         Assert.Contains("At this quantity: €2.00 · Break: 10+", preview);
         Assert.Contains("20 more for €1.80 each — save €6.00 on 30", preview);
         Assert.DoesNotContain("2 more for €2.00 each", preview);
+        Assert.Contains("<div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"><p class=\"quantity-quote\">At this quantity: €2.00 · Break: 10+</p><p class=\"break-prompt\">20 more for €1.80 each — save €6.00 on 30</p></div>",
+            screen.Renderer.Markup(screen.Id));
 
         await screen.Click("Save");
         await screen.Until(() => !screen.Renderer.AttributeValues(screen.Id, "id").Contains("edit-quantity"));
