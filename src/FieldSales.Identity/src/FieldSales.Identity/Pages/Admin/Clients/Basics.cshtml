@@ -23,8 +23,8 @@
 
         <div class="form-field">
             <label class="form-label" for="client-id">Client ID</label>
-            <input type="text" id="client-id" class="form-control" value="@Model.ClientIdDisplay" disabled/>
-            <small class="form-text">The unique identifier for this client. This cannot be changed.</small>
+            <input type="text" id="client-id" class="form-control" value="@Model.ClientIdDisplay" disabled aria-describedby="client-id-help"/>
+            <small class="form-text" id="client-id-help">The unique identifier for this client. This cannot be changed.</small>
         </div>
 
         <div class="form-field">

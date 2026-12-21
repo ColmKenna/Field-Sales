@@ -36,10 +36,12 @@ else
                                 <form method="post" asp-page-handler="Reject" asp-route-id="@order.Id">
                                     <label for="reason-@order.Id">Reason (required, the rep and customer see it)</label>
                                     <input id="reason-@order.Id" name="Reason" value="@(refused ? Model.Reason : null)" maxlength="200"
-                                           placeholder="Account on hold" aria-describedby="reason-help-@order.Id" />
+                                           placeholder="Account on hold"
+                                           aria-invalid="@(refused ? "true" : null)"
+                                           aria-describedby="@(refused ? $"reason-help-{order.Id} reason-{order.Id}-error" : $"reason-help-{order.Id}")" />
                                     @if (refused)
                                     {
-                                        <span class="field-validation-error">@Model.ReasonError</span>
+                                        <span id="reason-@order.Id-error" class="field-validation-error">@Model.ReasonError</span>
                                     }
                                     <p id="reason-help-@order.Id">Give a reason about the order itself, never a rule or price that changed after it was captured.</p>
                                     <button type="submit" class="button">Reject order</button>

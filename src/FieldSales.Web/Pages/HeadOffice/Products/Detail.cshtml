@@ -90,19 +90,27 @@
                     {
                         <h3>Add a break</h3>
                     }
+                    @{
+                        string quantityRefused = Refused($"Breaks[{row}].FromQuantity");
+                        string priceRefused = Refused($"Breaks[{row}].Price");
+                    }
                     <label for="Breaks_@(row)__FromQuantity">From@(unitText)</label>
                     <input id="Breaks_@(row)__FromQuantity" name="Breaks[@row].FromQuantity" type="number" min="@quantityStep" step="@quantityStep"
-                           value="@(ViewData.ModelState[$"Breaks[{row}].FromQuantity"]?.AttemptedValue ?? Quantity(entry.FromQuantity))" />
-                    @if (Refused($"Breaks[{row}].FromQuantity") is { Length: > 0 } quantityRefused)
+                           value="@(ViewData.ModelState[$"Breaks[{row}].FromQuantity"]?.AttemptedValue ?? Quantity(entry.FromQuantity))"
+                           aria-invalid="@(quantityRefused.Length > 0 ? "true" : null)"
+                           aria-describedby="@(quantityRefused.Length > 0 ? $"Breaks_{row}__FromQuantity-error" : null)" />
+                    @if (quantityRefused.Length > 0)
                     {
-                        <span class="field-validation-error" role="alert">@quantityRefused</span>
+                        <span id="Breaks_@(row)__FromQuantity-error" class="field-validation-error" role="alert">@quantityRefused</span>
                     }
                     <label for="Breaks_@(row)__Price">Price (€@(each ? "" : " per " + Model.Details.Product.Unit))</label>
                     <input id="Breaks_@(row)__Price" name="Breaks[@row].Price" type="number" min="0.01" step="0.01"
-                           value="@(ViewData.ModelState[$"Breaks[{row}].Price"]?.AttemptedValue ?? Price(entry.Price))" />
-                    @if (Refused($"Breaks[{row}].Price") is { Length: > 0 } priceRefused)
+                           value="@(ViewData.ModelState[$"Breaks[{row}].Price"]?.AttemptedValue ?? Price(entry.Price))"
+                           aria-invalid="@(priceRefused.Length > 0 ? "true" : null)"
+                           aria-describedby="@(priceRefused.Length > 0 ? $"Breaks_{row}__Price-error" : null)" />
+                    @if (priceRefused.Length > 0)
                     {
-                        <span class="field-validation-error" role="alert">@priceRefused</span>
+                        <span id="Breaks_@(row)__Price-error" class="field-validation-error" role="alert">@priceRefused</span>
                     }
                     @if (saved is { AboveCheaperBreak: true })
                     {

@@ -20,8 +20,8 @@
 
         <div class="form-field">
             <label class="form-label" for="scope-name">Name</label>
-            <input class="form-control" id="scope-name" value="@Model.Editor.Name" disabled/>
-            <small class="form-text">The unique identifier for this scope. This cannot be changed.</small>
+            <input class="form-control" id="scope-name" value="@Model.Editor.Name" disabled aria-describedby="scope-name-help"/>
+            <small class="form-text" id="scope-name-help">The unique identifier for this scope. This cannot be changed.</small>
         </div>
 
         <div class="form-field">
