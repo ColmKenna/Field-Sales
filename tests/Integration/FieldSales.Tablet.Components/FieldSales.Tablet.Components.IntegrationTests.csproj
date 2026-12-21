@@ -1,8 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Razor">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <RootNamespace>FieldSales.Tablet.Components.Pages</RootNamespace>
     <!-- Renderer is used only by this test adapter to dispatch real component events. -->

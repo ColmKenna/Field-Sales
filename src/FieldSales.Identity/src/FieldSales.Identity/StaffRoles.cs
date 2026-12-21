@@ -22,7 +22,9 @@ internal static class StaffRoles
                           from link in links.DefaultIfEmpty()
                           join role in db.Roles on link.RoleId equals role.Id into roles
                           from role in roles.DefaultIfEmpty()
+#pragma warning disable IDE0031 // Expression trees cannot use null-propagating operator (CS8072)
                           select new { user.Id, user.LockoutEnabled, user.LockoutEnd, Role = role == null ? null : role.Name })
+#pragma warning restore IDE0031
             .ToArrayAsync(ct);
         var account = rows.Where(row => string.Equals(row.Id, subject, StringComparison.Ordinal)).ToArray();
         if (account.Length == 0 || account[0] is { LockoutEnabled: true, LockoutEnd: { } end } && end >= now) return null;
