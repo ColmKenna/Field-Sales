@@ -1,5 +1,3 @@
-using FieldSales.Snapshot.Contracts;
-
 namespace FieldSales.Tablet.Core.Tests;
 
 [Trait("Category", "Integration")]

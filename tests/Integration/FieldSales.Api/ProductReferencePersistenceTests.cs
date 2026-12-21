@@ -1,11 +1,9 @@
 using System.Text.Json;
 using FieldSales.Api.Catalogue;
-using FieldSales.ReferenceData;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
-using Testcontainers.MsSql;
 
 namespace FieldSales.Api.Tests;
 

@@ -1,9 +1,6 @@
 extern alias CatalogueApi;
 
 using System.Data.Common;
-using System.Net;
-using System.Net.Http.Json;
-using FieldSales.Directory.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;

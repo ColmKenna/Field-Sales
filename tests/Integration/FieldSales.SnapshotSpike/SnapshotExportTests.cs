@@ -2,7 +2,6 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
-using FieldSales.SnapshotSpike;
 
 namespace FieldSales.SnapshotSpike.Tests;
 

@@ -8,11 +8,10 @@ public interface IApiResourceListService
     /// <summary>
     ///     Returns a filtered, paged list of API resources ordered by resource name.
     /// </summary>
-    /// <param name="filter">
-    ///     Optional case-insensitive substring matched against resource name or display name.
-    ///     A null or whitespace-only value returns all API resources.
+    /// <param name="query">
+    ///     Filter (optional case-insensitive substring matched against resource name or display name)
+    ///     and pagination settings (page number and page size).
     /// </param>
-    /// <param name="pagination">Pagination settings (page number and page size).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     Task<ListResult<ApiResourceListItem>> GetApiResourcesAsync(
         ListQuery query,

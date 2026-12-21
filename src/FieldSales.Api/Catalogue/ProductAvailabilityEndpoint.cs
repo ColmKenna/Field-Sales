@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using FieldSales.Catalogue.Contracts;
 using FieldSales.Pricing;
 using FieldSales.StaffAccess;
 using Microsoft.EntityFrameworkCore;

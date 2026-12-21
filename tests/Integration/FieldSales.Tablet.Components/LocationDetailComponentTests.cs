@@ -1,5 +1,4 @@
 using FieldSales.Snapshot.Contracts;
-using FieldSales.Tablet;
 using FieldSales.Tablet.Core;
 using FieldSales.Tablet.Components.Pages;
 using Microsoft.AspNetCore.Components;

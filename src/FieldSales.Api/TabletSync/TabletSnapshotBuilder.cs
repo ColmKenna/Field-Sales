@@ -4,7 +4,6 @@ using FieldSales.Api.Catalogue;
 using FieldSales.Api.Coverage;
 using FieldSales.Api.Directory;
 using FieldSales.Api.Ordering;
-using FieldSales.Calls.Contracts;
 using FieldSales.Directory.Contracts;
 using FieldSales.Ordering.Contracts;
 using FieldSales.Snapshot.Contracts;

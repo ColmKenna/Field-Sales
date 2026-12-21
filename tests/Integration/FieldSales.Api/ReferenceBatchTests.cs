@@ -4,7 +4,6 @@ using FieldSales.ReferenceData;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
-using Testcontainers.MsSql;
 
 namespace FieldSales.Api.Tests;
 

@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using FieldSales.Pricing;
 
 namespace FieldSales.Pricing.Tests;
 

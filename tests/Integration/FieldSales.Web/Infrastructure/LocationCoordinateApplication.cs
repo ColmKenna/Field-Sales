@@ -1,11 +1,5 @@
 extern alias CatalogueApi;
 
-using System.Globalization;
-using System.Net;
-using System.Net.Http.Json;
-using System.Text.RegularExpressions;
-using FieldSales.Directory.Contracts;
-using FieldSales.Web.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -13,7 +7,6 @@ using DirectoryDbContext = CatalogueApi::FieldSales.Api.Directory.DirectoryDbCon
 using IEircodeLookup = CatalogueApi::FieldSales.Api.Directory.IEircodeLookup;
 using EircodeLookupResult = CatalogueApi::FieldSales.Api.Directory.EircodeLookupResult;
 using EircodeLookupStatus = CatalogueApi::FieldSales.Api.Directory.EircodeLookupStatus;
-using Coordinates = CatalogueApi::FieldSales.Api.Directory.Coordinates;
 
 namespace FieldSales.Web.Tests;
 

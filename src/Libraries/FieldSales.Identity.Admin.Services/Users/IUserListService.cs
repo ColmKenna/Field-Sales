@@ -8,11 +8,10 @@ public interface IUserListService
     /// <summary>
     ///     Returns a filtered, paged list of users ordered by username.
     /// </summary>
-    /// <param name="filter">
-    ///     Optional case-insensitive substring matched against username, email, or full name.
-    ///     A null or whitespace-only value returns all users.
+    /// <param name="query">
+    ///     Filter (optional case-insensitive substring matched against username, email, or full name)
+    ///     and pagination settings (page number and page size).
     /// </param>
-    /// <param name="pagination">Pagination settings (page number and page size).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     Task<ListResult<UserListItem>> GetUsersAsync(
         ListQuery query,

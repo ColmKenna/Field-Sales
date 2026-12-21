@@ -1,5 +1,3 @@
-using FieldSales.Pricing;
-
 namespace FieldSales.Pricing.Tests;
 
 /// <summary>WI-058 agreed scenarios 1–18 (T-6.4.1; Pricing US-003 S1, S4; US-004 S1, S2, S4; US-005 S2–S4): the price engine's fixed

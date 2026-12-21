@@ -1,5 +1,3 @@
-using FieldSales.Tablet.Core;
-
 namespace FieldSales.Tablet.Core.Tests;
 
 [Trait("Category", "Integration")]

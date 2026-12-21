@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
 using FieldSales.Directory.Contracts;
-using FieldSales.Web.Coverage;
 
 namespace FieldSales.Web.Tests;
 

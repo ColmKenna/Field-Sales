@@ -1,8 +1,5 @@
 using FieldSales.Identity.Presentation;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 
 namespace FieldSales.Identity.Data;
 

@@ -1,31 +1,13 @@
 extern alias CatalogueApi;
 
-using System.IdentityModel.Tokens.Jwt;
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Claims;
 using System.Text;
 using System.Text.RegularExpressions;
 using FieldSales.Directory.Contracts;
-using FieldSales.ReferenceData;
 using FieldSales.StaffAccess;
 using FieldSales.Web.Security;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
-using Microsoft.IdentityModel.Protocols;
-using Microsoft.IdentityModel.Protocols.OpenIdConnect;
-using Microsoft.IdentityModel.Tokens;
-using Testcontainers.MsSql;
-using DirectoryDbContext = CatalogueApi::FieldSales.Api.Directory.DirectoryDbContext;
-using LocationTownUsageSource = CatalogueApi::FieldSales.Api.Directory.LocationTownUsageSource;
 
 namespace FieldSales.Web.Tests;
 

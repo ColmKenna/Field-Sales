@@ -8,7 +8,6 @@ using FieldSales.Api.Coverage;
 using FieldSales.Api.Directory;
 using FieldSales.Api.Ordering;
 using FieldSales.Api.Pricing;
-using FieldSales.Api.TabletSync;
 using FieldSales.Calls.Contracts;
 using FieldSales.Directory.Contracts;
 using FieldSales.Ordering.Contracts;

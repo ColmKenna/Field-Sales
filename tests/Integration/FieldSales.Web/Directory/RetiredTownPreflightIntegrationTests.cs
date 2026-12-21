@@ -1,13 +1,10 @@
 extern alias CatalogueApi;
 
-using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using FieldSales.Directory.Contracts;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using DirectoryDbContext = CatalogueApi::FieldSales.Api.Directory.DirectoryDbContext;
 
 namespace FieldSales.Web.Tests;

@@ -1,4 +1,3 @@
-using FieldSales.Api.Catalogue;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 

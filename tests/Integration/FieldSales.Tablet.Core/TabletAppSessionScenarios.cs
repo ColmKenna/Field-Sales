@@ -1,4 +1,3 @@
-using FieldSales.Tablet;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FieldSales.Tablet.Core.Tests;

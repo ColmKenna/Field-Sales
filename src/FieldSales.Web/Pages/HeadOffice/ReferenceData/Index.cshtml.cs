@@ -1,5 +1,4 @@
 using FieldSales.ReferenceData;
-using FieldSales.Directory.Contracts;
 using FieldSales.Web.Directory;
 using FieldSales.Web.Catalogue;
 using FieldSales.Web.Presentation;

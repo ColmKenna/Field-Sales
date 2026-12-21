@@ -38,7 +38,7 @@ public sealed record UnsentView(UnsentItem Item, string LocationName, TabletOrde
 
 public sealed partial class UnsentStore
 {
-    /// <summary><see cref="ReadViews"/> on a worker thread. It waits for the snapshot store's gate without blocking a thread and
+    /// <summary><see cref="ReadViews()"/> on a worker thread. It waits for the snapshot store's gate without blocking a thread and
     /// holds it for the whole read, so every shop name and product it looks up comes from one snapshot.</summary>
     public async Task<IReadOnlyList<UnsentView>> ReadViewsAsync(CancellationToken ct = default)
     {

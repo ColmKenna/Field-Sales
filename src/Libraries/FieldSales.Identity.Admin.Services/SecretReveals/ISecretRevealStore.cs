@@ -46,9 +46,9 @@ public interface ISecretRevealStore
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    ///     Atomically loads, validates, and deletes the record for <paramref name=\"handleDigest\" /> so a
+    ///     Atomically loads, validates, and deletes the record for <paramref name="handleDigest" /> so a
     ///     handle can be consumed exactly once even under concurrent callers. A record whose actor,
-    ///     purpose, or target does not match is reported as <see cref=\"SecretRevealLookupStatus.WrongContext\" />
+    ///     purpose, or target does not match is reported as <see cref="SecretRevealLookupStatus.WrongContext" />
     ///     without being deleted, so a legitimate holder can still consume it.
     /// </summary>
     Task<SecretRevealLookup> ConsumeAsync(

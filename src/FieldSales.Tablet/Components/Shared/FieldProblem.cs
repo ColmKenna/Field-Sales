@@ -3,7 +3,7 @@ namespace FieldSales.Tablet.Components.Shared;
 /// <summary>
 ///     Ties an input to the problem shown under it (WCAG 2.2 SC 3.3.1, 4.1.2): while there is a problem the input is
 ///     <c>aria-invalid</c> and described by the message, so a screen reader says what is wrong when the input has focus.
-///     Splat <see cref="For"/> onto the input and give the message <see cref="MessageId"/>.
+///     Splat <see cref="For(string, string?)"/> onto the input and give the message <see cref="MessageId"/>.
 /// </summary>
 public static class FieldProblem
 {

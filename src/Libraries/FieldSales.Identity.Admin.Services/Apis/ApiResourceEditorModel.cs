@@ -37,7 +37,7 @@ public sealed class ApiResourceEditorModel
 }
 
 /// <summary>
-///     A single registered secret on an API resource. <see cref="Value" /> is intentionally
+///     A single registered secret on an API resource. <c>Value</c> is intentionally
 ///     omitted; only the hashed value is ever persisted and it is never read back.
 /// </summary>
 public sealed class ApiResourceSecretItem

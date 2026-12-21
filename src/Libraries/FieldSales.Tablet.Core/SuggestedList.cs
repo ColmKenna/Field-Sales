@@ -25,7 +25,7 @@ public sealed record SuggestedProduct(ProductSearchResult Product, SuggestionSou
 /// <remarks>
 /// A pure function of one snapshot. The server has already left out orders not yet Accepted, other reps' Locations and
 /// products the rep can't see (restricted), and the import refused any row naming a product outside the snapshot; a
-/// product missing from <paramref name="products"/> is still skipped, so the list only ever offers products the rep has.
+/// product missing from <c>products</c> is still skipped, so the list only ever offers products the rep has.
 /// Rows are in name order.
 /// </remarks>
 public static class SuggestedList

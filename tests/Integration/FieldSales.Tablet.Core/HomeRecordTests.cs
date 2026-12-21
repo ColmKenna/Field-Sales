@@ -1,5 +1,4 @@
 using FieldSales.Calls.Contracts;
-using FieldSales.Ordering.Contracts;
 using FieldSales.Snapshot.Contracts;
 using Microsoft.Extensions.Time.Testing;
 

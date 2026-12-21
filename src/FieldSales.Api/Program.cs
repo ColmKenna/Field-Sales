@@ -7,7 +7,6 @@ using FieldSales.Api.Ordering;
 using FieldSales.Api.Pricing;
 using FieldSales.Api.TabletSync;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 

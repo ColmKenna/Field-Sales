@@ -1,5 +1,4 @@
 using FieldSales.Tablet.Components.Pages;
-using FieldSales.Tablet.Core;
 
 namespace FieldSales.Tablet.Components.Tests;
 
