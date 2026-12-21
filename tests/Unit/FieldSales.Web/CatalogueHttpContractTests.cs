@@ -62,6 +62,12 @@ public sealed class CatalogueHttpContractTests
     [InlineData("""{"items":[],"categories":[{}],"brands":[]}""", CatalogueReadStatus.Unavailable)]
     [InlineData("""{"items":[],"categories":[],"brands":[null]}""", CatalogueReadStatus.Unavailable)]
     [InlineData("""{"items":[],"categories":[],"brands":[{}]}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[],"categories":[],"brands":[],"totalCount":180,"page":2,"pageSize":50}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"items":[],"categories":[],"brands":[],"totalCount":-1,"page":1,"pageSize":50}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[],"categories":[],"brands":[],"totalCount":0,"page":0,"pageSize":50}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[],"categories":[],"brands":[],"totalCount":0,"page":1,"pageSize":0}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[],"categories":[],"brands":[],"totalCount":0,"page":-2,"pageSize":50}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[],"categories":[],"brands":[],"totalCount":0,"page":1,"pageSize":-5}""", CatalogueReadStatus.Unavailable)]
     public Task Search_ValidatesResponseContent(string body, CatalogueReadStatus expected) =>
         AssertReadAsync(body, expected, (client, token) => client.SearchProductsAsync("tea", null, null, token));
 
@@ -263,6 +269,31 @@ public sealed class CatalogueHttpContractTests
         var result = await Client(http, services).SearchProductsAsync(query, category, brand, CancellationToken.None);
         Assert.True(result.Found);
         Assert.Empty(result.Value!.Items);
+    }
+
+    [Fact]
+    public async Task ProductSearch_EncodesPaginationAndIncludeChoicesParameters()
+    {
+        using var services = TokenServices();
+        using var http = new HttpClient(new ReplyHandler((request, _) =>
+        {
+            Assert.Equal("/catalogue/products/search", request.RequestUri!.AbsolutePath);
+            var parameters = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri.Query);
+            Assert.Equal("SPF30", parameters["q"].ToString());
+            Assert.Equal("2", parameters["page"].ToString());
+            Assert.Equal("20", parameters["pageSize"].ToString());
+            Assert.Equal("false", parameters["includeChoices"].ToString());
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = System.Net.Http.Json.JsonContent.Create(new ProductSearchResponse([], [], [], 42, 2, 20))
+            });
+        })) { BaseAddress = new Uri("https://api.test") };
+        var result = await Client(http, services).SearchProductsAsync("SPF30", null, null,
+            page: 2, pageSize: 20, includeChoices: false, cancellationToken: CancellationToken.None);
+        Assert.True(result.Found);
+        Assert.Equal(42, result.Value!.TotalCount);
+        Assert.Equal(2, result.Value.Page);
+        Assert.Equal(20, result.Value.PageSize);
     }
 
     [Theory]

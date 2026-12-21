@@ -45,10 +45,17 @@
         <p id="product-include-note">No unavailable or archived-category products.</p>
     </div>
 </form>
-<p role="status">@Model.Results.Items.Count @(Model.Results.Items.Count == 1 ? "product" : "products")</p>
+<p role="status">@Model.Results.TotalCount @(Model.Results.TotalCount == 1 ? "product" : "products")</p>
 @if (Model.Results.Items.Count == 0)
 {
-    <p>@(string.IsNullOrEmpty(Model.Query) && Model.CategoryId is null && Model.BrandId is null ? "No products yet." : "No products match these filters.")</p>
+    @if (Model.Results.TotalCount > 0)
+    {
+        <p>No products on this page.</p>
+    }
+    else
+    {
+        <p>@(string.IsNullOrEmpty(Model.Query) && Model.CategoryId is null && Model.BrandId is null ? "No products yet." : "No products match these filters.")</p>
+    }
 }
 else
 {
@@ -69,4 +76,17 @@ else
             </li>
         }
     </ul>
+}
+@if (Model.HasPrevious || Model.HasNext)
+{
+    <nav class="pagination" aria-label="Product pages">
+        @if (Model.HasPrevious)
+        {
+            <a asp-all-route-data="Model.RouteFor(Model.Results.Page - 1)">Previous</a>
+        }
+        @if (Model.HasNext)
+        {
+            <a asp-all-route-data="Model.RouteFor(Model.Results.Page + 1)">Next</a>
+        }
+    </nav>
 }

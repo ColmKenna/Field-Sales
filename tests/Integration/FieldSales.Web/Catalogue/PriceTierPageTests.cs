@@ -54,6 +54,10 @@ public sealed class PriceTierPageTests
         string found = await PageAsync(browser, DetailPath + "?Find=cream");
 
         Assert.Equal("cream", api.SearchedFor);
+        var searchParams = System.Web.HttpUtility.ParseQueryString(api.SearchQuery!);
+        Assert.Equal("1", searchParams["page"]);
+        Assert.Equal("20", searchParams["pageSize"]);
+        Assert.Equal("false", searchParams["includeChoices"]);
         Assert.Contains("2 products match", found);
         string handCream = Item(found, "HAND-75 · Hand Cream 75ml");
         string sudocrem = Item(found, "SUDO-125 · Sudocrem 125g");
@@ -105,6 +109,7 @@ public sealed class PriceTierPageTests
     private sealed class TierReplyHandler : HttpMessageHandler
     {
         public string? SearchedFor { get; private set; }
+        public string? SearchQuery { get; private set; }
         public (Guid Product, SetPriceTierOverrideRequest? Request)? Set { get; private set; }
 
         private static readonly PriceTierDetails Details = new(TierB, "Tier B", 8m,
@@ -124,11 +129,12 @@ public sealed class PriceTierPageTests
             if (request.Method == HttpMethod.Get && path == $"/pricing/tiers/{TierB}") return Json(Details);
             if (request.Method == HttpMethod.Get && path == "/catalogue/products/search")
             {
+                SearchQuery = request.RequestUri.Query;
                 SearchedFor = System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query)["q"];
                 ProductSearchItem Item(Guid id, string code, string name, decimal price) =>
                     new(id, code, name, [], null, "Active", "Each", new(new DateOnly(2026, 9, 1), price));
                 return Json(new ProductSearchResponse([Item(HandCream, "HAND-75", "Hand Cream 75ml", 4.00m),
-                    Item(Sudocrem, "SUDO-125", "Sudocrem 125g", 4.85m)], [], []));
+                    Item(Sudocrem, "SUDO-125", "Sudocrem 125g", 4.85m)], [], [], TotalCount: 2, Page: 1, PageSize: 20));
             }
             if (request.Method == HttpMethod.Put && path.StartsWith($"/pricing/tiers/{TierB}/overrides/", StringComparison.Ordinal))
             {

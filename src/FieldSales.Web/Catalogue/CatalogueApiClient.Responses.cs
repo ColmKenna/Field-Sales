@@ -55,6 +55,7 @@ public sealed partial class CatalogueApiClient
 
     private static bool ValidProductSearch(ProductSearchResponse search) =>
         search.Items is not null && search.Categories is not null && search.Brands is not null
+        && search.TotalCount >= 0 && search.Page >= 1 && search.PageSize >= 1
         && search.Items.All(item => item is not null && item.Code is not null && item.Name is not null
             && item.Breadcrumb is not null && item.Breadcrumb.All(part => part is not null && part.Name is not null)
             && item.State is not null && item.Unit is not null && (item.PrimaryBrand is null || item.PrimaryBrand.Name is not null))

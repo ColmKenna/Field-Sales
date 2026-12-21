@@ -58,13 +58,107 @@ public sealed class ProductSearchApiTests(ProductApiFixture fixture) : IClassFix
     {
         var seed = await SeedAsync(bulk: true);
         using var api = app.CreateClient();
-        var result = await SearchAsync(api, category: seed.Suncare);
-        Assert.Equal(180, result.Items.Count);
-        Assert.DoesNotContain(result.Items, item => item.Id == seed.Other);
-        Assert.All(result.Items, item => Assert.Contains(item.Breadcrumb, part => part.Id == seed.Suncare));
-        Assert.Contains(result.Items, item => item.Breadcrumb.Count >= 7);
-        Assert.Contains(result.Items, item => item.Breadcrumb.Last().Id == seed.Suncare);
-        Assert.Equal(result.Items.OrderBy(item => item.Code).Select(item => item.Id), result.Items.Select(item => item.Id));
+        List<ProductSearchItem> all = [];
+        for (int page = 1; page <= 4; page++)
+        {
+            var result = await SearchAsync(api, category: seed.Suncare, page: page);
+            Assert.Equal(180, result.TotalCount);
+            Assert.Equal(page, result.Page);
+            Assert.Equal(50, result.PageSize);
+            Assert.Equal(page < 4 ? 50 : 30, result.Items.Count);
+            all.AddRange(result.Items);
+        }
+        Assert.Equal(180, all.Count);
+        Assert.Equal(180, all.Select(item => item.Id).Distinct().Count());
+        Assert.DoesNotContain(all, item => item.Id == seed.Other);
+        Assert.All(all, item => Assert.Contains(item.Breadcrumb, part => part.Id == seed.Suncare));
+        Assert.Contains(all, item => item.Breadcrumb.Count >= 7);
+        Assert.Contains(all, item => item.Breadcrumb.Last().Id == seed.Suncare);
+        Assert.Equal(all.OrderBy(item => item.Code).ThenBy(item => item.Id).Select(item => item.Id), all.Select(item => item.Id));
+    }
+
+    [Fact]
+    public async Task Should_ClampPageAndPageSizeAndHandleOutOfRangePages_When_PagingParametersAreProvided()
+    {
+        var seed = await SeedAsync(bulk: true);
+        using var api = app.CreateClient();
+
+        var clampedLow = await SearchAsync(api, category: seed.Suncare, page: -3, pageSize: 0);
+        Assert.Equal(180, clampedLow.TotalCount);
+        Assert.Equal(1, clampedLow.Page);
+        Assert.Equal(1, clampedLow.PageSize);
+        Assert.Single(clampedLow.Items);
+
+        var clampedHigh = await SearchAsync(api, category: seed.Suncare, page: 1, pageSize: 500);
+        Assert.Equal(180, clampedHigh.TotalCount);
+        Assert.Equal(1, clampedHigh.Page);
+        Assert.Equal(200, clampedHigh.PageSize);
+        Assert.Equal(180, clampedHigh.Items.Count);
+
+        var pastEnd = await SearchAsync(api, category: seed.Suncare, page: 10, pageSize: 50);
+        Assert.Equal(180, pastEnd.TotalCount);
+        Assert.Equal(10, pastEnd.Page);
+        Assert.Equal(50, pastEnd.PageSize);
+        Assert.Empty(pastEnd.Items);
+    }
+
+    [Fact]
+    public async Task Should_OmitChoicesWhileKeepingBreadcrumbsAndPrimaryBrand_When_IncludeChoicesIsFalse()
+    {
+        var seed = await SeedAsync();
+        using var api = app.CreateClient();
+
+        var result = await SearchAsync(api, "SPF30", page: 1, pageSize: 20, includeChoices: false);
+        Assert.Equal(3, result.TotalCount);
+        Assert.Equal(1, result.Page);
+        Assert.Equal(20, result.PageSize);
+        Assert.Equal(3, result.Items.Count);
+        Assert.Empty(result.Categories);
+        Assert.Empty(result.Brands);
+
+        var first = result.Items.Single(item => item.Id == seed.First);
+        Assert.Equal("SunCo", first.PrimaryBrand!.Name);
+        Assert.Equal("Health > Skincare > Suncare > Lotions", string.Join(" > ", first.Breadcrumb.Select(s => s.Name)));
+
+        var tooLong = await SearchAsync(api, new string('x', 401), includeChoices: false);
+        Assert.Equal(0, tooLong.TotalCount);
+        Assert.Empty(tooLong.Items);
+        Assert.Empty(tooLong.Categories);
+        Assert.Empty(tooLong.Brands);
+
+        using var unknownBrand = await api.GetAsync($"/catalogue/products/search?brandId={Guid.NewGuid()}&includeChoices=false");
+        Assert.Equal(HttpStatusCode.NotFound, unknownBrand.StatusCode);
+        using var unknownCategory = await api.GetAsync($"/catalogue/products/search?categoryId={Guid.NewGuid()}&includeChoices=false");
+        Assert.Equal(HttpStatusCode.NotFound, unknownCategory.StatusCode);
+    }
+
+    [Fact]
+    public async Task Should_BatchEffectiveBasePricesForPagedProductsOnly_When_MultiplePricesExist()
+    {
+        var seed = await SeedAsync();
+        await using (var scope = app.Api.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CatalogueDbContext>();
+            var first = await db.Products.Include(p => p.BasePrices).SingleAsync(p => p.Id == seed.First);
+            first.AddBasePrice(13.75m, new(2026, 9, 1));
+            first.AddBasePrice(99.00m, new(2026, 12, 1));
+            await db.ProductBasePrices.Where(p => p.ProductId == seed.Other).ExecuteDeleteAsync();
+            db.ProductBasePrices.Add(ProductBasePrice.Create(seed.Other, 50m, new(2026, 12, 1)));
+            await db.SaveChangesAsync();
+        }
+        using var api = app.CreateClient();
+
+        var page1 = await SearchAsync(api, page: 1, pageSize: 2, includeChoices: false);
+        Assert.Equal(3, page1.TotalCount);
+        Assert.Equal(2, page1.Items.Count);
+        Assert.Null(page1.Items.Single(i => i.Id == seed.Other).CurrentPrice);
+        Assert.Equal(11.20m, page1.Items.Single(i => i.Code == "SUN-0341").CurrentPrice!.Amount);
+
+        var page2 = await SearchAsync(api, page: 2, pageSize: 2, includeChoices: false);
+        Assert.Equal(3, page2.TotalCount);
+        var only = Assert.Single(page2.Items);
+        Assert.Equal(seed.First, only.Id);
+        Assert.Equal(13.75m, only.CurrentPrice!.Amount);
     }
 
     [Fact]
@@ -211,11 +305,15 @@ public sealed class ProductSearchApiTests(ProductApiFixture fixture) : IClassFix
         return new(first.Id, other.Id, suncare.Id, primary.Id);
     }
 
-    private static async Task<ProductSearchResponse> SearchAsync(HttpClient api, string query = "", Guid? category = null, Guid? brand = null)
+    private static async Task<ProductSearchResponse> SearchAsync(HttpClient api, string query = "", Guid? category = null, Guid? brand = null,
+        int? page = null, int? pageSize = null, bool? includeChoices = null)
     {
         string url = "/catalogue/products/search?q=" + Uri.EscapeDataString(query);
         if (category is Guid categoryId) url += "&categoryId=" + categoryId;
         if (brand is Guid brandId) url += "&brandId=" + brandId;
+        if (page is int p) url += "&page=" + p;
+        if (pageSize is int ps) url += "&pageSize=" + ps;
+        if (includeChoices is bool ic) url += "&includeChoices=" + (ic ? "true" : "false");
         return (await api.GetFromJsonAsync<ProductSearchResponse>(url))!;
     }
     private sealed record Seed(Guid First, Guid Other, Guid Suncare, Guid Primary);
