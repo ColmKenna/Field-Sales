@@ -19,6 +19,25 @@ public sealed partial class OrderAcceptanceRecords(OrderingDbContext db, IOrderP
         IReadOnlyDictionary<Guid, ProductAvailabilityFacts> products =
             await availability.ReadAsync([.. captured.Lines.Select(line => line.ProductId).Distinct()], ct);
 
+        return await AddCoreAsync(order, captured, products,
+            await annotations.AnnotateAsync(new OrderAnnotationContext(order, captured), now, ct), now);
+    }
+
+    internal Task<IReadOnlyDictionary<Guid, ProductAvailabilityFacts>> ReadAvailabilityAsync(IReadOnlyCollection<Guid> products, CancellationToken ct) =>
+        availability.ReadAsync(products, ct);
+
+    internal Task<OrderAnnotationBatch> PrepareAnnotationsAsync(IReadOnlyList<OrderAnnotationContext> orders, CancellationToken ct) =>
+        annotations.PrepareBatchAsync(orders, ct);
+
+    internal async Task<OrderReleaseRequest?> AddAsync(ReceivedOrder order, TabletOrder captured,
+        IReadOnlyDictionary<Guid, ProductAvailabilityFacts> products, OrderAnnotationBatch annotationBatch, DateTimeOffset now,
+        CancellationToken ct) =>
+        await AddCoreAsync(order, captured, products,
+            await annotationBatch.AnnotateAsync(new OrderAnnotationContext(order, captured), now, ct), now);
+
+    private Task<OrderReleaseRequest?> AddCoreAsync(ReceivedOrder order, TabletOrder captured,
+        IReadOnlyDictionary<Guid, ProductAvailabilityFacts> products, IReadOnlyList<OrderAnnotation> notes, DateTimeOffset now)
+    {
         List<OrderLine> supplied = [];
         foreach (OrderLine line in captured.Lines)
         {
@@ -37,10 +56,10 @@ public sealed partial class OrderAcceptanceRecords(OrderingDbContext db, IOrderP
         OrderReleaseRequest? release = supplied.Count > 0 ? OrderReleaseRequest.For(order, supplied) : null;
         if (release is not null) db.ReleaseRequests.Add(release);
         // T-7.4.1: the notes that apply are recorded with the acceptance and never worked out again.
-        db.OrderAnnotations.AddRange(await annotations.AnnotateAsync(new OrderAnnotationContext(order, captured), now, ct));
+        db.OrderAnnotations.AddRange(notes);
         if (supplied.Count < captured.Lines.Count)
             LogOrderLinesRemovedAtAcceptance(logger, order.Id, captured.Lines.Count - supplied.Count, captured.Lines.Count);
-        return release;
+        return Task.FromResult(release);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Order {OrderId} line {LineId} is on product {ProductId}, which the catalogue doesn't know; the line is sent.")]

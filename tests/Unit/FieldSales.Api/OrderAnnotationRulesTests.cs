@@ -148,10 +148,38 @@ public sealed class OrderAnnotationRulesTests
             Task.FromResult<IReadOnlyList<OrderNote>>([note]);
     }
 
+    [Fact]
+    public async Task Should_AcceptWithoutTheNote_When_ABatchAnnotatorFailsToPrepare()
+    {
+        Recording log = new();
+        OrderAnnotations annotations = new(
+            [
+                new FailingBatch(),
+                new Fixed(new OrderNote(NewLocationAnnotator.Kind, OrderAnnotationRank.NewLocation, "New location — 1st order"))
+            ], log);
+        OrderAnnotationContext order = Order();
+
+        OrderAnnotationBatch batch = await annotations.PrepareBatchAsync([order], default);
+        IReadOnlyList<OrderAnnotation> notes = await batch.AnnotateAsync(order, Accepted, default);
+        batch.OnAccepted(order);
+
+        Assert.Equal(["New location — 1st order"], notes.Select(note => note.Text));
+        Assert.Contains(log.Entries, entry => entry.Level == LogLevel.Error && entry.Message.Contains(nameof(FailingBatch)));
+    }
+
     private sealed class Failing : IOrderAnnotator
     {
         public Task<IReadOnlyList<OrderNote>> AnnotateAsync(OrderAnnotationContext order, CancellationToken ct) =>
             throw new InvalidOperationException("The baseline couldn't be read.");
+    }
+
+    private sealed class FailingBatch : IBatchOrderAnnotator
+    {
+        public Task<IReadOnlyList<OrderNote>> AnnotateAsync(OrderAnnotationContext order, CancellationToken ct) =>
+            throw new InvalidOperationException("The baseline couldn't be read.");
+
+        public Task<IOrderAnnotationBatch> PrepareBatchAsync(IReadOnlyList<OrderAnnotationContext> orders, CancellationToken ct) =>
+            throw new InvalidOperationException("Batch prefetch failed.");
     }
 
     private sealed class Recording : ILogger<OrderAnnotations>
