@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using FieldSales.Identity.Pages.Shared;
 using FieldSales.Identity.Services.IdentityResources;
 using FieldSales.Identity.Services.Scopes;
@@ -8,31 +7,13 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 
 namespace FieldSales.Identity.Pages.Admin.IdentityResources;
 
-public sealed class EditInputModel
-{
-    [StringLength(ValidationConstants.MaxDisplayNameLength)]
-    [Display(Name = "Display Name")]
-    public string? DisplayName { get; set; }
-
-    [StringLength(ValidationConstants.MaxDescriptionLength)] public string? Description { get; set; }
-
-    [Display(Name = "Enabled")] public bool Enabled { get; set; }
-
-    [Display(Name = "Required")] public bool Required { get; set; }
-
-    [Display(Name = "Emphasize")] public bool Emphasize { get; set; }
-
-    [Display(Name = "Show in Discovery Document")]
-    public bool ShowInDiscoveryDocument { get; set; }
-}
-
 public sealed class EditModel(IIdentityResourceEditorService editorService) : PageModel
 {
     private readonly IIdentityResourceEditorService editorService = editorService;
 
     [FromQuery] public string Name { get; set; } = string.Empty;
 
-    [BindProperty] public EditInputModel Input { get; set; } = new();
+    [BindProperty] public ScopeBasicsInputModel Input { get; set; } = new();
 
     public IdentityResourceEditorModel Editor { get; private set; } = new()
     {
@@ -186,13 +167,12 @@ public sealed class EditModel(IIdentityResourceEditorService editorService) : Pa
         }
     }
 
-    private static EditInputModel CreateInputModel(IdentityResourceEditorModel editor) => new()
-    {
-        DisplayName = editor.DisplayName,
-        Description = editor.Description,
-        Enabled = editor.Enabled,
-        Required = editor.Required,
-        Emphasize = editor.Emphasize,
-        ShowInDiscoveryDocument = editor.ShowInDiscoveryDocument
-    };
+    private static ScopeBasicsInputModel CreateInputModel(IdentityResourceEditorModel editor) =>
+        ScopeBasicsInputModel.FromValues(
+            editor.DisplayName,
+            editor.Description,
+            editor.Enabled,
+            editor.Required,
+            editor.Emphasize,
+            editor.ShowInDiscoveryDocument);
 }

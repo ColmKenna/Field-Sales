@@ -1,4 +1,5 @@
 using FieldSales.Identity.Pages.Admin.ApiScopes;
+using FieldSales.Identity.Pages.Shared;
 using FieldSales.Identity.Services.ApiScopes;
 using FieldSales.Identity.Services.Scopes;
 using FieldSales.Identity.Services.Validation;
@@ -85,7 +86,7 @@ public class ApiScopeEditorPageModelTests
         var model = new EditModel(mock.Object)
         {
             Name = "sales.scope",
-            Input = new EditInputModel { DisplayName = "New Display", Description = "New Desc" }
+            Input = new ScopeBasicsInputModel { DisplayName = "New Display", Description = "New Desc" }
         };
 
         IActionResult result = await model.OnPostSaveAsync(CancellationToken.None);
@@ -107,7 +108,7 @@ public class ApiScopeEditorPageModelTests
         mock.Setup(s => s.UpdateBasicsAsync(expectedCommand, It.IsAny<CancellationToken>()))
             .ReturnsAsync(false);
 
-        var model = new EditModel(mock.Object) { Name = "gone.scope", Input = new EditInputModel() };
+        var model = new EditModel(mock.Object) { Name = "gone.scope", Input = new ScopeBasicsInputModel() };
 
         IActionResult result = await model.OnPostSaveAsync(CancellationToken.None);
 
@@ -126,7 +127,7 @@ public class ApiScopeEditorPageModelTests
         var model = new EditModel(mock.Object)
         {
             Name = "sales.scope",
-            Input = new EditInputModel { DisplayName = new string('x', 500) }
+            Input = new ScopeBasicsInputModel { DisplayName = new string('x', 500) }
         };
         model.ModelState.AddModelError("Input.DisplayName", "Too long");
 

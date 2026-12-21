@@ -49,27 +49,20 @@ public sealed class ApiScopeEditorService(
         string? description,
         AuditOperation audit, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(name))
-            return await DenyMissingNameAsync(name, displayName, cancellationToken);
+        if (await ScopeNameValidator.ValidateFormatAsync(this.audit, name, displayName, "Scope name",
+                cancellationToken) is { } formatFailure)
+            return formatFailure;
 
-        if (!ScopeValidationHelper.IsValidScopeName(name))
-            return await DenyInvalidNameAsync(name, displayName, cancellationToken);
-
-        bool scopeNameIsInUse = await configurationDbContext.ApiScopes
-            .AsNoTracking()
-            .AnyAsync(s => s.Name == name, cancellationToken);
-
-        if (scopeNameIsInUse)
-            return await DenyNameCollisionAsync(name, displayName, "A scope with this name already exists.",
-                cancellationToken);
-
-        bool identityResourceNameIsInUse = await configurationDbContext.IdentityResources
-            .AsNoTracking()
-            .AnyAsync(r => r.Name == name, cancellationToken);
-
-        if (identityResourceNameIsInUse)
-            return await DenyNameCollisionAsync(name, displayName,
-                "An identity resource with this name already exists.", cancellationToken);
+        if (await ScopeNameValidator.ValidateUniqueAcrossTablesAsync(
+                configurationDbContext,
+                this.audit,
+                name,
+                displayName,
+                checkIdentityResourcesFirst: false,
+                apiScopeCollisionMessage: "A scope with this name already exists.",
+                identityResourceCollisionMessage: "An identity resource with this name already exists.",
+                cancellationToken) is { } collisionFailure)
+            return collisionFailure;
 
         audit.TargetName = displayName ?? name;
 
@@ -88,27 +81,6 @@ public sealed class ApiScopeEditorService(
             $"Created API Scope '{name}'", cancellationToken);
 
         return AdminMutationResult.Success();
-    }
-
-    private async Task<AdminMutationResult> DenyMissingNameAsync(
-        string name,
-        string? displayName,
-        CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, name, displayName ?? name,
-            "Scope name is required.", cancellationToken);
-        return AdminMutationResult.ValidationFailure(string.Empty, "Scope name is required.");
-    }
-
-    private async Task<AdminMutationResult> DenyInvalidNameAsync(
-        string name,
-        string? displayName,
-        CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.Create, AuditReasonCode.ValidationFailed, name, displayName ?? name,
-            "Scope name contains invalid characters. Spaces are not allowed.", cancellationToken);
-        return AdminMutationResult.ValidationFailure(string.Empty,
-            "Scope name contains invalid characters. Spaces are not allowed.");
     }
 
     public Task<bool> UpdateBasicsAsync(
@@ -175,21 +147,20 @@ public sealed class ApiScopeEditorService(
         if (!claimType.IsValid)
             return await DenyInvalidClaimTypeAsync(name, cancellationToken);
 
-        ApiScope? entity = await LoadScopeAsync(name, false, cancellationToken);
-        if (entity is null)
-            return await HandleScopeNotFoundAsync(AuditAction.AddClaim, name, cancellationToken);
-
-        if (entity.UserClaims.All(c => c.Type != claimType.Value))
-        {
-            audit.TargetName = name;
-            entity.UserClaims.Add(new ApiScopeClaim { Type = claimType.Value });
-            await configurationDbContext.SaveChangesAsync(cancellationToken);
-
-            await this.audit.SucceededAsync(AuditAction.AddClaim, name, name,
-                $"Added claim '{claimType}' to API Scope '{name}'", cancellationToken);
-        }
-
-        return true;
+        return await ScopeClaimMutationHelper.AddClaimAsync(
+            configurationDbContext,
+            this.audit,
+            audit,
+            name,
+            claimType,
+            ct => LoadScopeAsync(name, false, ct),
+            entity => entity.UserClaims,
+            type => new ApiScopeClaim { Type = type },
+            notFoundDetails: $"API Scope '{name}' was not found.",
+            successDetails: $"Added claim '{claimType}' to API Scope '{name}'",
+            notFoundResult: false,
+            succeededResult: true,
+            cancellationToken);
     }
 
     private async Task<bool> DenyInvalidClaimTypeAsync(string name, CancellationToken cancellationToken)
@@ -208,44 +179,33 @@ public sealed class ApiScopeEditorService(
             audit => RemoveClaimCoreAsync(name.Value, claimType, audit, cancellationToken),
             cancellationToken);
 
-    private async Task<bool> RemoveClaimCoreAsync(string name, ClaimType claimType,
+    private Task<bool> RemoveClaimCoreAsync(string name, ClaimType claimType,
         AuditOperation audit, CancellationToken cancellationToken = default)
     {
-        ApiScope? entity = await LoadScopeAsync(name, false, cancellationToken);
-        ApiScopeClaim? claim = entity?.UserClaims.FirstOrDefault(c => c.Type == claimType.Value);
-        if (entity is null || claim is null)
-            return await DenyClaimNotFoundAsync(name, claimType, cancellationToken);
-
-        audit.TargetName = name;
-
-        entity.UserClaims.Remove(claim);
-        await configurationDbContext.SaveChangesAsync(cancellationToken);
-
-        await this.audit.SucceededAsync(AuditAction.RemoveClaim, name, name,
-            $"Removed claim '{claimType}' from API Scope '{name}'", cancellationToken);
-
-        return true;
+        string notFoundDetails = $"API Scope '{name}' or claim '{claimType}' was not found.";
+        return ScopeClaimMutationHelper.RemoveClaimAsync(
+            configurationDbContext,
+            this.audit,
+            audit,
+            name,
+            claimType,
+            ct => LoadScopeAsync(name, false, ct),
+            entity => entity.UserClaims,
+            entityNotFoundDetails: notFoundDetails,
+            claimNotFoundDetails: notFoundDetails,
+            successDetails: $"Removed claim '{claimType}' from API Scope '{name}'",
+            notFoundResult: false,
+            succeededResult: true,
+            cancellationToken);
     }
 
-    private async Task<bool> DenyClaimNotFoundAsync(string name, ClaimType claimType,
-        CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.RemoveClaim, AuditReasonCode.NotFound, name, name,
-            $"API Scope '{name}' or claim '{claimType}' was not found.", cancellationToken);
-        return false;
-    }
-
-    private async Task<ApiScope?> LoadScopeAsync(string name, bool asNoTracking, CancellationToken cancellationToken)
-    {
-        IQueryable<ApiScope> query = configurationDbContext.ApiScopes
-            .Include(s => s.UserClaims)
-            .AsQueryable();
-
-        if (asNoTracking)
-            query = query.AsNoTracking();
-
-        return await query.FirstOrDefaultAsync(s => s.Name == name, cancellationToken);
-    }
+    private Task<ApiScope?> LoadScopeAsync(string name, bool asNoTracking, CancellationToken cancellationToken) =>
+        ScopeClaimMutationHelper.LoadWithClaimsAsync(
+            configurationDbContext.ApiScopes,
+            s => s.UserClaims,
+            s => s.Name == name,
+            asNoTracking,
+            cancellationToken);
 
     private static ApiScopeEditorModel MapToEditorModel(ApiScope entity)
     {
@@ -260,17 +220,6 @@ public sealed class ApiScopeEditorService(
             ShowInDiscoveryDocument = entity.ShowInDiscoveryDocument,
             Claims = entity.UserClaims.Select(c => c.Type).OrderBy(c => c).ToList()
         };
-    }
-
-    private async Task<AdminMutationResult> DenyNameCollisionAsync(
-        string name,
-        string? displayName,
-        string message,
-        CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.Create, AuditReasonCode.NameCollision, name, displayName ?? name,
-            message, cancellationToken);
-        return AdminMutationResult.ConflictResult(string.Empty, message);
     }
 
     private async Task<bool> HandleScopeNotFoundAsync(AuditAction action, string name,
