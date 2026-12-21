@@ -95,6 +95,11 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
         orders.Property(item => item.EffectiveDateUtc).HasComputedColumnSql("COALESCE([DueUtc], [ReceivedUtc])", stored: true);
         orders.HasIndex(item => new { item.EffectiveDateUtc, item.Status })
             .IncludeProperties(item => new { item.LocationId, item.CapturingRep, item.ReceivedUtc, item.DueUtc });
+        // The Morning Snapshot reads a rep's own sent orders within SentOrderDays (T-7.5.1); covering it avoids table lookups.
+        orders.HasIndex(item => new { item.CapturingRep, item.ReceivedUtc })
+            .IncludeProperties(item => new { item.LocationId, item.Status, item.RejectionReason, item.TakenOn });
+        // Last-call gap resolution checks any order at a Location taken on or after the Call's date regardless of status (T-5.1.5).
+        orders.HasIndex(item => new { item.LocationId, item.TakenOn });
 
         // T-7.1.1: each order's lifecycle steps, append-only. The first step has no earlier status; every later one has.
         var lifecycle = modelBuilder.Entity<OrderLifecycleEvent>();
@@ -229,6 +234,10 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
         calls.HasMany(item => item.CompetitorNotes).WithOne().HasForeignKey(note => note.CallId).OnDelete(DeleteBehavior.Cascade);
         // A Location's last Stock Check is its newest In-person Call with stock entries (T-5.4.1).
         calls.HasIndex(item => new { item.LocationId, item.Channel, item.SavedAt });
+        // Follow-up stock checks link back via FollowUpOf (WI-056); filtering to non-null rows keeps the index small and covering.
+        calls.HasIndex(item => item.FollowUpOf)
+            .HasFilter("[FollowUpOf] IS NOT NULL")
+            .IncludeProperties(item => item.LocationId);
 
         var entries = modelBuilder.Entity<ReceivedCallStockEntry>();
         entries.ToTable("ReceivedCallStockEntries", table => table.HasCheckConstraint("CK_ReceivedCallStockEntries_Entry",

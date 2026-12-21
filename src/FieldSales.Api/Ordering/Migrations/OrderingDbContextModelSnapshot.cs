@@ -347,6 +347,11 @@ namespace FieldSales.Api.Ordering.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("FollowUpOf")
+                        .HasFilter("[FollowUpOf] IS NOT NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("FollowUpOf"), new[] { "LocationId" });
+
                     b.HasIndex("LocationId", "Channel", "SavedAt");
 
                     b.ToTable("ReceivedCalls", null, t =>
@@ -518,9 +523,15 @@ namespace FieldSales.Api.Ordering.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CapturingRep", "ReceivedUtc");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("CapturingRep", "ReceivedUtc"), new[] { "LocationId", "Status", "RejectionReason", "TakenOn" });
+
                     b.HasIndex("EffectiveDateUtc", "Status");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("EffectiveDateUtc", "Status"), new[] { "LocationId", "CapturingRep", "ReceivedUtc", "DueUtc" });
+
+                    b.HasIndex("LocationId", "TakenOn");
 
                     b.HasIndex("Status", "DueUtc");
 
