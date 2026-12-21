@@ -467,7 +467,7 @@ public sealed class OrderEditTests : IDisposable
         using SqliteConnection check = SqliteEngine.Open(tablet.Workspace().UnsentPath);
         using SqliteCommand version = check.CreateCommand();
         version.CommandText = "PRAGMA user_version";
-        Assert.Equal(6L, (long)version.ExecuteScalar()!); // Through formats 4 and 5 to the current format 6 (sent keys).
+        Assert.Equal(7L, (long)version.ExecuteScalar()!); // Through formats 4, 5 and 6 to the current format 7 (told indexes).
         Assert.True(Orders().MarkReadyToSend(building).Succeeded);
         Assert.True(Unsent().Claim(Unsent().Find(building)!, tablet.Clock.GetUtcNow())); // The new table works after the upgrade.
     }
