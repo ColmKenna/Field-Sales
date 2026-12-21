@@ -174,7 +174,7 @@ public class ClientValidationTests : IClassFixture<AdminWebFactory>
 
         await _factory.RunInScopeAsync(async sp =>
         {
-            ClientDetailsService detailsService = sp.GetRequiredService<ClientDetailsService>();
+            IClientAuthenticationService detailsService = sp.GetRequiredService<IClientAuthenticationService>();
 
             var input = new ClientAuthenticationInputModel
             {
@@ -212,7 +212,7 @@ public class ClientValidationTests : IClassFixture<AdminWebFactory>
 
         await _factory.RunInScopeAsync(async sp =>
         {
-            ClientDetailsService service = sp.GetRequiredService<ClientDetailsService>();
+            IClientAuthenticationService service = sp.GetRequiredService<IClientAuthenticationService>();
             AdminMutationResult result = await service.UpdateClientAuthenticationAsync(ClientId.Create(clientId),
                 new ClientAuthenticationInputModel
                 {
@@ -258,7 +258,7 @@ public class ClientValidationTests : IClassFixture<AdminWebFactory>
 
         await _factory.RunInScopeAsync(async sp =>
         {
-            ClientDetailsService service = sp.GetRequiredService<ClientDetailsService>();
+            IClientAuthenticationService service = sp.GetRequiredService<IClientAuthenticationService>();
             var input = new ClientAuthenticationInputModel
             {
                 GrantTypes = new List<string> { new('g', ValidationConstants.MaxGrantTypeLength + 1) },
@@ -324,7 +324,7 @@ public class ClientValidationTests : IClassFixture<AdminWebFactory>
 
         await _factory.RunInScopeAsync(async sp =>
         {
-            ClientDetailsService detailsService = sp.GetRequiredService<ClientDetailsService>();
+            IClientTokenSettingsService detailsService = sp.GetRequiredService<IClientTokenSettingsService>();
 
             var input = new ClientTokenSettingsInputModel
             {

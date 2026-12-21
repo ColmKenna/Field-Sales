@@ -212,7 +212,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
 
         await baseFactory.RunInScopeAsync(async sp =>
         {
-            ClientDetailsService service = sp.GetRequiredService<ClientDetailsService>();
+            IClientSecretsService service = sp.GetRequiredService<IClientSecretsService>();
             ClientSecretsModel? secrets = await service.GetClientSecretsAsync(ClientId.Create(clientId));
             Assert.NotNull(secrets);
             Assert.Single(secrets!.Secrets);
@@ -232,7 +232,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
 
         await baseFactory.RunInScopeAsync(async sp =>
         {
-            ClientDetailsService service = sp.GetRequiredService<ClientDetailsService>();
+            IClientOverviewService service = sp.GetRequiredService<IClientOverviewService>();
             ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
             configDb.Clients.Add(new Client
             {
@@ -269,7 +269,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
 
         await baseFactory.RunInScopeAsync(async sp =>
         {
-            ClientDetailsService service = sp.GetRequiredService<ClientDetailsService>();
+            IClientOverviewService service = sp.GetRequiredService<IClientOverviewService>();
             ClientDetailsModel? stillExists = await service.GetClientDetailsAsync(ClientId.Create(clientId));
             Assert.NotNull(stillExists);
         });

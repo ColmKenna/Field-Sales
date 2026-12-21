@@ -53,7 +53,7 @@ public class ClientSecretClockTests
         var cloned = await create.CloneClientAsync("clock-source", input);
         Assert.True(cloned.Success);
         Assert.NotEqual(created.PlaintextSecret, cloned.PlaintextSecret);
-        var details = services.GetRequiredService<ClientDetailsService>();
+        var details = services.GetRequiredService<IClientSecretsService>();
         var rejected = await details.GenerateClientSecretAsync(ClientId.Create("clock-source"), "expired",
             clock.GetUtcNow().UtcDateTime.AddSeconds(-1));
         Assert.False(rejected.Success);

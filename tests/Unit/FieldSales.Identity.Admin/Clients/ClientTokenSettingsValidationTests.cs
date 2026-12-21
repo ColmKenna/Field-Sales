@@ -9,14 +9,8 @@ namespace FieldSales.Identity.Admin.Tests.Clients;
 [Trait("Category", "Unit")]
 public sealed class ClientTokenSettingsValidationTests
 {
-    private readonly ClientDetailsService service = new(null!, Mock.Of<IAuditWriter>(),
-        Mock.Of<IClientConfigurationValidator>(), TimeProvider.System);
-
-    [Fact]
-    public async Task GetClientAuthentication_EmptyIdNeedsNoLookup()
-    {
-        Assert.Null(await service.GetClientAuthenticationAsync(ClientId.Empty));
-    }
+    private readonly ClientTokenSettingsService service = new(null!, Mock.Of<IAuditWriter>(),
+        Mock.Of<IClientConfigurationValidator>());
 
     [Fact]
     public async Task UpdateTokenSettings_MissingClientAndInputReportsBothErrors()

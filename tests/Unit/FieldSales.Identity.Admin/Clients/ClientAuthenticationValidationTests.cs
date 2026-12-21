@@ -9,11 +9,18 @@ namespace FieldSales.Identity.Admin.Tests.Clients;
 [Trait("Category", "Unit")]
 public sealed class ClientAuthenticationValidationTests
 {
-    private static ClientDetailsService CreateService()
+    private static ClientAuthenticationService CreateService()
     {
         var auditWriter = new Mock<IAuditWriter>();
         var validator = new Mock<IClientConfigurationValidator>();
-        return new ClientDetailsService(null!, auditWriter.Object, validator.Object, TimeProvider.System);
+        return new ClientAuthenticationService(null!, auditWriter.Object, validator.Object);
+    }
+
+    [Fact]
+    public async Task GetClientAuthentication_EmptyIdNeedsNoLookup()
+    {
+        var service = CreateService();
+        Assert.Null(await service.GetClientAuthenticationAsync(ClientId.Empty));
     }
 
     [Fact]
@@ -79,7 +86,8 @@ public sealed class ClientAuthenticationValidationTests
     [Fact]
     public async Task UpdateClientBasicsAsync_InvalidInputs_RecordsExpectedValidationErrors()
     {
-        var service = CreateService();
+        var service = new ClientOverviewService(null!, Mock.Of<IAuditWriter>(),
+            Mock.Of<IClientConfigurationValidator>(), TimeProvider.System);
 
         var emptyResult = await service.UpdateClientBasicsAsync(ClientId.Empty, " ", " ");
         Assert.False(emptyResult.Succeeded);
