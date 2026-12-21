@@ -370,11 +370,10 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
         await configDb.SaveChangesAsync();
 
         var auditWriter = new RecordingAuditWriter();
-        var service = new ClientDetailsService(
+        var service = new ClientPermissionsService(
             configDb,
             auditWriter,
-            new StubClientConfigurationValidator(),
-            TimeProvider.System);
+            new StubClientConfigurationValidator());
 
         AdminMutationResult result = await service.UpdateClientPermissionsAsync(
             ClientId.Create("interactive-no-openid"),
@@ -418,11 +417,10 @@ public class ClientPermissionsServiceTests : IClassFixture<AdminWebFactory>
         await configDb.SaveChangesAsync();
 
         var auditWriter = new RecordingAuditWriter();
-        var service = new ClientDetailsService(
+        var service = new ClientPermissionsService(
             configDb,
             auditWriter,
-            new StubClientConfigurationValidator("Simulated Duende validation failure."),
-            TimeProvider.System);
+            new StubClientConfigurationValidator("Simulated Duende validation failure."));
 
         AdminMutationResult result = await service.UpdateClientPermissionsAsync(
             ClientId.Create("duende-invalid-client"),

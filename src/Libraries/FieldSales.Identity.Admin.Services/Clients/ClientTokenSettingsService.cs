@@ -1,5 +1,7 @@
+using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Mappers;
 using Duende.IdentityServer.Models;
+using Duende.IdentityServer.Validation;
 using FieldSales.Identity.Services.AuditLogs;
 using FieldSales.Identity.Services.Validation;
 using Microsoft.EntityFrameworkCore;
@@ -7,8 +9,16 @@ using Client = Duende.IdentityServer.EntityFramework.Entities.Client;
 
 namespace FieldSales.Identity.Services.Clients;
 
-public sealed partial class ClientDetailsService
+public sealed class ClientTokenSettingsService(
+    ConfigurationDbContext configurationDbContext,
+    IAuditWriter auditWriter,
+    IClientConfigurationValidator clientConfigurationValidator)
+    : IClientTokenSettingsService
 {
+    private readonly CategoryAudit audit = AuditOperation.For(auditWriter, AuditCategory.Client);
+    private readonly IClientConfigurationValidator clientConfigurationValidator = clientConfigurationValidator;
+    private readonly ConfigurationDbContext configurationDbContext = configurationDbContext;
+
     public async Task<ClientTokenSettingsModel?> GetClientTokenSettingsAsync(ClientId clientId,
         CancellationToken cancellationToken = default)
     {
@@ -42,15 +52,15 @@ public sealed partial class ClientDetailsService
 
     public Task<AdminMutationResult> UpdateClientTokenSettingsAsync(ClientId clientId,
         ClientTokenSettingsInputModel input, CancellationToken cancellationToken = default) =>
-        this.audit.RunAsync(
+        audit.RunAsync(
             AuditAction.UpdateTokenSettings,
             clientId.Value,
             clientId.Value,
-            audit => UpdateClientTokenSettingsCoreAsync(clientId.Value, input, audit, cancellationToken),
+            operation => UpdateClientTokenSettingsCoreAsync(clientId.Value, input, operation, cancellationToken),
             cancellationToken);
 
     private async Task<AdminMutationResult> UpdateClientTokenSettingsCoreAsync(string clientId,
-        ClientTokenSettingsInputModel input, AuditOperation audit, CancellationToken cancellationToken = default)
+        ClientTokenSettingsInputModel input, AuditOperation operation, CancellationToken cancellationToken)
     {
         clientId = clientId?.Trim() ?? string.Empty;
         var errors = new ValidationErrorDictionary();
@@ -61,7 +71,8 @@ public sealed partial class ClientDetailsService
             ValidateTokenSettings(input, errors);
 
         if (errors.HasErrors)
-            return await DenyAsync(
+            return await ClientEntityHelper.DenyAsync(
+                audit,
                 AuditAction.UpdateTokenSettings,
                 AuditReasonCode.ValidationFailed,
                 clientId,
@@ -70,10 +81,11 @@ public sealed partial class ClientDetailsService
                 AdminMutationResult.ValidationFailure(errors),
                 cancellationToken);
 
-        Client? client = await LoadCompleteClientAsync(clientId, true, cancellationToken);
-
+        Client? client = await ClientEntityHelper.LoadCompleteClientAsync(
+            configurationDbContext, clientId, true, cancellationToken);
         if (client is null)
-            return await DenyAsync(
+            return await ClientEntityHelper.DenyAsync(
+                audit,
                 AuditAction.UpdateTokenSettings,
                 AuditReasonCode.NotFound,
                 clientId,
@@ -82,24 +94,27 @@ public sealed partial class ClientDetailsService
                 AdminMutationResult.NotFoundResult(),
                 cancellationToken);
 
-        audit.TargetName = client.ClientName ?? clientId;
+        string clientName = client.ClientName ?? clientId;
+        operation.TargetName = clientName;
 
         RefreshTokenSettings refresh = input!.RefreshToken ?? new RefreshTokenSettings();
         Duende.IdentityServer.Models.Client proposed = client.ToModel();
         Propose(proposed, input, refresh);
 
-        string? validationError = await ValidateClientAsync(proposed, cancellationToken);
+        string? validationError = await ClientEntityHelper.ValidateClientAsync(
+            clientConfigurationValidator, proposed, cancellationToken);
         if (validationError is not null)
-            return await DenyAsync(
+            return await ClientEntityHelper.DenyAsync(
+                audit,
                 AuditAction.UpdateTokenSettings,
                 AuditReasonCode.ValidationFailed,
                 clientId,
-                client.ClientName ?? clientId,
+                clientName,
                 "Client token settings validation failed.",
                 AdminMutationResult.ValidationFailure("Input.AccessTokenLifetime", validationError),
                 cancellationToken);
 
-        return await SaveTokenSettingsAsync(clientId, client.ClientName ?? clientId, input, refresh, cancellationToken);
+        return await SaveTokenSettingsAsync(clientId, clientName, input, refresh, cancellationToken);
     }
 
     private async Task<AdminMutationResult> SaveTokenSettingsAsync(string clientId, string clientName,
@@ -112,7 +127,7 @@ public sealed partial class ClientDetailsService
 
         await configurationDbContext.SaveChangesAsync(cancellationToken);
 
-        await this.audit.SucceededAsync(
+        await audit.SucceededAsync(
             AuditAction.UpdateTokenSettings,
             clientId,
             clientName,
@@ -183,7 +198,7 @@ public sealed partial class ClientDetailsService
     }
 
     private static ClientTokenSettingsAuditValue TokenSettingsOf(Client trackedClient) =>
-        new ClientTokenSettingsAuditValue(
+        new(
             TokenLifetime.FromSeconds(trackedClient.AccessTokenLifetime),
             TokenLifetime.FromSeconds(trackedClient.IdentityTokenLifetime),
             trackedClient.RequireConsent,

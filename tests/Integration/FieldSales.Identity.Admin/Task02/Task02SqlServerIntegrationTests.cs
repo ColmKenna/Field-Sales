@@ -285,7 +285,7 @@ public sealed class Task02SqlServerIntegrationTests
             db.Set<ClientProperty>().Add(new ClientProperty
             {
                 ClientId = entityId,
-                Key = ClientDetailsService.DisabledAtPropertyKey,
+                Key = ClientOverviewService.DisabledAtPropertyKey,
                 Value = DateTime.UtcNow.AddDays(-100).ToString("O")
             });
             await db.SaveChangesAsync();
@@ -295,14 +295,14 @@ public sealed class Task02SqlServerIntegrationTests
         var enable = start.Run(async () =>
         {
             await using AsyncServiceScope scope = _factory.Services.CreateAsyncScope();
-            ClientDetailsService service = scope.ServiceProvider.GetRequiredService<ClientDetailsService>();
+            IClientOverviewService service = scope.ServiceProvider.GetRequiredService<IClientOverviewService>();
             await start.ReadyAsync();
             return await service.ToggleClientStatusAsync(ClientId.Create(clientId));
         });
         var delete = start.Run(async () =>
         {
             await using AsyncServiceScope scope = _factory.Services.CreateAsyncScope();
-            ClientDetailsService service = scope.ServiceProvider.GetRequiredService<ClientDetailsService>();
+            IClientOverviewService service = scope.ServiceProvider.GetRequiredService<IClientOverviewService>();
             await start.ReadyAsync();
             return await service.DeleteClientAsync(ClientId.Create(clientId));
         });
@@ -352,7 +352,7 @@ public sealed class Task02SqlServerIntegrationTests
 
         await _factory.RunInScopeAsync(async services =>
         {
-            ClientDetailsService service = services.GetRequiredService<ClientDetailsService>();
+            IClientSecretsService service = services.GetRequiredService<IClientSecretsService>();
             ClientSecretRevokeResult validResult =
                 await service.RevokeClientSecretAsync(ClientId.Create(clientId), validId);
             Assert.False(validResult.Success);
@@ -387,7 +387,7 @@ public sealed class Task02SqlServerIntegrationTests
         Task<ClientSecretRevokeResult>[] attempts = secretIds.Select(secretId => start.Run(async () =>
         {
             await using AsyncServiceScope scope = _factory.Services.CreateAsyncScope();
-            ClientDetailsService service = scope.ServiceProvider.GetRequiredService<ClientDetailsService>();
+            IClientSecretsService service = scope.ServiceProvider.GetRequiredService<IClientSecretsService>();
             await start.ReadyAsync();
             return await service.RevokeClientSecretAsync(ClientId.Create(clientId), secretId);
         })).ToArray();

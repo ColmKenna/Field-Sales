@@ -1,5 +1,7 @@
+using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.EntityFramework.Mappers;
+using Duende.IdentityServer.Validation;
 using FieldSales.Identity.Services.AuditLogs;
 using FieldSales.Identity.Services.Validation;
 using Microsoft.EntityFrameworkCore;
@@ -7,8 +9,19 @@ using Client = Duende.IdentityServer.EntityFramework.Entities.Client;
 
 namespace FieldSales.Identity.Services.Clients;
 
-public sealed partial class ClientDetailsService
+public sealed class ClientAuthenticationService(
+    ConfigurationDbContext configurationDbContext,
+    IAuditWriter auditWriter,
+    IClientConfigurationValidator clientConfigurationValidator)
+    : IClientAuthenticationService
 {
+    private const string GrantTypeAuthorizationCode = Duende.IdentityModel.OidcConstants.GrantTypes.AuthorizationCode;
+    private const string GrantTypeClientCredentials = Duende.IdentityModel.OidcConstants.GrantTypes.ClientCredentials;
+
+    private readonly CategoryAudit audit = AuditOperation.For(auditWriter, AuditCategory.Client);
+    private readonly IClientConfigurationValidator clientConfigurationValidator = clientConfigurationValidator;
+    private readonly ConfigurationDbContext configurationDbContext = configurationDbContext;
+
     public async Task<ClientAuthenticationModel?> GetClientAuthenticationAsync(ClientId clientId,
         CancellationToken cancellationToken = default)
     {
@@ -54,15 +67,15 @@ public sealed partial class ClientDetailsService
 
     public Task<AdminMutationResult> UpdateClientAuthenticationAsync(ClientId clientId,
         ClientAuthenticationInputModel input, CancellationToken cancellationToken = default) =>
-        this.audit.RunAsync(
+        audit.RunAsync(
             AuditAction.UpdateAuthentication,
             clientId.Value,
             clientId.Value,
-            audit => UpdateClientAuthenticationCoreAsync(clientId.Value, input, audit, cancellationToken),
+            operation => UpdateClientAuthenticationCoreAsync(clientId.Value, input, operation, cancellationToken),
             cancellationToken);
 
     private async Task<AdminMutationResult> UpdateClientAuthenticationCoreAsync(string clientId,
-        ClientAuthenticationInputModel input, AuditOperation audit, CancellationToken cancellationToken = default)
+        ClientAuthenticationInputModel input, AuditOperation operation, CancellationToken cancellationToken)
     {
         clientId = clientId?.Trim() ?? string.Empty;
         var errors = new ValidationErrorDictionary();
@@ -75,9 +88,9 @@ public sealed partial class ClientDetailsService
         }
 
         AuthenticationLists lists = ReadAuthenticationLists(input, errors);
-
         if (errors.HasErrors)
-            return await DenyAsync(
+            return await ClientEntityHelper.DenyAsync(
+                audit,
                 AuditAction.UpdateAuthentication,
                 AuditReasonCode.ValidationFailed,
                 clientId,
@@ -86,19 +99,23 @@ public sealed partial class ClientDetailsService
                 AdminMutationResult.ValidationFailure(errors),
                 cancellationToken);
 
-        return await RunSerializableClientMutationAsync(
+        return await ClientEntityHelper.RunSerializableClientMutationAsync(
+            configurationDbContext,
+            audit,
             AuditAction.UpdateAuthentication,
             clientId,
-            audit,
-            () => LoadCompleteClientAsync(clientId, false, cancellationToken),
-            () => DenyMutationOutcome(AdminMutationResult.NotFoundResult(), "Client authentication validation failed."),
+            operation,
+            () => ClientEntityHelper.LoadCompleteClientAsync(configurationDbContext, clientId, false, cancellationToken),
+            () => ClientEntityHelper.DenyMutationOutcome(
+                AdminMutationResult.NotFoundResult(), "Client authentication validation failed."),
             async (client, _) =>
             {
                 Duende.IdentityServer.Models.Client proposed = client.ToModel();
                 Propose(proposed, input, lists);
-                string? validationError = await ValidateClientAsync(proposed, cancellationToken);
+                string? validationError = await ClientEntityHelper.ValidateClientAsync(
+                    clientConfigurationValidator, proposed, cancellationToken);
                 if (validationError is not null)
-                    return DenyMutationOutcome(
+                    return ClientEntityHelper.DenyMutationOutcome(
                         AdminMutationResult.ValidationFailure("Input.GrantTypes", validationError),
                         "Client authentication validation failed.");
 
@@ -110,36 +127,80 @@ public sealed partial class ClientDetailsService
             cancellationToken);
     }
 
-    /// <summary>The lists an admin entered, trimmed and de-duplicated.</summary>
-    private sealed record AuthenticationLists(List<string> GrantTypes, List<string> RedirectUris,
-        List<string> PostLogoutUris, List<string> CorsOrigins);
+    private static (bool HasDrifted, string? DriftDetails) EvaluatePresetDrift(Client entity,
+        List<string> currentGrantTypes)
+    {
+        string? preset = entity.Properties.FirstOrDefault(p => p.Key == ClientCreateService.PresetPropertyKey)?.Value;
+        if (string.IsNullOrWhiteSpace(preset))
+            return (false, null);
+
+        PresetExpectation expected = GetPresetExpectation(preset);
+        List<string> mismatches = CollectPresetMismatches(entity, preset, currentGrantTypes, expected);
+
+        return mismatches.Count > 0 ? (true, string.Join("; ", mismatches)) : (false, null);
+    }
+
+    private readonly record struct PresetExpectation(
+        bool RequirePkce,
+        bool RequireClientSecret,
+        string[] GrantTypes);
+
+    private static PresetExpectation GetPresetExpectation(string preset) => preset switch
+    {
+        "m2m" => new(false, true, [GrantTypeClientCredentials]),
+        "spa-nobff" => new(true, false, [GrantTypeAuthorizationCode]),
+        _ => new(true, true, [GrantTypeAuthorizationCode])
+    };
+
+    private static List<string> CollectPresetMismatches(
+        Client entity,
+        string preset,
+        List<string> currentGrantTypes,
+        PresetExpectation expected)
+    {
+        var mismatches = new List<string>();
+        if (entity.RequirePkce != expected.RequirePkce)
+            mismatches.Add(FormatRequirementMismatch(
+                "PKCE", entity.RequirePkce, expected.RequirePkce, preset, "required", "optional"));
+
+        if (entity.RequireClientSecret != expected.RequireClientSecret)
+            mismatches.Add(FormatRequirementMismatch(
+                "Client secret", entity.RequireClientSecret, expected.RequireClientSecret, preset, "required", "not required"));
+
+        if (!currentGrantTypes.SequenceEqual(expected.GrantTypes, StringComparer.Ordinal))
+            mismatches.Add(
+                $"Grant types are [{string.Join(", ", currentGrantTypes)}], preset '{preset}' expects [{string.Join(", ", expected.GrantTypes)}]");
+
+        return mismatches;
+    }
+
+    private static string FormatRequirementMismatch(
+        string setting,
+        bool actual,
+        bool expected,
+        string preset,
+        string trueLabel,
+        string falseLabel) =>
+        $"{setting} is {(actual ? trueLabel : falseLabel)}, preset '{preset}' expects {(expected ? trueLabel : falseLabel)}";
 
     /// <summary>Tidies the entered lists and records every rule the input breaks.</summary>
-    private static AuthenticationLists ReadAuthenticationLists(ClientAuthenticationInputModel input, ValidationErrorDictionary errors)
+    private static AuthenticationLists ReadAuthenticationLists(ClientAuthenticationInputModel input,
+        ValidationErrorDictionary errors)
     {
         List<string> grantTypes = ReadGrantTypes(input.GrantTypes, errors);
-        List<string> redirectUris = ReadHttpUris(
-            input.RedirectUris,
-            ValidationConstants.MaxClientRedirectUriLength,
+        List<string> redirectUris = ReadHttpUris(input.RedirectUris, ValidationConstants.MaxClientRedirectUriLength,
             "Input.RedirectUris",
-            "Each Redirect URI must be an absolute HTTP or HTTPS URL within the configured length limit.",
-            errors);
-        List<string> postLogoutUris = ReadHttpUris(
-            input.PostLogoutRedirectUris,
-            ValidationConstants.MaxClientPostLogoutRedirectUriLength,
-            "Input.PostLogoutRedirectUris",
+            "Each Redirect URI must be an absolute HTTP or HTTPS URL within the configured length limit.", errors);
+        List<string> postLogoutUris = ReadHttpUris(input.PostLogoutRedirectUris,
+            ValidationConstants.MaxClientPostLogoutRedirectUriLength, "Input.PostLogoutRedirectUris",
             "Each Post-Logout Redirect URI must be an absolute HTTP or HTTPS URL within the configured length limit.",
             errors);
         List<string> corsOrigins = ReadCorsOrigins(input.CorsOrigins, errors);
 
-        ValidateOptionalLogoutUri(
-            input.FrontChannelLogoutUri,
-            "Input.FrontChannelLogoutUri",
+        ValidateOptionalLogoutUri(input.FrontChannelLogoutUri, "Input.FrontChannelLogoutUri",
             "Front-channel logout URI must be an absolute HTTP or HTTPS URL within the configured length limit.",
             errors);
-        ValidateOptionalLogoutUri(
-            input.BackChannelLogoutUri,
-            "Input.BackChannelLogoutUri",
+        ValidateOptionalLogoutUri(input.BackChannelLogoutUri, "Input.BackChannelLogoutUri",
             "Back-channel logout URI must be an absolute HTTP or HTTPS URL within the configured length limit.",
             errors);
 
@@ -193,6 +254,7 @@ public sealed partial class ClientDetailsService
             if (!corsOrigins.Contains(normalizedOrigin, StringComparer.OrdinalIgnoreCase))
                 corsOrigins.Add(normalizedOrigin);
         }
+
         return corsOrigins;
     }
 
@@ -223,17 +285,20 @@ public sealed partial class ClientDetailsService
     {
         client.RequirePkce = input.RequirePkce;
         client.RequireClientSecret = input.RequireClientSecret;
-        ReplaceCollection(client.AllowedGrantTypes, lists.GrantTypes,
+        ClientEntityHelper.ReplaceCollection(client.AllowedGrantTypes, lists.GrantTypes,
             grantType => new ClientGrantType { GrantType = grantType });
-        ReplaceCollection(client.RedirectUris, lists.RedirectUris,
+        ClientEntityHelper.ReplaceCollection(client.RedirectUris, lists.RedirectUris,
             uri => new ClientRedirectUri { RedirectUri = uri });
-        ReplaceCollection(client.PostLogoutRedirectUris, lists.PostLogoutUris,
+        ClientEntityHelper.ReplaceCollection(client.PostLogoutRedirectUris, lists.PostLogoutUris,
             uri => new ClientPostLogoutRedirectUri { PostLogoutRedirectUri = uri });
-        ReplaceCollection(client.AllowedCorsOrigins, lists.CorsOrigins,
+        ClientEntityHelper.ReplaceCollection(client.AllowedCorsOrigins, lists.CorsOrigins,
             origin => new ClientCorsOrigin { Origin = origin });
         client.FrontChannelLogoutUri = input.FrontChannelLogoutUri;
         client.FrontChannelLogoutSessionRequired = input.FrontChannelLogoutSessionRequired;
         client.BackChannelLogoutUri = input.BackChannelLogoutUri;
         client.BackChannelLogoutSessionRequired = input.BackChannelLogoutSessionRequired;
     }
+    /// <summary>The lists an admin entered, trimmed and de-duplicated.</summary>
+    private sealed record AuthenticationLists(List<string> GrantTypes, List<string> RedirectUris,
+        List<string> PostLogoutUris, List<string> CorsOrigins);
 }

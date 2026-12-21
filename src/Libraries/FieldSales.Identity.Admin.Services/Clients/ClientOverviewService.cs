@@ -1,6 +1,8 @@
 using System.Globalization;
+using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.EntityFramework.Mappers;
+using Duende.IdentityServer.Validation;
 using FieldSales.Identity.Services.AuditLogs;
 using FieldSales.Identity.Services.Validation;
 using Microsoft.EntityFrameworkCore;
@@ -8,13 +10,28 @@ using Client = Duende.IdentityServer.EntityFramework.Entities.Client;
 
 namespace FieldSales.Identity.Services.Clients;
 
-public sealed partial class ClientDetailsService
+public sealed class ClientOverviewService(
+    ConfigurationDbContext configurationDbContext,
+    IAuditWriter auditWriter,
+    IClientConfigurationValidator clientConfigurationValidator,
+    TimeProvider timeProvider)
+    : IClientOverviewService
 {
+    public const string DisabledAtPropertyKey = "admin:disabledAt";
+    public const int MinimumDisabledDaysBeforeDelete = 90;
+
+    private const string GrantTypeAuthorizationCode = Duende.IdentityModel.OidcConstants.GrantTypes.AuthorizationCode;
+    private const string GrantTypeClientCredentials = Duende.IdentityModel.OidcConstants.GrantTypes.ClientCredentials;
+    private const string GrantTypeHybrid = "hybrid";
+    private const string GrantTypeImplicit = "implicit";
+    private const string GrantTypeDeviceCode = "urn:ietf:params:oauth:grant-type:device_code";
+
+    private readonly CategoryAudit audit = AuditOperation.For(auditWriter, AuditCategory.Client);
+
     public async Task<ClientDetailsModel?> GetClientDetailsAsync(ClientId clientId,
         CancellationToken cancellationToken = default)
     {
-        if (clientId.IsEmpty)
-            return null;
+        if (clientId.IsEmpty) return null;
 
         Client? client = await configurationDbContext.Clients
             .AsNoTracking()
@@ -27,8 +44,7 @@ public sealed partial class ClientDetailsService
             .Include(c => c.Properties)
             .FirstOrDefaultAsync(c => c.ClientId == clientId.Value, cancellationToken);
 
-        if (client is null)
-            return null;
+        if (client is null) return null;
 
         var grantTypesList = client.AllowedGrantTypes.Select(g => g.GrantType).ToList();
         string grantTypesString = grantTypesList.Count > 0 ? string.Join(", ", grantTypesList) : "None";
@@ -58,24 +74,35 @@ public sealed partial class ClientDetailsService
     }
 
     public Task<bool> ToggleClientStatusAsync(ClientId clientId, CancellationToken cancellationToken = default) =>
-        this.audit.RunAsync(
-            AuditAction.SetEnabled,
-            clientId.Value,
-            clientId.Value,
-            audit => ToggleClientStatusCoreAsync(clientId.Value, audit, cancellationToken),
+        audit.RunAsync(AuditAction.SetEnabled, clientId.Value, clientId.Value,
+            operation => ToggleClientStatusCoreAsync(clientId.Value, operation, cancellationToken), cancellationToken);
+
+    public Task<ClientDeleteResult> DeleteClientAsync(ClientId clientId,
+        CancellationToken cancellationToken = default) =>
+        audit.RunAsync(AuditAction.Delete, clientId.Value, clientId.Value,
+            operation => DeleteClientCoreAsync(clientId.Value, operation, cancellationToken), cancellationToken);
+
+    public Task<AdminMutationResult> UpdateClientBasicsAsync(ClientId clientId, string clientName, string? description,
+        CancellationToken cancellationToken = default) =>
+        audit.RunAsync(AuditAction.UpdateBasics, clientId.Value, clientName ?? clientId.Value,
+            operation => UpdateClientBasicsCoreAsync(clientId.Value, clientName ?? string.Empty, description,
+                operation, cancellationToken),
             cancellationToken);
 
-    private async Task<bool> ToggleClientStatusCoreAsync(string clientId, AuditOperation audit, CancellationToken cancellationToken = default)
+    private async Task<bool> ToggleClientStatusCoreAsync(string clientId, AuditOperation operation,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(clientId))
             return false;
 
         DateTimeOffset now = timeProvider.GetUtcNow();
 
-        return await RunSerializableClientMutationAsync(
+        return await ClientEntityHelper.RunSerializableClientMutationAsync(
+            configurationDbContext,
+            audit,
             AuditAction.SetEnabled,
             clientId,
-            audit,
+            operation,
             () => configurationDbContext.Clients
                 .Include(c => c.Properties)
                 .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken),
@@ -107,20 +134,12 @@ public sealed partial class ClientDetailsService
             cancellationToken);
     }
 
-    public Task<ClientDeleteResult>
-        DeleteClientAsync(ClientId clientId, CancellationToken cancellationToken = default) =>
-        this.audit.RunAsync(
-            AuditAction.Delete,
-            clientId.Value,
-            clientId.Value,
-            audit => DeleteClientCoreAsync(clientId.Value, audit, cancellationToken),
-            cancellationToken);
-
-    private async Task<ClientDeleteResult> DeleteClientCoreAsync(string clientId,
-        AuditOperation audit, CancellationToken cancellationToken = default)
+    private async Task<ClientDeleteResult> DeleteClientCoreAsync(string clientId, AuditOperation operation,
+        CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(clientId))
-            return await DenyAsync(
+            return await ClientEntityHelper.DenyAsync(
+                audit,
                 AuditAction.Delete,
                 AuditReasonCode.NotFound,
                 clientId,
@@ -131,10 +150,12 @@ public sealed partial class ClientDetailsService
 
         DateTimeOffset now = timeProvider.GetUtcNow();
 
-        return await RunSerializableClientMutationAsync(
+        return await ClientEntityHelper.RunSerializableClientMutationAsync(
+            configurationDbContext,
+            audit,
             AuditAction.Delete,
             clientId,
-            audit,
+            operation,
             () => configurationDbContext.Clients
                 .Include(c => c.Properties)
                 .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken),
@@ -165,18 +186,8 @@ public sealed partial class ClientDetailsService
             cancellationToken);
     }
 
-    public Task<AdminMutationResult> UpdateClientBasicsAsync(ClientId clientId, string clientName, string? description,
-        CancellationToken cancellationToken = default) =>
-        this.audit.RunAsync(
-            AuditAction.UpdateBasics,
-            clientId.Value,
-            clientName ?? clientId.Value,
-            audit => UpdateClientBasicsCoreAsync(clientId.Value, clientName ?? string.Empty, description,
-                audit, cancellationToken),
-            cancellationToken);
-
     private async Task<AdminMutationResult> UpdateClientBasicsCoreAsync(string clientId, string clientName,
-        string? description, AuditOperation audit, CancellationToken cancellationToken = default)
+        string? description, AuditOperation operation, CancellationToken cancellationToken)
     {
         clientId = clientId?.Trim() ?? string.Empty;
         string trimmedName = clientName?.Trim() ?? string.Empty;
@@ -184,43 +195,36 @@ public sealed partial class ClientDetailsService
 
         ValidationErrorDictionary errors = ValidateBasicsInput(clientId, trimmedName, trimmedDescription);
         if (errors.HasErrors)
-            return await DenyAsync(
-                AuditAction.UpdateBasics,
-                AuditReasonCode.ValidationFailed,
-                clientId,
-                trimmedName,
-                "Client basics validation failed.",
-                AdminMutationResult.ValidationFailure(errors),
+            return await ClientEntityHelper.DenyAsync(audit, AuditAction.UpdateBasics, AuditReasonCode.ValidationFailed,
+                clientId, trimmedName, "Client basics validation failed.", AdminMutationResult.ValidationFailure(errors),
                 cancellationToken);
 
-        Client? client = await LoadCompleteClientAsync(clientId, true, cancellationToken);
+        Client? client = await ClientEntityHelper.LoadCompleteClientAsync(
+            configurationDbContext, clientId, true, cancellationToken);
         if (client is null)
-            return await DenyAsync(
-                AuditAction.UpdateBasics,
-                AuditReasonCode.NotFound,
-                clientId,
-                trimmedName,
-                $"Client '{clientId}' was not found.",
-                AdminMutationResult.NotFoundResult(),
+            return await ClientEntityHelper.DenyAsync(audit, AuditAction.UpdateBasics, AuditReasonCode.NotFound,
+                clientId, trimmedName, $"Client '{clientId}' was not found.", AdminMutationResult.NotFoundResult(),
                 cancellationToken);
 
-        audit.TargetName = trimmedName;
-
+        operation.TargetName = trimmedName;
         Duende.IdentityServer.Models.Client proposed = client.ToModel();
         proposed.ClientName = trimmedName;
         proposed.Description = trimmedDescription;
-        string? validationError = await ValidateClientAsync(proposed, cancellationToken);
+        string? validationError = await ClientEntityHelper.ValidateClientAsync(
+            clientConfigurationValidator, proposed, cancellationToken);
         if (validationError is not null)
-            return await DenyAsync(
-                AuditAction.UpdateBasics,
-                AuditReasonCode.ValidationFailed,
-                clientId,
-                trimmedName,
-                "Client basics validation failed.",
-                AdminMutationResult.ValidationFailure("Input.ClientName", validationError),
-                cancellationToken);
+            return await ClientEntityHelper.DenyAsync(audit, AuditAction.UpdateBasics, AuditReasonCode.ValidationFailed,
+                clientId, trimmedName, "Client basics validation failed.",
+                AdminMutationResult.ValidationFailure("Input.ClientName", validationError), cancellationToken);
 
-        await PersistBasicsChangesAsync(clientId, trimmedName, trimmedDescription, cancellationToken);
+        Client trackedClient = await configurationDbContext.Clients.FirstAsync(c => c.ClientId == clientId,
+            cancellationToken);
+        trackedClient.ClientName = trimmedName;
+        trackedClient.Description = trimmedDescription;
+        await configurationDbContext.SaveChangesAsync(cancellationToken);
+
+        await audit.SucceededAsync(AuditAction.UpdateBasics, clientId, trimmedName,
+            $"Updated basic settings for client '{trimmedName}'", cancellationToken);
         return AdminMutationResult.Success();
     }
 
@@ -240,17 +244,39 @@ public sealed partial class ClientDetailsService
         return errors;
     }
 
-    private async Task PersistBasicsChangesAsync(string clientId, string trimmedName, string? trimmedDescription,
-        CancellationToken cancellationToken)
+    private static (bool CanDelete, string? BlockReason) EvaluateDeleteEligibility(Client entity, DateTimeOffset utcNow)
     {
-        Client trackedClient = await configurationDbContext.Clients
-            .FirstAsync(c => c.ClientId == clientId, cancellationToken);
-        trackedClient.ClientName = trimmedName;
-        trackedClient.Description = trimmedDescription;
+        if (entity.Enabled) return (false, "Client must be disabled before it can be deleted.");
 
-        await configurationDbContext.SaveChangesAsync(cancellationToken);
+        string? disabledAtValue = entity.Properties.FirstOrDefault(p => p.Key == DisabledAtPropertyKey)?.Value;
+        if (!DateTime.TryParse(disabledAtValue, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind,
+                out DateTime disabledAt))
+            return (false, $"Client must be disabled for at least {MinimumDisabledDaysBeforeDelete} days before it can be deleted.");
 
-        await this.audit.SucceededAsync(AuditAction.UpdateBasics, clientId, trimmedName,
-            $"Updated basic settings for client '{trimmedName}'", cancellationToken);
+        double daysDisabled = (utcNow.UtcDateTime - disabledAt.ToUniversalTime()).TotalDays;
+        return daysDisabled < MinimumDisabledDaysBeforeDelete ? DenyRetentionPeriodBlocked(daysDisabled) : (true, null);
     }
+
+    private static (bool CanDelete, string? BlockReason) DenyRetentionPeriodBlocked(double daysDisabled)
+    {
+        int daysRemaining = MinimumDisabledDaysBeforeDelete - (int)Math.Floor(daysDisabled);
+        return (false,
+            $"Client has been disabled for {(int)Math.Floor(daysDisabled)} day(s). It can be deleted in {daysRemaining} more day(s) (90-day retention rule).");
+    }
+
+    private static string DeriveClientType(Client entity) =>
+        entity.AllowedGrantTypes.Select(g => g.GrantType).FirstOrDefault() switch
+        {
+            null or GrantTypeAuthorizationCode => "SPA with BFF",
+            GrantTypeClientCredentials => "Machine to Machine",
+            GrantTypeHybrid => "Hybrid App",
+            GrantTypeImplicit => "Implicit App",
+            GrantTypeDeviceCode => "Device App",
+            string grantType => Prettify(grantType)
+        };
+
+    private static string Prettify(string grantType) =>
+        string.Join(" ", grantType.Replace('_', ' ')
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select(w => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(w)));
 }

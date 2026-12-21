@@ -1,5 +1,7 @@
+using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.EntityFramework.Mappers;
+using Duende.IdentityServer.Validation;
 using FieldSales.Identity.Services.AuditLogs;
 using FieldSales.Identity.Services.Scopes;
 using FieldSales.Identity.Services.Validation;
@@ -8,8 +10,18 @@ using Client = Duende.IdentityServer.EntityFramework.Entities.Client;
 
 namespace FieldSales.Identity.Services.Clients;
 
-public sealed partial class ClientDetailsService
+public sealed class ClientPermissionsService(
+    ConfigurationDbContext configurationDbContext,
+    IAuditWriter auditWriter,
+    IClientConfigurationValidator clientConfigurationValidator)
+    : IClientPermissionsService
 {
+    private const string GrantTypeClientCredentials = Duende.IdentityModel.OidcConstants.GrantTypes.ClientCredentials;
+
+    private readonly CategoryAudit audit = AuditOperation.For(auditWriter, AuditCategory.Client);
+    private readonly IClientConfigurationValidator clientConfigurationValidator = clientConfigurationValidator;
+    private readonly ConfigurationDbContext configurationDbContext = configurationDbContext;
+
     public async Task<ClientPermissionsModel?> GetClientPermissionsAsync(ClientId clientId,
         CancellationToken cancellationToken = default)
     {
@@ -53,19 +65,21 @@ public sealed partial class ClientDetailsService
 
     public Task<AdminMutationResult> UpdateClientPermissionsAsync(ClientId clientId, ScopeSet allowedScopes,
         CancellationToken cancellationToken = default) =>
-        this.audit.RunAsync(
+        audit.RunAsync(
             AuditAction.UpdatePermissions,
             clientId.Value,
             clientId.Value,
-            audit => UpdateClientPermissionsCoreAsync(clientId.Value, allowedScopes ?? ScopeSet.Empty, audit, cancellationToken),
+            operation => UpdateClientPermissionsCoreAsync(clientId.Value, allowedScopes ?? ScopeSet.Empty, operation,
+                cancellationToken),
             cancellationToken);
 
     private async Task<AdminMutationResult> UpdateClientPermissionsCoreAsync(string clientId, ScopeSet allowedScopes,
-        AuditOperation audit, CancellationToken cancellationToken = default)
+        AuditOperation operation, CancellationToken cancellationToken)
     {
         clientId = clientId?.Trim() ?? string.Empty;
         if (clientId.Length == 0)
-            return await DenyAsync(
+            return await ClientEntityHelper.DenyAsync(
+                audit,
                 AuditAction.UpdatePermissions,
                 AuditReasonCode.ValidationFailed,
                 clientId,
@@ -76,7 +90,8 @@ public sealed partial class ClientDetailsService
 
         IReadOnlyList<string> requestedScopes = allowedScopes.ToValues();
         if (requestedScopes.Any(scope => scope.Length > ValidationConstants.MaxScopeNameLength))
-            return await DenyAsync(
+            return await ClientEntityHelper.DenyAsync(
+                audit,
                 AuditAction.UpdatePermissions,
                 AuditReasonCode.ValidationFailed,
                 clientId,
@@ -87,12 +102,15 @@ public sealed partial class ClientDetailsService
                     $"Scopes cannot exceed {ValidationConstants.MaxScopeNameLength} characters."),
                 cancellationToken);
 
-        return await RunSerializableClientMutationAsync(
+        return await ClientEntityHelper.RunSerializableClientMutationAsync(
+            configurationDbContext,
+            audit,
             AuditAction.UpdatePermissions,
             clientId,
-            audit,
-            () => LoadCompleteClientAsync(clientId, false, cancellationToken),
-            () => DenyMutationOutcome(AdminMutationResult.NotFoundResult(), "Client permissions validation failed."),
+            operation,
+            () => ClientEntityHelper.LoadCompleteClientAsync(configurationDbContext, clientId, false, cancellationToken),
+            () => ClientEntityHelper.DenyMutationOutcome(
+                AdminMutationResult.NotFoundResult(), "Client permissions validation failed."),
             (client, _) => ApplyClientPermissionsUpdateAsync(client, requestedScopes, cancellationToken),
             cancellationToken);
     }
@@ -105,17 +123,19 @@ public sealed partial class ClientDetailsService
         (List<string>? finalScopes, AdminMutationResult? scopeFailure) =
             await ResolveFinalScopesAsync(client, requestedScopes, cancellationToken);
         if (scopeFailure is not null)
-            return DenyMutationOutcome(scopeFailure, "Client permissions validation failed.");
+            return ClientEntityHelper.DenyMutationOutcome(scopeFailure, "Client permissions validation failed.");
 
         Duende.IdentityServer.Models.Client proposed = client.ToModel();
         proposed.AllowedScopes = finalScopes!;
-        string? validationError = await ValidateClientAsync(proposed, cancellationToken);
+        string? validationError = await ClientEntityHelper.ValidateClientAsync(
+            clientConfigurationValidator, proposed, cancellationToken);
         if (validationError is not null)
-            return DenyMutationOutcome(
+            return ClientEntityHelper.DenyMutationOutcome(
                 AdminMutationResult.ValidationFailure("Input.AllowedScopes", validationError),
                 "Client permissions validation failed.");
 
-        ReplaceCollection(client.AllowedScopes, finalScopes!, scope => new ClientScope { Scope = scope });
+        ClientEntityHelper.ReplaceCollection(
+            client.AllowedScopes, finalScopes!, scope => new ClientScope { Scope = scope });
         return SerializableMutationOutcome<AdminMutationResult>.Commit(
             AdminMutationResult.Success(),
             "Updated allowed scopes");
@@ -150,8 +170,14 @@ public sealed partial class ClientDetailsService
                 "The required 'openid' identity resource is not configured."));
 
         List<string> finalScopes = isInteractive
-            ? requestedScopes.Union(new[] { "openid" }, StringComparer.Ordinal).ToList()
+            ? requestedScopes.Union(["openid"], StringComparer.Ordinal).ToList()
             : requestedScopes.Where(scope => !identityScopeSet.Contains(scope)).ToList();
         return (finalScopes, null);
+    }
+
+    private static bool IsInteractiveClient(Client entity)
+    {
+        var grantTypes = entity.AllowedGrantTypes.Select(g => g.GrantType).ToList();
+        return grantTypes.Count == 0 || grantTypes.Any(g => g != GrantTypeClientCredentials);
     }
 }
