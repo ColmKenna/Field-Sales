@@ -20,4 +20,16 @@ public sealed class TabletSnapshotOptions
     /// naming a snapshot older than this is judged against one built for the rep when it arrives. Default 30.</summary>
     [Range(1, 365)]
     public int ServedSnapshotDays { get; set; } = 30;
+
+    /// <summary>Maximum total weighted item count held in the in-memory served snapshot view cache. Default 200,000.</summary>
+    [Range(1, 10_000_000)]
+    public long ServedSnapshotCacheSizeLimit { get; set; } = 200_000;
+
+    /// <summary>Sliding expiration window in minutes for cached served snapshot views. Default 120 (2 hours).</summary>
+    [Range(1, 1440)]
+    public int ServedSnapshotCacheSlidingMinutes { get; set; } = 120;
+
+    /// <summary>Absolute expiration window in hours for cached served snapshot views. Default 24.</summary>
+    [Range(1, 720)]
+    public int ServedSnapshotCacheAbsoluteHours { get; set; } = 24;
 }
