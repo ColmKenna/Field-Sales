@@ -160,11 +160,11 @@ public sealed partial class CoverageApiClient(HttpClient client, IHttpContextAcc
     }
 
     private Task<DirectoryResult<T>> SendAsync<T>(HttpMethod method, string path, object? value, CancellationToken ct) =>
-        ApiHttpHelper.SendAsync(client, contexts, method, path, value is null ? null : JsonContent.Create(value), IsUsable, FailureAsync<T>, ct);
+        StaffApiTransport.SendAsync<T>(client, contexts.HttpContext, method, path,
+            value is null ? null : JsonContent.Create(value), IsUsable, ReadRefusalAsync<T>, ct);
 
-    private static async Task<DirectoryResult<T>> FailureAsync<T>(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<DirectoryResult<T>> ReadRefusalAsync<T>(HttpResponseMessage response, CancellationToken ct)
     {
-        if (!StaffApiTransport.IsRefusal(response.StatusCode)) return new(response.StatusCode);
         var error = await response.Content.ReadFromJsonAsync<CoverageError>(ct);
         return new(response.StatusCode, Error: error?.Error ?? "This change could not be saved.", Field: error?.Field);
     }

@@ -324,6 +324,19 @@ public sealed class DirectoryApiClientTests : IDisposable
     }
 
     [Theory]
+    [InlineData("v1", HttpStatusCode.OK)]
+    [InlineData(null, HttpStatusCode.ServiceUnavailable)]
+    public async Task Should_RequireVersion_When_ReadingADirectoryTypeItem(string? version, HttpStatusCode expected)
+    {
+        var item = new ReferenceListItem(Guid.NewGuid(), "Shop", false, new([]), Version: version);
+        using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, item));
+
+        var result = await Client(handler).TypeItemAsync("location-types", item.Id, default);
+
+        Assert.Equal(expected, result.Status);
+    }
+
+    [Theory]
     [InlineData("valid")] [InlineData("null")] [InlineData("id")] [InlineData("name")] [InlineData("customer")] [InlineData("town")]
     public async Task Should_RejectIncompleteChoices_When_ReadingLocationsForAContact(string kind)
     {
