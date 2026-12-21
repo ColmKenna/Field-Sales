@@ -73,11 +73,11 @@ public sealed class ProductPriceClientTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.NoContent, PriceTierSaveStatus.Saved)]
-    [InlineData(HttpStatusCode.BadRequest, PriceTierSaveStatus.Invalid)]
-    [InlineData(HttpStatusCode.Conflict, PriceTierSaveStatus.Invalid)]
-    [InlineData(HttpStatusCode.ServiceUnavailable, PriceTierSaveStatus.Unavailable)]
-    public async Task Should_SendTheNewNameAndPercentage_When_ChangingTierTerms(HttpStatusCode status, PriceTierSaveStatus expected)
+    [InlineData(HttpStatusCode.NoContent, CatalogueSaveStatus.Saved)]
+    [InlineData(HttpStatusCode.BadRequest, CatalogueSaveStatus.Invalid)]
+    [InlineData(HttpStatusCode.Conflict, CatalogueSaveStatus.Invalid)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, CatalogueSaveStatus.Unavailable)]
+    public async Task Should_SendTheNewNameAndPercentage_When_ChangingTierTerms(HttpStatusCode status, CatalogueSaveStatus expected)
     {
         Guid tier = Guid.NewGuid();
         using ReplyHandler handler = new(async request =>
@@ -105,15 +105,15 @@ public sealed class ProductPriceClientTests
         var result = await client.ChangePriceTierAsync(tier, "Summer", 7.5m, default);
 
         Assert.Equal(expected, result.Status);
-        if (expected == PriceTierSaveStatus.Invalid) Assert.Equal("Choose another name.", Assert.Single(result.Errors!["Name"]));
+        if (expected == CatalogueSaveStatus.Invalid) Assert.Equal("Choose another name.", Assert.Single(result.Errors!["Name"]));
         else Assert.Null(result.Errors);
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.NoContent, PriceTierSaveStatus.Saved)]
-    [InlineData(HttpStatusCode.NotFound, PriceTierSaveStatus.Missing)]
-    [InlineData(HttpStatusCode.Conflict, PriceTierSaveStatus.Unavailable)]
-    public async Task Should_DeleteOnlyTheSelectedProductOverride_When_RemovingATierOverride(HttpStatusCode status, PriceTierSaveStatus expected)
+    [InlineData(HttpStatusCode.NoContent, CatalogueSaveStatus.Saved)]
+    [InlineData(HttpStatusCode.NotFound, CatalogueSaveStatus.Missing)]
+    [InlineData(HttpStatusCode.Conflict, CatalogueSaveStatus.Unavailable)]
+    public async Task Should_DeleteOnlyTheSelectedProductOverride_When_RemovingATierOverride(HttpStatusCode status, CatalogueSaveStatus expected)
     {
         Guid tier = Guid.NewGuid(), product = Guid.NewGuid();
         using ReplyHandler handler = new(request =>
@@ -131,6 +131,40 @@ public sealed class ProductPriceClientTests
 
         Assert.Equal(expected, result.Status);
         Assert.Null(result.Errors);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, CatalogueSaveStatus.Saved)]
+    [InlineData(HttpStatusCode.NotFound, CatalogueSaveStatus.Missing)]
+    [InlineData(HttpStatusCode.BadRequest, CatalogueSaveStatus.Invalid)]
+    [InlineData(HttpStatusCode.Conflict, CatalogueSaveStatus.Invalid)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, CatalogueSaveStatus.Unavailable)]
+    public async Task Should_MapUnitSaveResponses_When_UpdatingProductUnit(HttpStatusCode status, CatalogueSaveStatus expected)
+    {
+        Guid product = Guid.NewGuid();
+        using ReplyHandler handler = new(request =>
+        {
+            Assert.Equal(HttpMethod.Put, request.Method);
+            Assert.Equal($"/catalogue/products/{product}/unit", request.RequestUri!.PathAndQuery);
+            return Task.FromResult(new HttpResponseMessage(status)
+            {
+                Content = status switch
+                {
+                    HttpStatusCode.BadRequest => JsonContent.Create(new
+                        { errors = new Dictionary<string, string[]> { ["Unit"] = ["Change quantity breaks first."] } }),
+                    HttpStatusCode.Conflict => JsonContent.Create(new { field = "", error = "Product changed while saving." }),
+                    _ => null
+                }
+            });
+        });
+        using StaffApiTestHost host = new(handler);
+        CatalogueApiClient client = new(host.Http, host.HttpContextAccessor);
+
+        CatalogueSaveResult result = await client.UpdateProductUnitAsync(product, "kg", 0.5m, 1m, default);
+
+        Assert.Equal(expected, result.Status);
+        if (expected == CatalogueSaveStatus.Invalid) Assert.NotNull(result.FirstError);
+        else Assert.Null(result.Errors);
     }
 
     private sealed class ReplyHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> reply) : HttpMessageHandler

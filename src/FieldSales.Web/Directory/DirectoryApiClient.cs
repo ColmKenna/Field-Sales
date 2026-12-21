@@ -23,25 +23,12 @@ public sealed partial class DirectoryApiClient(HttpClient client, IHttpContextAc
         return result.Success && idOf(result.Value!) != id ? new(HttpStatusCode.ServiceUnavailable) : result;
     }
 
-    private async Task<DirectoryResult<T>> SendAsync<T>(HttpMethod method, string path, HttpContent? content, CancellationToken ct)
-    {
-        using HttpRequestMessage request = new(method, path) { Content = content };
-        if (!await StaffApiTransport.AuthorizeAsync(request, contexts.HttpContext)) return new(HttpStatusCode.Unauthorized);
-        try
-        {
-            using HttpResponseMessage response = await client.SendAsync(request, ct);
-            if (!response.IsSuccessStatusCode) return await FailureAsync<T>(response, ct);
-            T? value = await response.Content.ReadFromJsonAsync<T>(ct);
-            return IsUsable(value) ? new(response.StatusCode, value) : new(HttpStatusCode.ServiceUnavailable);
-        }
-        catch (Exception exception) when (StaffApiTransport.IsOutage(exception, ct) || StaffApiTransport.IsUnreadable(exception))
-        { return new(HttpStatusCode.ServiceUnavailable); }
-    }
+    private Task<DirectoryResult<T>> SendAsync<T>(HttpMethod method, string path, HttpContent? content, CancellationToken ct) =>
+        StaffApiTransport.SendAsync<T>(client, contexts.HttpContext, method, path, content, IsUsable, FailureAsync<T>, ct);
 
     /// <summary>A refusal (400 or 409) carries the API's message; any other failure carries only its status.</summary>
     private static async Task<DirectoryResult<T>> FailureAsync<T>(HttpResponseMessage response, CancellationToken ct)
     {
-        if (!StaffApiTransport.IsRefusal(response.StatusCode)) return new(response.StatusCode);
         var error = await response.Content.ReadFromJsonAsync<ApiError>(ct);
         return new(response.StatusCode, Error: error?.Error ?? "This change could not be saved.",
             Field: error?.Field, RequiresDuplicateConfirmation: error?.RequiresDuplicateConfirmation == true,

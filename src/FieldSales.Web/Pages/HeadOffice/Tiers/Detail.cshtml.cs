@@ -51,9 +51,9 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
         ModelState.KeepOnly(nameof(Terms), nameof(Find));
         Terms ??= new();
         if (!ModelState.IsValid) return await ShowAsync(id, populate: false);
-        PriceTierSaveResult result = await catalogue.ChangePriceTierAsync(id, Terms.Name, Terms.PercentOff, HttpContext.RequestAborted);
+        CatalogueSaveResult result = await catalogue.ChangePriceTierAsync(id, Terms.Name, Terms.PercentOff, HttpContext.RequestAborted);
         if (Failed(result) is { } failure) return failure;
-        if (result.Status == PriceTierSaveStatus.Saved) return RedirectToPage("Detail", new { id });
+        if (result.Status == CatalogueSaveStatus.Saved) return RedirectToPage("Detail", new { id });
         ModelState.AddErrors(result.Errors!, nameof(Terms));
         return await ShowAsync(id, populate: false);
     }
@@ -64,10 +64,10 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
         Override ??= new();
         if (!ModelState.IsValid) return await RefusedAsync(id);
         bool isFixed = Override.Kind == OverrideInput.FixedKind;
-        PriceTierSaveResult result = await catalogue.SetPriceTierOverrideAsync(id, Override.ProductId,
+        CatalogueSaveResult result = await catalogue.SetPriceTierOverrideAsync(id, Override.ProductId,
             isFixed ? null : Override.Value, isFixed ? Override.Value : null, HttpContext.RequestAborted);
         if (Failed(result) is { } failure) return failure;
-        if (result.Status == PriceTierSaveStatus.Saved) return RedirectToPage("Detail", new { id });
+        if (result.Status == CatalogueSaveStatus.Saved) return RedirectToPage("Detail", new { id });
         // Whichever field the API names, the message belongs to the value just entered.
         ModelState.AddErrors(result.Errors!, _ => $"{nameof(Override)}.{nameof(OverrideInput.Value)}");
         return await RefusedAsync(id);
@@ -76,9 +76,9 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
     public async Task<IActionResult> OnPostRemoveAsync(Guid id, Guid productId)
     {
         ModelState.KeepOnly(nameof(Find));
-        PriceTierSaveResult result = await catalogue.RemovePriceTierOverrideAsync(id, productId, HttpContext.RequestAborted);
+        CatalogueSaveResult result = await catalogue.RemovePriceTierOverrideAsync(id, productId, HttpContext.RequestAborted);
         // An override already removed elsewhere leaves the page as wanted.
-        if (result.Status is PriceTierSaveStatus.Saved or PriceTierSaveStatus.Missing) return RedirectToPage("Detail", new { id });
+        if (result.Status is CatalogueSaveStatus.Saved or CatalogueSaveStatus.Missing) return RedirectToPage("Detail", new { id });
         return StatusCode(StatusCodes.Status503ServiceUnavailable);
     }
 
@@ -88,11 +88,11 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
         return ShowAsync(id, populate: true);
     }
 
-    private IActionResult? Failed(PriceTierSaveResult result) => result.Status switch
+    private IActionResult? Failed(CatalogueSaveResult result) => result.Status switch
     {
-        PriceTierSaveStatus.Missing => NotFound(),
-        PriceTierSaveStatus.Invalid when result.Errors is not null => null,
-        PriceTierSaveStatus.Saved => null,
+        CatalogueSaveStatus.Missing => NotFound(),
+        CatalogueSaveStatus.Invalid when result.Errors is not null => null,
+        CatalogueSaveStatus.Saved => null,
         _ => StatusCode(StatusCodes.Status503ServiceUnavailable)
     };
 

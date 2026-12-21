@@ -20,11 +20,11 @@ public sealed partial class CatalogueApiClient
     }
 
     /// <summary>Replaces the customer's tiers with <paramref name="tierIds"/>.</summary>
-    public async Task<PriceTierSaveResult> SaveCustomerTiersAsync(Guid customerId, IReadOnlyList<Guid> tierIds,
+    public async Task<CatalogueSaveResult> SaveCustomerTiersAsync(Guid customerId, IReadOnlyList<Guid> tierIds,
         CancellationToken cancellationToken)
     {
         using HttpResponseMessage response = await SendAsync(HttpMethod.Put, $"{CustomersPricingPath}/{customerId}/tiers",
             new SetCustomerTiersRequest(tierIds), cancellationToken);
-        return await SavedAsync(response, cancellationToken);
+        return await ReadSaveResultAsync(response, cancellationToken);
     }
 }

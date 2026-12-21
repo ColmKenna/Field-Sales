@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using FieldSales.Web.ReferenceData;
+using FieldSales.Web.Security;
 
 namespace FieldSales.Web.Catalogue;
 
@@ -30,8 +32,8 @@ public sealed partial class CatalogueApiClient
         RetirementPreview preview => preview is { StockedLocations: >= 0, RecentOrders: >= 0, OpenOrders: >= 0, WindowDays: > 0 }
             && !string.IsNullOrWhiteSpace(preview.PreviewProof),
         CategoryDetails details => ValidCategoryDetails(details),
-        FieldSales.ReferenceData.ReferenceListViewModel list => ValidReferenceList(list),
-        FieldSales.ReferenceData.ReferenceListItem item => ValidReferenceItem(item),
+        FieldSales.ReferenceData.ReferenceListViewModel list => ReferenceDataReplyValidator.ValidReferenceList(list),
+        FieldSales.ReferenceData.ReferenceListItem item => ReferenceDataReplyValidator.ValidReferenceItem(item),
         PriceTierDetails tier => ValidPriceTier(tier),
         IReadOnlyList<PriceTierListItem> tiers => ValidPriceTiers(tiers),
         CustomerTiersDetails held => ValidCustomerTiers(held),
@@ -69,12 +71,6 @@ public sealed partial class CatalogueApiClient
     private static bool ValidCategoryDetails(CategoryDetails details) =>
         details.Category is not null && details.Category.Name is not null
         && details.Breadcrumb is not null && details.Children is not null && details.Products is not null;
-
-    private static bool ValidReferenceList(FieldSales.ReferenceData.ReferenceListViewModel list) =>
-        list.Items is not null && list.SelectedList is not null && list.AvailableLists is not null;
-
-    private static bool ValidReferenceItem(FieldSales.ReferenceData.ReferenceListItem item) =>
-        item.Name is not null && item.Usage is not null;
 
     private static bool ValidPriceTier(PriceTierDetails tier) =>
         tier.Name is not null && tier.Overrides is not null && PriceTierShapes.IsKnown(tier.Shape)
@@ -136,6 +132,18 @@ public sealed partial class CatalogueApiClient
         catch (NotSupportedException) { return default; }
         catch (HttpRequestException) { return default; }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return default; }
+    }
+
+    internal static async Task<CatalogueSaveResult> ReadSaveResultAsync(
+        HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.IsSuccessStatusCode) return new(CatalogueSaveStatus.Saved);
+        if (response.StatusCode == HttpStatusCode.NotFound) return new(CatalogueSaveStatus.Missing);
+        if (StaffApiTransport.IsRefusal(response.StatusCode))
+            return await ReadErrorsAsync(response, cancellationToken) is { } errors
+                ? new(CatalogueSaveStatus.Invalid, errors)
+                : new(CatalogueSaveStatus.Unavailable);
+        return new(CatalogueSaveStatus.Unavailable);
     }
 
     private static async Task<IReadOnlyDictionary<string, string[]>?> ReadErrorsAsync(

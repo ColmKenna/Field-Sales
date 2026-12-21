@@ -10,9 +10,6 @@ public sealed record RenameCategoryResult(RenameCategoryStatus Status, CategoryI
 public enum CreateProductStatus { Created, Invalid, Unavailable }
 public sealed record CreateProductResult(CreateProductStatus Status, ProductItem? Product = null,
     IReadOnlyDictionary<string, string[]>? Errors = null);
-public enum UpdateProductUnitStatus { Saved, Invalid, Missing, Unavailable }
-public sealed record UpdateProductUnitResult(UpdateProductUnitStatus Status,
-    IReadOnlyDictionary<string, string[]>? Errors = null);
 public enum AddProductBasePriceStatus { Created, Invalid, Missing, Unavailable }
 public sealed record AddProductBasePriceResult(AddProductBasePriceStatus Status,
     IReadOnlyDictionary<string, string[]>? Errors = null);
@@ -88,12 +85,7 @@ public sealed partial class CatalogueApiClient(HttpClient client, IHttpContextAc
             ProductItem? body = await ReadBodyAsync<ProductItem>(response, cancellationToken);
             return body is null ? new(CreateProductStatus.Unavailable) : new(CreateProductStatus.Created, body);
         }
-        if (response.StatusCode == HttpStatusCode.BadRequest)
-        {
-            var errors = await ReadErrorsAsync(response, cancellationToken);
-            return errors is null ? new(CreateProductStatus.Unavailable) : new(CreateProductStatus.Invalid, Errors: errors);
-        }
-        if (response.StatusCode == HttpStatusCode.Conflict)
+        if (StaffApiTransport.IsRefusal(response.StatusCode))
         {
             var errors = await ReadErrorsAsync(response, cancellationToken);
             return errors is null ? new(CreateProductStatus.Unavailable) : new(CreateProductStatus.Invalid, Errors: errors);
@@ -101,19 +93,12 @@ public sealed partial class CatalogueApiClient(HttpClient client, IHttpContextAc
         return new(CreateProductStatus.Unavailable);
     }
 
-    public async Task<UpdateProductUnitResult> UpdateProductUnitAsync(Guid id, string unit,
+    public async Task<CatalogueSaveResult> UpdateProductUnitAsync(Guid id, string unit,
         decimal? quantityStep, decimal? minimumQuantity, CancellationToken cancellationToken)
     {
         using HttpResponseMessage response = await SendAsync(HttpMethod.Put, $"/catalogue/products/{id}/unit",
             new { Unit = unit, QuantityStep = quantityStep, MinimumQuantity = minimumQuantity }, cancellationToken);
-        if (response.IsSuccessStatusCode) return new(UpdateProductUnitStatus.Saved);
-        if (response.StatusCode == HttpStatusCode.NotFound) return new(UpdateProductUnitStatus.Missing);
-        if (response.StatusCode == HttpStatusCode.BadRequest)
-        {
-            var errors = await ReadErrorsAsync(response, cancellationToken);
-            return errors is null ? new(UpdateProductUnitStatus.Unavailable) : new(UpdateProductUnitStatus.Invalid, errors);
-        }
-        return new(UpdateProductUnitStatus.Unavailable);
+        return await ReadSaveResultAsync(response, cancellationToken);
     }
 
     public async Task<AddProductBasePriceResult> AddProductBasePriceAsync(Guid id, decimal? basePrice,
@@ -124,12 +109,7 @@ public sealed partial class CatalogueApiClient(HttpClient client, IHttpContextAc
             new { BasePrice = basePrice, EffectiveFrom = effectiveFrom }, cancellationToken);
         if (response.StatusCode == HttpStatusCode.Created) return new(AddProductBasePriceStatus.Created);
         if (response.StatusCode == HttpStatusCode.NotFound) return new(AddProductBasePriceStatus.Missing);
-        if (response.StatusCode == HttpStatusCode.BadRequest)
-        {
-            var errors = await ReadErrorsAsync(response, cancellationToken);
-            return errors is null ? new(AddProductBasePriceStatus.Unavailable) : new(AddProductBasePriceStatus.Invalid, errors);
-        }
-        if (response.StatusCode == HttpStatusCode.Conflict)
+        if (StaffApiTransport.IsRefusal(response.StatusCode))
         {
             var errors = await ReadErrorsAsync(response, cancellationToken);
             return errors is null ? new(AddProductBasePriceStatus.Unavailable) : new(AddProductBasePriceStatus.Invalid, errors);

@@ -60,13 +60,13 @@ public sealed class IndexModel(CatalogueApiClient catalogue, DirectoryApiClient 
         var result = await catalogue.RetireReferenceAsync(ListKey, Id.Value, Action, HttpContext.RequestAborted);
         return await SaveResultAsync(result, string.Empty);
     }
-    private async Task<IActionResult> SaveResultAsync(ReferenceSaveResult result, string field)
+    private async Task<IActionResult> SaveResultAsync(CatalogueSaveResult result, string field)
     {
-        if (result.Status == ReferenceSaveStatus.Saved)
+        if (result.Status == CatalogueSaveStatus.Saved)
             return RedirectToPage(new { ListKey, ShowArchived });
-        if (result.Status == ReferenceSaveStatus.Missing) return NotFound();
-        if (result.Status == ReferenceSaveStatus.Unavailable) return StatusCode(503);
-        ModelState.AddModelError(field, result.Error ?? "This change could not be saved. Reload before continuing.");
+        if (result.Status == CatalogueSaveStatus.Missing) return NotFound();
+        if (result.Status == CatalogueSaveStatus.Unavailable) return StatusCode(503);
+        ModelState.AddModelError(field, result.FirstError ?? "This change could not be saved. Reload before continuing.");
         return await ShowAsync();
     }
     private async Task<IActionResult> ShowAsync()

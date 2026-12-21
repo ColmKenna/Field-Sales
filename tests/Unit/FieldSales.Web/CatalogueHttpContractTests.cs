@@ -66,6 +66,9 @@ public sealed class CatalogueHttpContractTests
 
     [Theory]
     [InlineData("""{"items":[],"availableLists":[],"selectedList":{"key":"brands","singularLabel":"Brand","pluralLabel":"Brands","requiredUsageSources":[]}}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"items":[{"name":"Tea","usage":{"counts":[]}}],"availableLists":[],"selectedList":{"key":"brands","singularLabel":"Brand","pluralLabel":"Brands","requiredUsageSources":[]}}""", CatalogueReadStatus.Found)]
+    [InlineData("""{"items":[null],"availableLists":[],"selectedList":{"key":"brands","singularLabel":"Brand","pluralLabel":"Brands","requiredUsageSources":[]}}""", CatalogueReadStatus.Unavailable)]
+    [InlineData("""{"items":[{"name":"Tea"}],"availableLists":[],"selectedList":{"key":"brands","singularLabel":"Brand","pluralLabel":"Brands","requiredUsageSources":[]}}""", CatalogueReadStatus.Unavailable)]
     [InlineData("""{"items":[],"selectedList":{"key":"brands","singularLabel":"Brand","pluralLabel":"Brands","requiredUsageSources":[]}}""", CatalogueReadStatus.Unavailable)]
     [InlineData("""{"items":null,"availableLists":[],"selectedList":{"key":"brands","singularLabel":"Brand","pluralLabel":"Brands","requiredUsageSources":[]}}""", CatalogueReadStatus.Unavailable)]
     [InlineData("""{"items":[],"availableLists":[],"selectedList":null}""", CatalogueReadStatus.Unavailable)]
@@ -289,7 +292,7 @@ public sealed class CatalogueHttpContractTests
             (await client.AddProductBasePriceAsync(Guid.NewGuid(), 1m, new(2026, 1, 1), CancellationToken.None)).Status);
         Assert.Equal(CreateProductStatus.Unavailable,
             (await client.CreateProductAsync("code", "name", Guid.NewGuid(), 1m, CancellationToken.None)).Status);
-        Assert.Equal(ReferenceSaveStatus.Unavailable,
+        Assert.Equal(CatalogueSaveStatus.Unavailable,
             (await client.SaveReferenceNameAsync("brands", null, "name", CancellationToken.None)).Status);
     }
 
