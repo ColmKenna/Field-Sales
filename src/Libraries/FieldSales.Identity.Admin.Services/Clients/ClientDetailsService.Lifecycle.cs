@@ -1,5 +1,3 @@
-using FieldSales.Identity.Services.Persistence;
-using System.Data;
 using System.Globalization;
 using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.EntityFramework.Mappers;
@@ -72,58 +70,41 @@ public sealed partial class ClientDetailsService
         if (string.IsNullOrWhiteSpace(clientId))
             return false;
 
-        string targetName = clientId;
-
         DateTimeOffset now = timeProvider.GetUtcNow();
-        audit.TargetName = targetName;
 
-        var (found, enabled) = await IdentityTransactions.RunAsync(configurationDbContext, IsolationLevel.Serializable, async transaction =>
-        {
-            Client? client = await configurationDbContext.Clients
+        return await RunSerializableClientMutationAsync(
+            AuditAction.SetEnabled,
+            clientId,
+            audit,
+            () => configurationDbContext.Clients
                 .Include(c => c.Properties)
-                .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken);
-            if (client is null)
+                .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken),
+            () => SerializableMutationOutcome<bool>.Deny(
+                false,
+                AuditReasonCode.NotFound,
+                $"Client '{clientId}' was not found."),
+            (client, _) =>
             {
-                await transaction.RollbackAsync(cancellationToken);
-                return (Found: false, Enabled: false);
-            }
+                client.Enabled = !client.Enabled;
 
-            targetName = client.ClientName ?? clientId;
-            audit.TargetName = targetName;
-            client.Enabled = !client.Enabled;
-
-            ClientProperty? disabledAtProperty =
-                client.Properties.FirstOrDefault(p => p.Key == DisabledAtPropertyKey);
-            if (client.Enabled)
-            {
-                if (disabledAtProperty is not null) client.Properties.Remove(disabledAtProperty);
-            }
-            else if (disabledAtProperty is null)
-                client.Properties.Add(new ClientProperty
+                ClientProperty? disabledAtProperty =
+                    client.Properties.FirstOrDefault(p => p.Key == DisabledAtPropertyKey);
+                if (client.Enabled)
                 {
-                    Key = DisabledAtPropertyKey,
-                    Value = now.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)
-                });
+                    if (disabledAtProperty is not null) client.Properties.Remove(disabledAtProperty);
+                }
+                else if (disabledAtProperty is null)
+                    client.Properties.Add(new ClientProperty
+                    {
+                        Key = DisabledAtPropertyKey,
+                        Value = now.UtcDateTime.ToString("O", CultureInfo.InvariantCulture)
+                    });
 
-            await configurationDbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return (Found: true, Enabled: client.Enabled);
-        }, cancellationToken);
-
-        if (!found)
-            return await DenyToggleStatusNotFoundAsync(clientId, cancellationToken);
-
-        await this.audit.SucceededAsync(AuditAction.SetEnabled, clientId, targetName,
-            $"Client status changed to {(enabled ? "Enabled" : "Disabled")}", cancellationToken);
-
-        return true;
-    }
-
-    private async Task<bool> DenyToggleStatusNotFoundAsync(string clientId, CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.SetEnabled, AuditReasonCode.NotFound, clientId, clientId,
-            $"Client '{clientId}' was not found.", cancellationToken);
-        return false;
+                return Task.FromResult(SerializableMutationOutcome<bool>.Commit(
+                    true,
+                    $"Client status changed to {(client.Enabled ? "Enabled" : "Disabled")}"));
+            },
+            cancellationToken);
     }
 
     public Task<ClientDeleteResult>
@@ -139,70 +120,49 @@ public sealed partial class ClientDetailsService
         AuditOperation audit, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(clientId))
-            return await DenyDeleteClientNotFoundAsync(clientId, cancellationToken);
-
-        string clientName = clientId;
-
-        audit.TargetName = clientName;
+            return await DenyAsync(
+                AuditAction.Delete,
+                AuditReasonCode.NotFound,
+                clientId,
+                clientId,
+                "Client not found.",
+                ClientDeleteResult.Failed("Client not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound),
+                cancellationToken);
 
         DateTimeOffset now = timeProvider.GetUtcNow();
-        audit.TargetName = clientName;
 
-        var outcome = await IdentityTransactions.RunAsync(configurationDbContext, IsolationLevel.Serializable, async transaction =>
-        {
-            Client? client = await configurationDbContext.Clients
+        return await RunSerializableClientMutationAsync(
+            AuditAction.Delete,
+            clientId,
+            audit,
+            () => configurationDbContext.Clients
                 .Include(c => c.Properties)
-                .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken);
-            if (client is null)
+                .FirstOrDefaultAsync(c => c.ClientId == clientId, cancellationToken),
+            () => SerializableMutationOutcome<ClientDeleteResult>.Deny(
+                ClientDeleteResult.Failed("Client not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound),
+                AuditReasonCode.NotFound,
+                "Client not found."),
+            (client, targetName) =>
             {
-                await transaction.RollbackAsync(cancellationToken);
-                return ClientDeleteResult.Failed(
-                    "Client not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
-            }
+                (bool canDelete, string? deleteBlockReason) = EvaluateDeleteEligibility(client, now);
+                if (!canDelete)
+                {
+                    AuditReasonCode reasonCode = client.Enabled
+                        ? AuditReasonCode.ClientEnabled
+                        : AuditReasonCode.RetentionPeriod;
 
-            clientName = client.ClientName ?? client.ClientId;
+                    return Task.FromResult(SerializableMutationOutcome<ClientDeleteResult>.Deny(
+                        ClientDeleteResult.Failed(deleteBlockReason!, reasonCode),
+                        reasonCode,
+                        deleteBlockReason!));
+                }
 
-            audit.TargetName = clientName;
-            (bool canDelete, string? deleteBlockReason) = EvaluateDeleteEligibility(client, now);
-            if (!canDelete)
-            {
-                AuditReasonCode reasonCode = client.Enabled
-                    ? AuditReasonCode.ClientEnabled
-                    : AuditReasonCode.RetentionPeriod;
-
-                await transaction.RollbackAsync(cancellationToken);
-                return ClientDeleteResult.Failed(deleteBlockReason!, reasonCode);
-            }
-
-            configurationDbContext.Clients.Remove(client);
-            await configurationDbContext.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            return ClientDeleteResult.Succeeded();
-        }, cancellationToken);
-
-        if (!outcome.Success)
-            return await DenyDeleteClientFailedAsync(clientId, clientName, outcome, cancellationToken);
-
-        await this.audit.SucceededAsync(AuditAction.Delete, clientId, clientName,
-            $"Deleted client '{clientName}'", cancellationToken);
-
-        return outcome;
-    }
-
-    private async Task<ClientDeleteResult> DenyDeleteClientNotFoundAsync(string clientId, CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.Delete, AuditReasonCode.NotFound, clientId, clientId,
-            "Client not found.", cancellationToken);
-        return ClientDeleteResult.Failed(
-            "Client not found.", AuditReasonCode.NotFound, AdminMutationStatus.NotFound);
-    }
-
-    private async Task<ClientDeleteResult> DenyDeleteClientFailedAsync(
-        string clientId, string clientName, ClientDeleteResult outcome, CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.Delete, AuditReasonCode.From(outcome.ReasonCode), clientId, clientName,
-            outcome.ErrorMessage!, cancellationToken);
-        return outcome;
+                configurationDbContext.Clients.Remove(client);
+                return Task.FromResult(SerializableMutationOutcome<ClientDeleteResult>.Commit(
+                    ClientDeleteResult.Succeeded(),
+                    $"Deleted client '{targetName}'"));
+            },
+            cancellationToken);
     }
 
     public Task<AdminMutationResult> UpdateClientBasicsAsync(ClientId clientId, string clientName, string? description,
@@ -224,11 +184,25 @@ public sealed partial class ClientDetailsService
 
         ValidationErrorDictionary errors = ValidateBasicsInput(clientId, trimmedName, trimmedDescription);
         if (errors.HasErrors)
-            return await DenyBasicsValidationFailureAsync(clientId, trimmedName, errors, cancellationToken);
+            return await DenyAsync(
+                AuditAction.UpdateBasics,
+                AuditReasonCode.ValidationFailed,
+                clientId,
+                trimmedName,
+                "Client basics validation failed.",
+                AdminMutationResult.ValidationFailure(errors),
+                cancellationToken);
 
         Client? client = await LoadCompleteClientAsync(clientId, true, cancellationToken);
         if (client is null)
-            return await DenyBasicsClientNotFoundAsync(clientId, trimmedName, cancellationToken);
+            return await DenyAsync(
+                AuditAction.UpdateBasics,
+                AuditReasonCode.NotFound,
+                clientId,
+                trimmedName,
+                $"Client '{clientId}' was not found.",
+                AdminMutationResult.NotFoundResult(),
+                cancellationToken);
 
         audit.TargetName = trimmedName;
 
@@ -237,7 +211,14 @@ public sealed partial class ClientDetailsService
         proposed.Description = trimmedDescription;
         string? validationError = await ValidateClientAsync(proposed, cancellationToken);
         if (validationError is not null)
-            return await DenyBasicsInvalidConfigurationAsync(clientId, trimmedName, validationError, cancellationToken);
+            return await DenyAsync(
+                AuditAction.UpdateBasics,
+                AuditReasonCode.ValidationFailed,
+                clientId,
+                trimmedName,
+                "Client basics validation failed.",
+                AdminMutationResult.ValidationFailure("Input.ClientName", validationError),
+                cancellationToken);
 
         await PersistBasicsChangesAsync(clientId, trimmedName, trimmedDescription, cancellationToken);
         return AdminMutationResult.Success();
@@ -271,29 +252,5 @@ public sealed partial class ClientDetailsService
 
         await this.audit.SucceededAsync(AuditAction.UpdateBasics, clientId, trimmedName,
             $"Updated basic settings for client '{trimmedName}'", cancellationToken);
-    }
-
-    private async Task<AdminMutationResult> DenyBasicsValidationFailureAsync(
-        string clientId, string trimmedName, ValidationErrorDictionary errors, CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.UpdateBasics, AuditReasonCode.ValidationFailed, clientId, trimmedName,
-            "Client basics validation failed.", cancellationToken);
-        return AdminMutationResult.ValidationFailure(errors);
-    }
-
-    private async Task<AdminMutationResult> DenyBasicsClientNotFoundAsync(
-        string clientId, string trimmedName, CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.UpdateBasics, AuditReasonCode.NotFound, clientId, trimmedName,
-            $"Client '{clientId}' was not found.", cancellationToken);
-        return AdminMutationResult.NotFoundResult();
-    }
-
-    private async Task<AdminMutationResult> DenyBasicsInvalidConfigurationAsync(
-        string clientId, string trimmedName, string validationError, CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.UpdateBasics, AuditReasonCode.ValidationFailed, clientId, trimmedName,
-            "Client basics validation failed.", cancellationToken);
-        return AdminMutationResult.ValidationFailure("Input.ClientName", validationError);
     }
 }
