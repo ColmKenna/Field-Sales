@@ -1,4 +1,3 @@
-using FieldSales.Catalogue.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Api.Catalogue;

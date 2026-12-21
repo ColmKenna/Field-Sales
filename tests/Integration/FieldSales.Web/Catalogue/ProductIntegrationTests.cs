@@ -1,32 +1,14 @@
 extern alias CatalogueApi;
 
-using System.IdentityModel.Tokens.Jwt;
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Claims;
-using System.Text;
 using System.Text.RegularExpressions;
-using FieldSales.StaffAccess;
-using FieldSales.Web.Catalogue;
 using FieldSales.Web.Data;
 using FieldSales.Web.Security;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Logging;
-using Microsoft.IdentityModel.Protocols;
-using Microsoft.IdentityModel.Protocols.OpenIdConnect;
-using Microsoft.IdentityModel.Tokens;
-using Testcontainers.MsSql;
 using CatalogueDbContext = CatalogueApi::FieldSales.Api.Catalogue.CatalogueDbContext;
-using CategoryTree = CatalogueApi::FieldSales.Api.Catalogue.CategoryTree;
-using Category = CatalogueApi::FieldSales.Api.Catalogue.Category;
 
 namespace FieldSales.Web.Tests;
 

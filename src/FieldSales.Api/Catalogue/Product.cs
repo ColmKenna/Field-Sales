@@ -1,4 +1,3 @@
-using FieldSales.Catalogue.Contracts;
 using FieldSales.Quantities;
 
 namespace FieldSales.Api.Catalogue;

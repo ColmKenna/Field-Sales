@@ -1,5 +1,4 @@
 using FieldSales.Pricing;
-using FieldSales.Tablet.Core;
 
 namespace FieldSales.Tablet.Core.Tests;
 

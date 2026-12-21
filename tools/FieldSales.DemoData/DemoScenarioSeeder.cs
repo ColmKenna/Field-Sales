@@ -3,7 +3,6 @@ using FieldSales.Api.Coverage;
 using FieldSales.Api.Directory;
 using FieldSales.Directory.Contracts;
 using FieldSales.Quantities;
-using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.DemoData;
 

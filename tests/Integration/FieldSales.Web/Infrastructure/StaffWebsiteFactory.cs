@@ -1,7 +1,4 @@
-using System.Collections.Concurrent;
 using System.Security.Claims;
-using System.Net;
-using System.Net.Http.Json;
 using FieldSales.StaffAccess;
 using FieldSales.Web.Data;
 using Microsoft.AspNetCore.Authentication;

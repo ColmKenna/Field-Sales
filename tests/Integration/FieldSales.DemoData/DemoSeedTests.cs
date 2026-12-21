@@ -1,6 +1,5 @@
 using FieldSales.Api.Catalogue;
 using FieldSales.Api.Directory;
-using FieldSales.DemoData;
 using FieldSales.Identity.Data;
 using FieldSales.StaffAccess;
 using Microsoft.AspNetCore.Identity;

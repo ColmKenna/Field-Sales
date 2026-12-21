@@ -1,4 +1,3 @@
-using FieldSales.Directory.Contracts;
 using FieldSales.Web.Directory;
 using Microsoft.AspNetCore.Mvc;
 

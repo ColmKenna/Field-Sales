@@ -1,7 +1,6 @@
 using FieldSales.Calls.Contracts;
 using FieldSales.Catalogue.Contracts;
 using FieldSales.Ordering.Contracts;
-using FieldSales.Snapshot.Contracts;
 using FieldSales.Tablet.Components.Pages;
 using FieldSales.Tablet.Core;
 

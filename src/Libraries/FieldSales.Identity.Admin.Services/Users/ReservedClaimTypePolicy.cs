@@ -5,7 +5,7 @@ using Microsoft.Extensions.Options;
 namespace FieldSales.Identity.Services.Users;
 
 /// <summary>
-///     Decides which claim types an administrator may create through the Users &rarr; Claims editor.
+///     Decides which claim types an administrator may create through the Users → Claims editor.
 /// </summary>
 /// <remarks>
 ///     <para>

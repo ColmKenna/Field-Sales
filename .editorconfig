@@ -99,3 +99,5 @@ dotnet_diagnostic.CA1873.severity = warning
 # Target any file inside a 'Migrations' or 'Generated' folder, anywhere in the project
 [**/{Migrations,Generated}/**.cs]
 generated_code = true
+dotnet_diagnostic.IDE0005.severity = none
+dotnet_diagnostic.IDE0161.severity = none

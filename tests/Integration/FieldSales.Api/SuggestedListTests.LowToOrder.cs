@@ -1,6 +1,5 @@
 using FieldSales.Api.Ordering;
 using FieldSales.Calls.Contracts;
-using FieldSales.Ordering.Contracts;
 using FieldSales.Tablet.Core;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;

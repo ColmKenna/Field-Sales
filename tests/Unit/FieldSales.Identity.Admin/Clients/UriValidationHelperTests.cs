@@ -1,5 +1,4 @@
 using FieldSales.Identity.Services.Validation;
-using Xunit;
 
 namespace FieldSales.Identity.Admin.Tests.Clients;
 

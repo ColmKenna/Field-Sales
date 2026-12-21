@@ -1,7 +1,6 @@
 using FieldSales.Identity.Data;
 using FieldSales.StaffAccess;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.DemoData;
 

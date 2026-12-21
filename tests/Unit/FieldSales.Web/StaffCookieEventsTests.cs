@@ -1,6 +1,5 @@
 using System.Net;
 using System.Security.Claims;
-using System.Text;
 using FieldSales.StaffAccess;
 using FieldSales.Web.Security;
 using Microsoft.AspNetCore.Authentication;

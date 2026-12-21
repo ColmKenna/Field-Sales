@@ -3,7 +3,6 @@ extern alias CatalogueApi;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.RegularExpressions;
-using FieldSales.StaffAccess;
 using FieldSales.Web.Data;
 using FieldSales.Web.Security;
 using FieldSales.Tablet.Core;

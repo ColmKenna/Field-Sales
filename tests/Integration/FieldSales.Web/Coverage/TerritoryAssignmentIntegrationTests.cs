@@ -1,21 +1,15 @@
 extern alias CatalogueApi;
 
-using System.Collections.Concurrent;
 using System.Data;
-using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using FieldSales.Directory.Contracts;
 using FieldSales.ReferenceData;
 using FieldSales.StaffAccess;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.DependencyInjection.Extensions;
 using DirectoryDbContext = CatalogueApi::FieldSales.Api.Directory.DirectoryDbContext;
-using RepReportingLine = CatalogueApi::FieldSales.Api.Coverage.RepReportingLine;
 using TerritoryAssignment = CatalogueApi::FieldSales.Api.Coverage.TerritoryAssignment;
-using AssignmentHistory = CatalogueApi::FieldSales.Api.Coverage.AssignmentHistory;
 
 namespace FieldSales.Web.Tests;
 

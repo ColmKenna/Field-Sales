@@ -3,7 +3,6 @@ using System.Text.Json;
 using FieldSales.Api.Catalogue;
 using FieldSales.Calls.Contracts;
 using FieldSales.Directory.Contracts;
-using FieldSales.Ordering.Contracts;
 using FieldSales.Snapshot.Contracts;
 using FieldSales.Tablet.Core;
 

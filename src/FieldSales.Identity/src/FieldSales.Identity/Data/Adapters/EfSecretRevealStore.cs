@@ -1,14 +1,12 @@
 using FieldSales.Identity.Services.Persistence;
 using System.Data;
 using FieldSales.Identity.Services.SecretReveals;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Storage;
 
 namespace FieldSales.Identity.Data.Adapters;
 
 /// <summary>
-///     EF-backed <see cref=\"ISecretRevealStore" /> adapter against <see cref=\"ApplicationDbContext\" />.
+///     EF-backed <see cref="ISecretRevealStore" /> adapter against <see cref="ApplicationDbContext" />.
 ///     Owns every SQL-Server-specific concern moved out of the (now host-agnostic) library service:
 ///     digest-collision detection on insert, and locked, serializable-isolation match-and-consume.
 /// </summary>

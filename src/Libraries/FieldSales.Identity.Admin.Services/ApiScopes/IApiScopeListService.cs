@@ -9,11 +9,10 @@ public interface IApiScopeListService
     ///     Returns a filtered, paged list of API scopes ordered by scope name, including
     ///     how many distinct clients currently reference each scope.
     /// </summary>
-    /// <param name="filter">
-    ///     Optional case-insensitive substring matched against scope name or display name.
-    ///     A null or whitespace-only value returns all API scopes.
+    /// <param name="query">
+    ///     Filter (optional case-insensitive substring matched against scope name or display name)
+    ///     and pagination settings (page number and page size).
     /// </param>
-    /// <param name="pagination">Pagination settings (page number and page size).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     Task<ListResult<ApiScopeListItem>> GetApiScopesAsync(
         ListQuery query,
