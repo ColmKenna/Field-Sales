@@ -21,12 +21,12 @@ public sealed record UnsentView(UnsentItem Item, string LocationName, TabletOrde
             if (Item.Kind == UnsentKind.Call) return UnsentSection.ReadyToSend;
             if (Item.Kind == UnsentKind.Order)
             {
-                using JsonDocument body = JsonDocument.Parse(Item.Json);
-                if (body.RootElement.TryGetProperty("state", out JsonElement state) && state.ValueKind == JsonValueKind.String)
+                return UnsentPayloadState.ReadOrderState(Item.Json) switch
                 {
-                    if (state.ValueEquals(nameof(OrderState.ReadyToSend))) return UnsentSection.ReadyToSend;
-                    if (state.ValueEquals(nameof(OrderState.InProgress))) return UnsentSection.InProgress;
-                }
+                    OrderState.ReadyToSend => UnsentSection.ReadyToSend,
+                    OrderState.InProgress => UnsentSection.InProgress,
+                    _ => UnsentSection.Other
+                };
             }
             return UnsentSection.Other;
         }
@@ -52,48 +52,53 @@ public sealed partial class UnsentStore
     // Shop names are looked up in one batch under the snapshot store's gate: taken once here, or already held by the caller.
     public IReadOnlyList<UnsentView> ReadViews() => ReadViews(gateHeld: false);
 
+    private readonly record struct ParsedUnsentItem(UnsentItem Item, Guid? LocationId, string? Channel);
+
     private IReadOnlyList<UnsentView> ReadViews(bool gateHeld)
     {
         if (!File.Exists(workspace.UnsentPath)) return [];
         SnapshotStore? snapshot = File.Exists(workspace.SnapshotPath) ? new(workspace) : null;
         IReadOnlySet<Guid> productIds = snapshot?.ReadProductIds() ?? new HashSet<Guid>();
-        UnsentItem[] items = Read().OrderBy(item => item.SavedUtc).ThenBy(item => item.Id).ToArray();
-        HashSet<Guid> locationIds = [];
-        (UnsentItem Item, Guid? LocationId, string? Channel)[] parsed = new (UnsentItem, Guid?, string?)[items.Length];
-        for (int i = 0; i < items.Length; i++)
+        UnsentItem[] items = [.. Read().OrderBy(item => item.SavedUtc).ThenBy(item => item.Id)];
+        ParsedUnsentItem[] parsed = Array.ConvertAll(items, ExtractMetadata);
+        HashSet<Guid> locationIds = [.. parsed.Where(entry => entry.LocationId.HasValue).Select(entry => entry.LocationId!.Value)];
+        IReadOnlyDictionary<Guid, string>? locationNames = ReadLocationNames(snapshot, locationIds, gateHeld);
+        return Array.ConvertAll(parsed, entry => MaterializeView(entry, locationNames, productIds));
+    }
+
+    private static ParsedUnsentItem ExtractMetadata(UnsentItem item)
+    {
+        using JsonDocument body = JsonDocument.Parse(item.Json);
+        JsonElement root = body.RootElement;
+        Guid? locationId = root.TryGetProperty("locationId", out JsonElement shop) && shop.ValueKind == JsonValueKind.String
+            && shop.TryGetGuid(out Guid id) ? id : null;
+        string? channel = item.Kind == UnsentKind.Call && root.TryGetProperty("channel", out JsonElement value)
+            && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        // A recorded Call names its channel as the rep reads it; an older body keeps whatever it held.
+        if (Enum.TryParse(channel, out CallChannel recorded)) channel = CallContract.Label(recorded);
+        return new(item, locationId, channel);
+    }
+
+    private static IReadOnlyDictionary<Guid, string>? ReadLocationNames(
+        SnapshotStore? snapshot, HashSet<Guid> locationIds, bool gateHeld) =>
+        snapshot is null || locationIds.Count == 0 ? null
+        : gateHeld ? snapshot.ReadLocationNamesHeld(locationIds)
+        : snapshot.ReadLocationNames(locationIds);
+
+    private static UnsentView MaterializeView(
+        ParsedUnsentItem parsed, IReadOnlyDictionary<Guid, string>? locationNames, IReadOnlySet<Guid> productIds)
+    {
+        string location = parsed.LocationId is Guid known && locationNames is not null
+            && locationNames.TryGetValue(known, out string? name)
+            ? name
+            : "Shop details unavailable";
+        TabletOrder? order = OrderStore.Parse(parsed.Item);
+        if (order is not null && order.Lines.Any(line => line is null || line.Price is null)) order = null;
+        return new(parsed.Item, location, order, parsed.Channel)
         {
-            UnsentItem item = items[i];
-            using JsonDocument body = JsonDocument.Parse(item.Json);
-            JsonElement root = body.RootElement;
-            Guid? locationId = root.TryGetProperty("locationId", out JsonElement shop) && shop.ValueKind == JsonValueKind.String
-                && shop.TryGetGuid(out Guid id) ? id : null;
-            if (locationId is Guid known) locationIds.Add(known);
-            string? channel = item.Kind == UnsentKind.Call && root.TryGetProperty("channel", out JsonElement value)
-                && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-            // A recorded Call names its channel as the rep reads it; an older body keeps whatever it held.
-            if (Enum.TryParse(channel, out CallChannel recorded)) channel = CallContract.Label(recorded);
-            parsed[i] = (item, locationId, channel);
-        }
-        IReadOnlyDictionary<Guid, string>? locationNames = snapshot is null || locationIds.Count == 0
-            ? null
-            : gateHeld ? snapshot.ReadLocationNamesHeld(locationIds) : snapshot.ReadLocationNames(locationIds);
-        UnsentView[] views = new UnsentView[parsed.Length];
-        for (int i = 0; i < parsed.Length; i++)
-        {
-            var (item, locationId, channel) = parsed[i];
-            string location = locationId is Guid known && locationNames is not null
-                && locationNames.TryGetValue(known, out string? name)
-                ? name
-                : "Shop details unavailable";
-            TabletOrder? order = OrderStore.Parse(item);
-            if (order is not null && order.Lines.Any(line => line is null || line.Price is null)) order = null;
-            views[i] = new UnsentView(item, location, order, channel)
-            {
-                LocationId = locationId,
-                MissingProductIds = order?.Lines.Where(line => !productIds.Contains(line.ProductId))
-                    .Select(line => line.ProductId).ToHashSet() ?? []
-            };
-        }
-        return views;
+            LocationId = parsed.LocationId,
+            MissingProductIds = order?.Lines.Where(line => !productIds.Contains(line.ProductId))
+                .Select(line => line.ProductId).ToHashSet() ?? []
+        };
     }
 }

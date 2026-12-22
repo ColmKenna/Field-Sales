@@ -246,15 +246,6 @@ public sealed class WorkUploader(RepWorkspace workspace, HttpClient http, TimePr
         }
     }
 
-    private static bool IsReadyToSend(UnsentItem item)
-    {
-        try
-        {
-            using JsonDocument body = JsonDocument.Parse(item.Json);
-            return body.RootElement.ValueKind == JsonValueKind.Object
-                && body.RootElement.TryGetProperty("state", out JsonElement state) && state.ValueKind == JsonValueKind.String
-                && state.ValueEquals(nameof(OrderState.ReadyToSend));
-        }
-        catch (JsonException) { return false; }
-    }
+    private static bool IsReadyToSend(UnsentItem item) =>
+        UnsentPayloadState.TryReadOrderState(item.Json, out OrderState? state) && state == OrderState.ReadyToSend;
 }

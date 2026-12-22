@@ -71,16 +71,12 @@ public sealed partial class UnsentStore(RepWorkspace workspace)
             using SqliteCommand version = connection.CreateCommand();
             version.CommandText = "PRAGMA user_version";
             // Older formats step up one at a time, keeping every item; a new database gets the whole schema at once.
-            if ((long)version.ExecuteScalar()! == 1)
-                SqliteEngine.EnsureSchema(connection, 2, "", upgradeFromPrevious: SentTable);
-            if ((long)version.ExecuteScalar()! == 2)
-                SqliteEngine.EnsureSchema(connection, 3, "", upgradeFromPrevious: FaultTable);
-            if ((long)version.ExecuteScalar()! == 3)
-                SqliteEngine.EnsureSchema(connection, 4, "", upgradeFromPrevious: ClaimTable);
-            if ((long)version.ExecuteScalar()! == 4)
-                SqliteEngine.EnsureSchema(connection, 5, "", upgradeFromPrevious: ToldTable);
-            if ((long)version.ExecuteScalar()! == 5)
-                SqliteEngine.EnsureSchema(connection, 6, "", upgradeFromPrevious: SentKeys, backfill: KeySent);
+            long current = (long)version.ExecuteScalar()!;
+            if (current == 1) { SqliteEngine.EnsureSchema(connection, 2, "", upgradeFromPrevious: SentTable); current = 2; }
+            if (current == 2) { SqliteEngine.EnsureSchema(connection, 3, "", upgradeFromPrevious: FaultTable); current = 3; }
+            if (current == 3) { SqliteEngine.EnsureSchema(connection, 4, "", upgradeFromPrevious: ClaimTable); current = 4; }
+            if (current == 4) { SqliteEngine.EnsureSchema(connection, 5, "", upgradeFromPrevious: ToldTable); current = 5; }
+            if (current == 5) { SqliteEngine.EnsureSchema(connection, 6, "", upgradeFromPrevious: SentKeys, backfill: KeySent); current = 6; }
             SqliteEngine.EnsureSchema(connection, SchemaVersion, Schema, upgradeFromPrevious: ToldIndexes);
             return connection;
         }
@@ -148,10 +144,9 @@ public sealed partial class UnsentStore(RepWorkspace workspace)
             if (item.Rejection is not null) { attention++; continue; }
             if (item.Kind == UnsentKind.Call) { ready++; continue; }
             if (item.Kind != UnsentKind.Order) continue;
-            using JsonDocument body = JsonDocument.Parse(item.Json);
-            if (!body.RootElement.TryGetProperty("state", out JsonElement state) || state.ValueKind != JsonValueKind.String) continue;
-            if (state.ValueEquals(nameof(OrderState.InProgress))) inProgress++;
-            else if (state.ValueEquals(nameof(OrderState.ReadyToSend))) ready++;
+            OrderState? state = UnsentPayloadState.ReadOrderState(item.Json);
+            if (state == OrderState.InProgress) inProgress++;
+            else if (state == OrderState.ReadyToSend) ready++;
         }
         return new(total, inProgress, ready, attention);
     }
