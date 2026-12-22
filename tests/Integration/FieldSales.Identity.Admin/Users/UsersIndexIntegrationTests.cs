@@ -270,7 +270,12 @@ public class UsersIndexIntegrationTests : IDisposable
 
         IElement? nextControl = document.QuerySelector("[data-pagination='next']");
         Assert.NotNull(nextControl);
-        Assert.Contains("disabled", nextControl!.ClassList);
+        Assert.Equal("BUTTON", nextControl!.TagName);
+        Assert.Equal("button", nextControl.GetAttribute("type"));
+        Assert.True(nextControl.HasAttribute("disabled"));
+        Assert.False(nextControl.HasAttribute("aria-disabled"));
+        Assert.Equal("Next page", nextControl.GetAttribute("aria-label"));
+        Assert.Contains("disabled", nextControl.ClassList);
     }
 
     [Fact]
@@ -294,6 +299,15 @@ public class UsersIndexIntegrationTests : IDisposable
 
         HttpResponseMessage response = await client.GetAsync("/Admin/Users?Filter=admin&PageNumber=1");
         IDocument document = await GetDocumentAsync(response);
+
+        IElement? previousControl = document.QuerySelector("[data-pagination='previous']");
+        Assert.NotNull(previousControl);
+        Assert.Equal("BUTTON", previousControl!.TagName);
+        Assert.Equal("button", previousControl.GetAttribute("type"));
+        Assert.True(previousControl.HasAttribute("disabled"));
+        Assert.False(previousControl.HasAttribute("aria-disabled"));
+        Assert.Equal("Previous page", previousControl.GetAttribute("aria-label"));
+        Assert.Contains("disabled", previousControl.ClassList);
 
         IElement? nextLink = document.QuerySelector("[data-pagination='next']");
         Assert.NotNull(nextLink);

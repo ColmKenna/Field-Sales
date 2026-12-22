@@ -792,12 +792,14 @@ ck-responsive-col.actions-cell {
     height: 34px;
     border: 1px solid var(--control-border);
     border-radius: 8px;
+    background: transparent;
     color: #3a4149;
     text-decoration: none;
+    font-family: inherit;
     font-size: 1rem;
 }
 
-.pagination-btn:hover,
+.pagination-btn:not(.disabled):hover,
 .pagination-btn:focus-visible {
     background: #f5f6f8;
 }
