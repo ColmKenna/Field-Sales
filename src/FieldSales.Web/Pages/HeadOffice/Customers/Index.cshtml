@@ -2,16 +2,53 @@
 @model FieldSales.Web.Pages.HeadOffice.Customers.IndexModel
 @{ ViewData["Title"] = "Customers"; }
 <p><a asp-page="/HeadOffice/Index">Back to head office</a></p>
-<h1>Customers</h1>
-<p><a asp-page="Create">Create customer</a></p>
-@if (Model.Customers.Count == 0) { <p>No customers yet.</p> }
+<div class="product-list-heading">
+    <h1>Customers</h1>
+    <a class="button" asp-page="Create">Create customer</a>
+</div>
+<form method="get" class="product-search-form">
+    <div class="product-search-field">
+        <label asp-for="Query">Search customers</label>
+        <input asp-for="Query" type="search" placeholder="Customer name" />
+    </div>
+    <button type="submit" class="button">Search</button>
+    @if (!string.IsNullOrEmpty(Model.Query))
+    {
+        <a asp-page="Index">Clear search</a>
+    }
+</form>
+<p role="status">@Model.Results.TotalCount @(Model.Results.TotalCount == 1 ? "customer" : "customers")</p>
+@if (Model.Customers.Count == 0)
+{
+    @if (Model.Results.TotalCount > 0)
+    {
+        <p>No customers on this page.</p>
+    }
+    else
+    {
+        <p>@(string.IsNullOrEmpty(Model.Query) ? "No customers yet." : "No customers match this search.")</p>
+    }
+}
 else
 {
-    <ul class="geography-list">
+    <ul class="geography-list" aria-label="Customers">
         @foreach (var customer in Model.Customers)
         {
             <li><a asp-page="Detail" asp-route-id="@customer.Id">@customer.Name</a>
                 <span>@customer.LocationCount @(customer.LocationCount == 1 ? "location" : "locations")</span></li>
         }
     </ul>
+}
+@if (Model.HasPrevious || Model.HasNext)
+{
+    <nav class="pagination" aria-label="Customer pages">
+        @if (Model.HasPrevious)
+        {
+            <a asp-all-route-data="Model.RouteFor(Model.Results.Page - 1)">Previous</a>
+        }
+        @if (Model.HasNext)
+        {
+            <a asp-all-route-data="Model.RouteFor(Model.Results.Page + 1)">Next</a>
+        }
+    </nav>
 }

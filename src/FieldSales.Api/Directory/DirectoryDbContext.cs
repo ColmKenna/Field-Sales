@@ -54,6 +54,7 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
         customers.Property(item => item.Id).ValueGeneratedNever();
         customers.Property(item => item.Name).HasMaxLength(CustomerDirectoryFields.MaximumNameLength).IsRequired();
         customers.Property(item => item.Version).IsRowVersion();
+        customers.HasIndex(item => new { item.Name, item.Id });
         customers.HasMany(item => item.Locations).WithOne().HasForeignKey(item => item.CustomerId).OnDelete(DeleteBehavior.Restrict);
         customers.Navigation(item => item.Locations).HasField("_locations").UsePropertyAccessMode(PropertyAccessMode.Field);
 

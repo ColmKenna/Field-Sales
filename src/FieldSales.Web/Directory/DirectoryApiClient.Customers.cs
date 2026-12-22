@@ -7,6 +7,19 @@ public sealed partial class DirectoryApiClient
     public Task<DirectoryResult<CustomerSummary[]>> CustomersAsync(CancellationToken ct) =>
         GetAsync<CustomerSummary[]>("/directory/customers", ct);
 
+    public Task<DirectoryResult<CustomerSearchResponse>> SearchCustomersAsync(string? query,
+        int? page = null, int? pageSize = null, CancellationToken ct = default)
+    {
+        List<string> filters = [];
+        if (!string.IsNullOrEmpty(query)) filters.Add("q=" + Uri.EscapeDataString(query));
+        if (page is int pageNumber) filters.Add("page=" + pageNumber);
+        if (pageSize is int limit) filters.Add("pageSize=" + limit);
+        string path = filters.Count == 0
+            ? "/directory/customers/search"
+            : "/directory/customers/search?" + string.Join('&', filters);
+        return GetAsync<CustomerSearchResponse>(path, ct);
+    }
+
     public Task<DirectoryResult<CustomerDetails>> CustomerAsync(Guid id, CancellationToken ct) =>
         ExpectingAsync(GetAsync<CustomerDetails>($"/directory/customers/{id}", ct), id, customer => customer.Id);
 

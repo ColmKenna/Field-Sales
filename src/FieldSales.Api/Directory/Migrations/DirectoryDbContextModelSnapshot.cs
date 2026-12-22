@@ -353,6 +353,8 @@ namespace FieldSales.Api.Directory.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Name", "Id");
+
                     b.ToTable("Customers", (string)null);
                 });
 

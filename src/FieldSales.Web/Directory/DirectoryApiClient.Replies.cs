@@ -20,6 +20,7 @@ public sealed partial class DirectoryApiClient
         ReferenceListViewModel list => ReferenceDataReplyValidator.ValidReferenceList(list, requireVersion: true),
         ReferenceListItem item => ReferenceDataReplyValidator.ValidReferenceItem(item, requireVersion: true),
         CustomerSummary[] customers => ValidCustomers(customers),
+        CustomerSearchResponse search => ValidCustomerSearch(search),
         CustomerDetails customer => ValidCustomer(customer),
         LocationDetails location => ValidLocation(location),
         ContactChoice[] contacts => contacts.All(ValidContact),
@@ -41,8 +42,12 @@ public sealed partial class DirectoryApiClient
         && page.Items.All(item => item is not null && item.Name is not null && item.Version is not null && item.Usage is not null)
         && page.Path.All(item => item is not null && item.Name is not null);
 
-    private static bool ValidCustomers(CustomerSummary[] customers) =>
+    private static bool ValidCustomers(IReadOnlyList<CustomerSummary> customers) =>
         customers.All(item => item is not null && item.Name is not null && item.LocationCount >= 1);
+
+    private static bool ValidCustomerSearch(CustomerSearchResponse search) =>
+        search.Items is not null && search.TotalCount >= 0 && search.Page >= 1 && search.PageSize >= 1
+        && ValidCustomers(search.Items);
 
     private static bool ValidCustomer(CustomerDetails customer) => customer.Name is not null && customer.Version is not null
         && customer.Locations is { Count: > 0 } && customer.Locations.All(item => item is not null && item.Name is not null
