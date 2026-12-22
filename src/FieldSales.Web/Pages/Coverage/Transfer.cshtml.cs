@@ -125,17 +125,24 @@ public sealed class TransferModel(CoverageApiClient coverage, IDataProtectionPro
     private async Task<IActionResult?> LoadAsync()
     {
         if (!ModelState.IsValid || string.IsNullOrWhiteSpace(RepSubject)) return BadRequest("Review the transfer context again.");
+        LocationChangeContext? entry = null;
         if (LocationEntry is not null)
         {
-            var entry = LocationChangeContext.Read(protection, User, LocationEntry);
+            entry = LocationChangeContext.Read(protection, User, LocationEntry);
             if (entry is null || !entry.IsTransfer || !Pull || PullAssignmentId != entry.SourceAssignmentId || RepSubject != entry.OwnerSubject)
                 return BadRequest("Return to the Location and review this transfer again.");
-            var context = await coverage.LocationActionsAsync(entry.LocationId, HttpContext.RequestAborted);
+        }
+        var contextRead = entry is not null ? coverage.LocationActionsAsync(entry.LocationId, HttpContext.RequestAborted) : null;
+        var reviewRead = coverage.TransferReviewAsync(RepSubject, HttpContext.RequestAborted);
+        await Task.WhenAll(reviewRead, (Task?)contextRead ?? Task.CompletedTask);
+        if (entry is not null)
+        {
+            var context = await contextRead!;
             if (!context.Success) return context.FailureResult();
             if (!entry.Matches(context.Value!)) return StatusCode(409, "Coverage changed. Return to the Location and review it again.");
             ReturnLocationId = entry.LocationId; ReturnLocationName = context.Value!.Location.Name;
         }
-        var result = await coverage.TransferReviewAsync(RepSubject, HttpContext.RequestAborted);
+        var result = await reviewRead;
         if (!result.Success) return result.FailureResult();
         Review = result.Value!;
         if (Pull && Receiver is null) return BadRequest("Choose an active receiving rep whose assignments you can manage.");

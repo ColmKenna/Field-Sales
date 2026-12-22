@@ -98,16 +98,21 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
 
     private async Task<IActionResult> ShowAsync(Guid id, bool populate)
     {
-        var read = await catalogue.ReadPriceTierAsync(id, HttpContext.RequestAborted);
+        Find = Find?.Trim();
+        var tierRead = catalogue.ReadPriceTierAsync(id, HttpContext.RequestAborted);
+        var searchRead = !string.IsNullOrEmpty(Find)
+            ? catalogue.SearchProductsAsync(Find, null, null,
+                page: 1, pageSize: MaximumMatches, includeChoices: false,
+                cancellationToken: HttpContext.RequestAborted)
+            : null;
+        await Task.WhenAll(tierRead, (Task?)searchRead ?? Task.CompletedTask);
+        var read = await tierRead;
         if (!read.Found) return read.FailureResult();
         Tier = read.Value!;
         if (populate) Terms = new() { Name = Tier.Name, PercentOff = Tier.PercentOff };
-        Find = Find?.Trim();
-        if (!string.IsNullOrEmpty(Find))
+        if (searchRead is not null)
         {
-            var search = await catalogue.SearchProductsAsync(Find, null, null,
-                page: 1, pageSize: MaximumMatches, includeChoices: false,
-                cancellationToken: HttpContext.RequestAborted);
+            var search = await searchRead;
             if (!search.Found) return search.FailureResult();
             MatchCount = search.Value!.TotalCount;
             Matches = search.Value.Items;

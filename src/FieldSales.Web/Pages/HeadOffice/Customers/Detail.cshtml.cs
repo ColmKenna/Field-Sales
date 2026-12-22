@@ -47,17 +47,25 @@ public sealed class DetailModel(DirectoryApiClient directory, CatalogueApiClient
         }
     }
 
+    /// <summary>The customer and its tiers don't depend on each other, and when tiers are already ticked the sample can be read
+    /// in the same batch; failures are still reported customer-first and missing tiers leave pricing blank.</summary>
     private async Task<IActionResult> ShowAsync(Guid id, bool ticked)
     {
-        var customer = await directory.CustomerAsync(id, HttpContext.RequestAborted);
+        var customerRead = directory.CustomerAsync(id, HttpContext.RequestAborted);
+        var tiersRead = catalogue.ReadCustomerTiersAsync(id, HttpContext.RequestAborted);
+        var sampleRead = ticked ? catalogue.CustomerPriceSampleAsync(id, TierIds, Find, HttpContext.RequestAborted) : null;
+        await Task.WhenAll(customerRead, tiersRead, (Task?)sampleRead ?? Task.CompletedTask);
+        var customer = await customerRead;
         if (!customer.Success) return customer.FailureResult();
         Customer = customer.Value!;
         // Pricing is one section of the record: if it can't be read, the section says so and the rest still shows.
-        var tiers = await catalogue.ReadCustomerTiersAsync(id, HttpContext.RequestAborted);
+        var tiers = await tiersRead;
         if (!tiers.Found) return Page();
         Tiers = tiers.Value!;
         if (!ticked) TierIds = [.. Tiers.HeldTierIds];
-        var sample = await catalogue.CustomerPriceSampleAsync(id, TierIds, Find, HttpContext.RequestAborted);
+        var sample = sampleRead is not null
+            ? await sampleRead
+            : await catalogue.CustomerPriceSampleAsync(id, TierIds, Find, HttpContext.RequestAborted);
         Sample = sample.Found ? sample.Value : null;
         return Page();
     }
