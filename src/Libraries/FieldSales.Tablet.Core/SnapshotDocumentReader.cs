@@ -14,16 +14,6 @@ internal delegate void SnapshotRowHandler(string family, ReadOnlySpan<byte> utf8
 
 internal sealed class SnapshotDocumentReader(Stream input, int maximumBufferBytes = 1024 * 1024)
 {
-    private static readonly string[] OriginalFamilies = ["locations", "categories", "products", "basePrices"];
-    private static readonly string[] HistoryFamilies = ["lastStockCheckLines", "recentOrderLines"];
-    // 1.6 (T-6.4.2): what the tablet prices with.
-    private static readonly string[] PricingFamilies = ["priceTiers", "priceTierTerms", "customerTiers", "quantityBreaks"];
-    // 1.7 (T-7.5.1): the status of the rep's own recent orders and their despatches.
-    private static readonly string[] SentOrderFamilies = ["sentOrders", "orderDespatches"];
-    // 1.9 (T-8.5.1): the lines removed from the rep's accepted orders.
-    private const string RemovedLineFamily = "removedLines";
-    internal static readonly string[] Families = [.. OriginalFamilies, "productAttributes", .. HistoryFamilies, "lastCallLowLines",
-        .. PricingFamilies, .. SentOrderFamilies, RemovedLineFamily];
     private byte[] buffer = new byte[Math.Min(64 * 1024, maximumBufferBytes)];
     private int start, length;
     private bool final;
@@ -33,53 +23,47 @@ internal sealed class SnapshotDocumentReader(Stream input, int maximumBufferByte
     {
         RequireToken(JsonTokenType.StartObject, ct);
         HashSet<string> seen = new(StringComparer.Ordinal);
-        bool hasManifest = false;
-        bool requiresAttributes = false, requiresHistory = false, requiresLastCall = false, requiresPricing = false, requiresSentOrders = false,
-            requiresRemovedLines = false;
+        int? minor = null;
         while (true)
         {
             var (token, name) = Token(ct);
             if (token == JsonTokenType.EndObject) break;
             if (token != JsonTokenType.PropertyName || name is null || !seen.Add(name))
                 throw new InvalidDataException("The snapshot has an invalid or repeated field.");
-            if (name == "manifest")
-            {
-                if (!TryReadValueOrArrayEnd(ct, out ReadOnlySpan<byte> value, out _))
-                    throw new InvalidDataException("The snapshot manifest is missing.");
-                SnapshotManifest received = JsonSerializer.Deserialize(value, SnapshotJsonContext.Default.SnapshotManifest)
-                    ?? throw new InvalidDataException("The snapshot manifest is empty.");
-                manifest(received);
-                int minor = int.Parse(received.Version.Split('.')[1], CultureInfo.InvariantCulture);
-                requiresAttributes = minor >= 1;
-                requiresHistory = minor >= 3;
-                requiresLastCall = minor >= 4;
-                requiresPricing = minor >= 6;
-                requiresSentOrders = minor >= 7;
-                requiresRemovedLines = minor >= 9;
-                hasManifest = true;
-            }
-            else if (Families.Contains(name))
-            {
-                if (!hasManifest) throw new InvalidDataException("The snapshot manifest must come first.");
-                RequireToken(JsonTokenType.StartArray, ct);
-                while (TryReadValueOrArrayEnd(ct, out ReadOnlySpan<byte> entity, out JsonTokenType tokenType))
-                {
-                    if (tokenType != JsonTokenType.StartObject)
-                        throw new InvalidDataException("A snapshot entry must be an object.");
-                    row(name, entity);
-                }
-            }
+            if (name == "manifest") minor = ReadManifest(manifest, ct);
+            else if (SnapshotFamilies.IsKnown(name)) ReadFamily(name, minor.HasValue, row, ct);
             else Skip(ct);
         }
-        if (!hasManifest || OriginalFamilies.Any(family => !seen.Contains(family))
-            || (requiresAttributes && !seen.Contains("productAttributes"))
-            || (requiresHistory && HistoryFamilies.Any(family => !seen.Contains(family)))
-            || (requiresLastCall && !seen.Contains("lastCallLowLines"))
-            || (requiresPricing && PricingFamilies.Any(family => !seen.Contains(family)))
-            || (requiresSentOrders && SentOrderFamilies.Any(family => !seen.Contains(family)))
-            || (requiresRemovedLines && !seen.Contains(RemovedLineFamily)))
+        if (minor is null || !SnapshotFamilies.HasAllRequired(seen, minor.Value))
             throw new InvalidDataException("The snapshot is missing a required field.");
-        // Read to the end so the plain hash covers every byte.
+        DrainTrailingContent(ct);
+    }
+
+    private int ReadManifest(Action<SnapshotManifest> manifest, CancellationToken ct)
+    {
+        if (!TryReadValueOrArrayEnd(ct, out ReadOnlySpan<byte> value, out _))
+            throw new InvalidDataException("The snapshot manifest is missing.");
+        SnapshotManifest received = JsonSerializer.Deserialize(value, SnapshotJsonContext.Default.SnapshotManifest)
+            ?? throw new InvalidDataException("The snapshot manifest is empty.");
+        manifest(received);
+        return int.Parse(received.Version.Split('.')[1], CultureInfo.InvariantCulture);
+    }
+
+    private void ReadFamily(string name, bool hasManifest, SnapshotRowHandler row, CancellationToken ct)
+    {
+        if (!hasManifest) throw new InvalidDataException("The snapshot manifest must come first.");
+        RequireToken(JsonTokenType.StartArray, ct);
+        while (TryReadValueOrArrayEnd(ct, out ReadOnlySpan<byte> entity, out JsonTokenType tokenType))
+        {
+            if (tokenType != JsonTokenType.StartObject)
+                throw new InvalidDataException("A snapshot entry must be an object.");
+            row(name, entity);
+        }
+    }
+
+    // Read to the end so the plain hash covers every byte.
+    private void DrainTrailingContent(CancellationToken ct)
+    {
         while (true)
         {
             ct.ThrowIfCancellationRequested();

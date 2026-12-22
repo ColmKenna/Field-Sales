@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.IO.Compression;
 using System.Text.Json;
-using System.Text.Json.Serialization.Metadata;
 using FieldSales.Snapshot.Contracts;
 using Microsoft.Data.Sqlite;
 
@@ -17,63 +16,15 @@ internal sealed class SnapshotImporter(RepWorkspace workspace, TimeProvider cloc
         SnapshotManifest? manifest = null;
         Dictionary<Guid, SnapshotMainContactReplacement> contactReplacements = [];
         Dictionary<Guid, StoredAvailability> availability = [];
-        Dictionary<string, int> counts = SnapshotDocumentReader.Families.ToDictionary(family => family, _ => 0);
-        SqliteTransaction? batch = null;
-        int rows = 0, minor = 0;
-        using ImportCommands commands = new(connection, generation);
+        Dictionary<string, int> counts = SnapshotFamilies.CreateZeroCounts();
         try
         {
-            // The download is hashed as it is decompressed, in the one pass over the file.
-            using (FileStream file = File.OpenRead(gzipPath))
-            using (HashingReadStream compressed = new(file, long.MaxValue))
-            using (GZipStream gzip = new(compressed, CompressionMode.Decompress))
-            using (HashingReadStream plain = new(gzip, SnapshotStore.MaximumPlainBytes))
-            {
-                SqliteEngine.Execute(connection, "PRAGMA synchronous=NORMAL");
-                try
-                {
-                    new SnapshotDocumentReader(plain).Read(received =>
-                    {
-                        minor = Validate(received);
-                        manifest = received;
-                        using SqliteCommand create = connection.CreateCommand();
-                        create.CommandText = "INSERT INTO generations(id, state, manifest) VALUES($id, 'staged', $manifest)";
-                        create.Parameters.AddWithValue("$id", generation);
-                        create.Parameters.AddWithValue("$manifest", JsonSerializer.Serialize(received, SnapshotJsonContext.Default.SnapshotManifest));
-                        create.ExecuteNonQuery();
-                    }, (family, entity) =>
-                    {
-                        ct.ThrowIfCancellationRequested();
-                        batch ??= connection.BeginTransaction();
-                        Insert(commands, batch, minor, family, entity, contactReplacements, availability);
-                        counts[family]++;
-                        if (++rows % SnapshotStore.BatchRows == 0)
-                        {
-                            batch.Commit(); batch.Dispose(); batch = null;
-                            if (rows == SnapshotStore.BatchRows) hooks.AtBoundary?.Invoke("import");
-                        }
-                    }, ct);
-                }
-                catch (Exception failure) when (failure is JsonException or InvalidDataException)
-                {
-                    // A download that isn't the one the server hashed is reported as that, whatever it failed on.
-                    batch?.Dispose(); batch = null;
-                    if (!DownloadMatches(compressed, expected.GzipSha256)) throw DownloadHashMismatch(failure);
-                    if (failure is JsonException) throw new InvalidDataException("The downloaded snapshot is malformed.", failure);
-                    throw;
-                }
-                batch?.Commit(); batch?.Dispose(); batch = null;
-                SqliteEngine.Execute(connection, "PRAGMA synchronous=FULL");
-                if (!DownloadMatches(compressed, expected.GzipSha256)) throw DownloadHashMismatch(null);
-                if (plain.FinishHash() != expected.PlainSha256)
-                    throw new InvalidDataException("The downloaded snapshot does not match its content hash.");
-            }
-            VerifyCounts(manifest!.Counts, counts);
-            VerifyReferences(connection, generation);
+            StageDownload(connection, generation, gzipPath, expected, hooks, counts, contactReplacements, availability, s => manifest = s, ct);
+            if (!SnapshotFamilies.CountsMatch(manifest!.Counts, counts))
+                throw new InvalidDataException("The downloaded snapshot is incomplete: its counts do not match.");
+            SnapshotReferenceVerifier.Verify(connection, generation);
             SnapshotStore.WriteContactReplacements(connection, generation, manifest, contactReplacements);
             SnapshotStore.WriteAvailability(connection, generation, availability);
-            // Keep only the old active copy's referenced shop identities before it can be retired.
-            // The separate Unsent database is read, never rewritten, by a snapshot replacement.
             LocationRetention.BeforeActivation(workspace, connection);
             hooks.AtBoundary?.Invoke("before-activation");
             ct.ThrowIfCancellationRequested();
@@ -84,281 +35,107 @@ internal sealed class SnapshotImporter(RepWorkspace workspace, TimeProvider cloc
         }
         catch when (manifest is not null)
         {
-            batch?.Dispose(); batch = null;
-            // Never usable; deleted with the other retired generations. If storage itself failed, the next
-            // open retires it instead, so the original error is never hidden.
             TryRetireStaged(connection, generation);
             throw;
+        }
+    }
+
+    private void StageDownload(SqliteConnection connection, string generation, string gzipPath, ExpectedSnapshot expected,
+        SnapshotHooks hooks, Dictionary<string, int> counts, Dictionary<Guid, SnapshotMainContactReplacement> contactReplacements,
+        Dictionary<Guid, StoredAvailability> availability, Action<SnapshotManifest> onStaged, CancellationToken ct)
+    {
+        // The download is hashed as it is decompressed, in the one pass over the file.
+        using SnapshotImportCommands commands = new(connection, generation);
+        using FileStream file = File.OpenRead(gzipPath);
+        using HashingReadStream compressed = new(file, long.MaxValue);
+        using GZipStream gzip = new(compressed, CompressionMode.Decompress);
+        using HashingReadStream plain = new(gzip, SnapshotStore.MaximumPlainBytes);
+        SqliteTransaction? batch = null;
+        int rows = 0, minor = 0;
+        SqliteEngine.Execute(connection, "PRAGMA synchronous=NORMAL");
+        try
+        {
+            try
+            {
+                new SnapshotDocumentReader(plain).Read(
+                    received => minor = StageManifest(connection, generation, received, onStaged),
+                    (family, entity) =>
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        batch ??= connection.BeginTransaction();
+                        SnapshotRowInserter.Insert(commands, batch, minor, family, entity, contactReplacements, availability);
+                        counts[family]++;
+                        if (++rows % SnapshotStore.BatchRows == 0) CommitBatch(ref batch, rows, hooks);
+                    }, ct);
+            }
+            catch (Exception failure) when (failure is JsonException or InvalidDataException)
+            {
+                batch?.Dispose(); batch = null;
+                if (!DownloadMatches(compressed, expected.GzipSha256)) throw DownloadHashMismatch(failure);
+                if (failure is JsonException) throw new InvalidDataException("The downloaded snapshot is malformed.", failure);
+                throw;
+            }
+            if (batch is not null) CommitBatch(ref batch, rows: 0, hooks);
+            SqliteEngine.Execute(connection, "PRAGMA synchronous=FULL");
+            if (!DownloadMatches(compressed, expected.GzipSha256)) throw DownloadHashMismatch(null);
+            if (plain.FinishHash() != expected.PlainSha256)
+                throw new InvalidDataException("The downloaded snapshot does not match its content hash.");
         }
         finally { batch?.Dispose(); }
     }
 
-    /// <summary>Reads what is left of the download, so the hash covers the whole file, and compares it. Call once.</summary>
+    private int StageManifest(SqliteConnection connection, string generation, SnapshotManifest received, Action<SnapshotManifest> onStaged)
+    {
+        int minor = Validate(received);
+        onStaged(received);
+        using SqliteCommand create = connection.CreateCommand();
+        create.CommandText = "INSERT INTO generations(id, state, manifest) VALUES($id, 'staged', $manifest)";
+        create.Parameters.AddWithValue("$id", generation);
+        create.Parameters.AddWithValue("$manifest", JsonSerializer.Serialize(received, SnapshotJsonContext.Default.SnapshotManifest));
+        create.ExecuteNonQuery();
+        return minor;
+    }
+
+    private static void CommitBatch(ref SqliteTransaction? batch, int rows, SnapshotHooks hooks)
+    {
+        batch!.Commit(); batch.Dispose(); batch = null;
+        if (rows == SnapshotStore.BatchRows) hooks.AtBoundary?.Invoke("import");
+    }
+
     private static bool DownloadMatches(HashingReadStream compressed, string expectedSha256)
+    { compressed.CopyTo(Stream.Null); return compressed.FinishHash() == expectedSha256; }
+
+    private static InvalidDataException DownloadHashMismatch(Exception? failure) => new("The downloaded snapshot does not match its hash.", failure);
+
+    private int Validate(SnapshotManifest manifest)
     {
-        compressed.CopyTo(Stream.Null);
-        return compressed.FinishHash() == expectedSha256;
+        string[] version = (manifest.Version ?? "").Split('.');
+        if (manifest.Schema != SnapshotContract.Schema || version.Length != 2
+            || !int.TryParse(version[0], NumberStyles.None, CultureInfo.InvariantCulture, out int major)
+            || !int.TryParse(version[1], NumberStyles.None, CultureInfo.InvariantCulture, out int minor)
+            || !SnapshotStore.ReadableMajors.Contains(major))
+            throw new InvalidDataException("This app cannot read the downloaded snapshot version.");
+        if (manifest.RepSubject != workspace.RepSubject) throw new InvalidDataException("The downloaded snapshot belongs to another rep.");
+        if (!SnapshotFamilies.HasValidCounts(manifest.Counts, minor)) throw new InvalidDataException("The snapshot manifest is invalid.");
+        return minor;
     }
 
-    private static InvalidDataException DownloadHashMismatch(Exception? failure) =>
-        new("The downloaded snapshot does not match its hash.", failure);
-
-    private static readonly object BoxedZero = 0;
-    private static readonly object BoxedOne = 1;
-
-    /// <summary>One pre-built insert command and reusable parameter set per table for a staged import,
-    /// created on first use so SQLite prepares each statement once without per-row parameter allocations.</summary>
-    private sealed class ImportCommands(SqliteConnection connection, string generation) : IDisposable
-    {
-        private PreparedInsert? locations, categories, products, productAttributes, basePrices,
-            lastStockCheckLines, recentOrderLines, recentOrderQuantities, lastCallLowLines,
-            priceTiers, priceTierTerms, customerTiers, quantityBreaks,
-            sentOrders, orderDespatches, removedLines;
-
-        public PreparedInsert Locations => locations ??= Create(
-            """
-            INSERT INTO locations(generation, id, name, customer_id, customer_name, town_id, town_name, county_name, eircode, main_contact)
-            VALUES($g, $id, $name, $customer, $customerName, $town, $townName, $county, $eircode, $contact)
-            """,
-            "$id", "$name", "$customer", "$customerName", "$town", "$townName", "$county", "$eircode", "$contact");
-
-        public PreparedInsert Categories => categories ??= Create(
-            "INSERT INTO categories(generation, id, parent_id, name) VALUES($g, $id, $parent, $name)",
-            "$id", "$parent", "$name");
-
-        public PreparedInsert Products => products ??= Create(
-            """
-            INSERT INTO products(generation, id, code, name, category_id, unit, quantity_step, minimum_quantity, parent_product_id)
-            VALUES($g, $id, $code, $name, $category, $unit, $step, $minimum, $parent)
-            """,
-            "$id", "$code", "$name", "$category", "$unit", "$step", "$minimum", "$parent");
-
-        public PreparedInsert ProductAttributes => productAttributes ??= Create(
-            """
-            INSERT INTO product_attributes(generation, product_id, position, name, value, is_archived)
-            VALUES($g, $product, $position, $name, $value, $archived)
-            """,
-            "$product", "$position", "$name", "$value", "$archived");
-
-        public PreparedInsert BasePrices => basePrices ??= Create(
-            "INSERT INTO base_prices(generation, product_id, effective_from, amount) VALUES($g, $product, $from, $amount)",
-            "$product", "$from", "$amount");
-
-        public PreparedInsert LastStockCheckLines => lastStockCheckLines ??= Create(
-            "INSERT INTO last_stock_check_lines(generation, location_id, product_id) VALUES($g, $location, $product)",
-            "$location", "$product");
-
-        public PreparedInsert RecentOrderLines => recentOrderLines ??= Create(
-            "INSERT INTO recent_order_lines(generation, location_id, product_id) VALUES($g, $location, $product)",
-            "$location", "$product");
-
-        public PreparedInsert RecentOrderQuantities => recentOrderQuantities ??= Create(
-            """
-            INSERT INTO recent_order_quantities(generation, location_id, product_id, position, quantity, unit)
-            VALUES($g, $location, $product, $position, $quantity, $unit)
-            """,
-            "$location", "$product", "$position", "$quantity", "$unit");
-
-        public PreparedInsert LastCallLowLines => lastCallLowLines ??= Create(
-            """
-            INSERT INTO last_call_low_lines(generation, location_id, call_id, called_on, product_id)
-            VALUES($g, $location, $call, $on, $product)
-            """,
-            "$location", "$call", "$on", "$product");
-
-        public PreparedInsert PriceTiers => priceTiers ??= Create(
-            "INSERT INTO price_tiers(generation, id, name, shape, percent_off) VALUES($g, $id, $name, $shape, $percent)",
-            "$id", "$name", "$shape", "$percent");
-
-        public PreparedInsert PriceTierTerms => priceTierTerms ??= Create(
-            """
-            INSERT INTO price_tier_terms(generation, tier_id, product_id, percent_off, fixed_price)
-            VALUES($g, $tier, $product, $percent, $fixed)
-            """,
-            "$tier", "$product", "$percent", "$fixed");
-
-        public PreparedInsert CustomerTiers => customerTiers ??= Create(
-            "INSERT INTO customer_tiers(generation, customer_id, tier_id) VALUES($g, $customer, $tier)",
-            "$customer", "$tier");
-
-        public PreparedInsert QuantityBreaks => quantityBreaks ??= Create(
-            "INSERT INTO quantity_breaks(generation, product_id, from_quantity, price) VALUES($g, $product, $from, $price)",
-            "$product", "$from", "$price");
-
-        public PreparedInsert SentOrders => sentOrders ??= Create(
-            """
-            INSERT INTO sent_orders(generation, order_id, location_id, status, rejection_reason, taken_on)
-            VALUES($g, $order, $location, $status, $reason, $taken)
-            """,
-            "$order", "$location", "$status", "$reason", "$taken");
-
-        public PreparedInsert OrderDespatches => orderDespatches ??= Create(
-            "INSERT INTO order_despatches(generation, order_id, line_id, despatched_on, quantity) VALUES($g, $order, $line, $on, $quantity)",
-            "$order", "$line", "$on", "$quantity");
-
-        public PreparedInsert RemovedLines => removedLines ??= Create(
-            """
-            INSERT INTO removed_lines(generation, order_id, line_id, product_name, reason, removed_utc, told_utc)
-            VALUES($g, $order, $line, $product, $reason, $removed, $told)
-            """,
-            "$order", "$line", "$product", "$reason", "$removed", "$told");
-
-        private PreparedInsert Create(string sql, params ReadOnlySpan<string> parameterNames) =>
-            new(connection, generation, sql, parameterNames);
-
-        public void Dispose()
-        {
-            locations?.Dispose();
-            categories?.Dispose();
-            products?.Dispose();
-            productAttributes?.Dispose();
-            basePrices?.Dispose();
-            lastStockCheckLines?.Dispose();
-            recentOrderLines?.Dispose();
-            recentOrderQuantities?.Dispose();
-            lastCallLowLines?.Dispose();
-            priceTiers?.Dispose();
-            priceTierTerms?.Dispose();
-            customerTiers?.Dispose();
-            quantityBreaks?.Dispose();
-            sentOrders?.Dispose();
-            orderDespatches?.Dispose();
-            removedLines?.Dispose();
-        }
-    }
-
-    private sealed class PreparedInsert : IDisposable
-    {
-        private readonly SqliteCommand command;
-        private readonly SqliteParameter[] parameters;
-
-        public PreparedInsert(SqliteConnection connection, string generation, string sql, params ReadOnlySpan<string> parameterNames)
-        {
-            command = connection.CreateCommand();
-            command.CommandText = sql;
-            command.Parameters.AddWithValue("$g", generation);
-            parameters = new SqliteParameter[parameterNames.Length];
-            for (int i = 0; i < parameterNames.Length; i++)
-            {
-                SqliteParameter parameter = command.CreateParameter();
-                parameter.ParameterName = parameterNames[i];
-                parameter.Value = DBNull.Value;
-                command.Parameters.Add(parameter);
-                parameters[i] = parameter;
-            }
-            command.Prepare();
-        }
-
-        public SqliteCommand For(SqliteTransaction transaction)
-        {
-            command.Transaction = transaction;
-            return command;
-        }
-
-        public void Set(int index, object? value) => parameters[index].Value = value ?? DBNull.Value;
-        public void SetBoolAsInt(int index, bool value) => parameters[index].Value = value ? BoxedOne : BoxedZero;
-
-        public void Dispose() => command.Dispose();
-    }
-
-    private static void VerifyCounts(SnapshotCounts declared, Dictionary<string, int> counts)
-    {
-        if (declared != new SnapshotCounts(counts["locations"], counts["categories"], counts["products"], counts["basePrices"],
-                counts["productAttributes"], counts["lastStockCheckLines"], counts["recentOrderLines"], counts["lastCallLowLines"],
-                counts["priceTiers"], counts["priceTierTerms"], counts["customerTiers"], counts["quantityBreaks"],
-                counts["sentOrders"], counts["orderDespatches"], counts["removedLines"]))
-            throw new InvalidDataException("The downloaded snapshot is incomplete: its counts do not match.");
-    }
-
-    /// <summary>Refuses a staged generation whose rows name a product, Location or tier it does not carry.</summary>
-    private static void VerifyReferences(SqliteConnection connection, string generation)
-    {
-        using (SqliteCommand references = connection.CreateCommand())
-        {
-            references.CommandText = """
-                SELECT EXISTS(SELECT 1 FROM product_attributes v LEFT JOIN products p
-                    ON p.generation=v.generation AND p.id=v.product_id WHERE v.generation=$g AND p.id IS NULL)
-                """;
-            references.Parameters.AddWithValue("$g", generation);
-            if ((long)references.ExecuteScalar()! != 0)
-                throw new InvalidDataException("An attribute refers to a product outside this snapshot.");
-            // History rows (1.3) and the last Call's gaps (1.4) must name a Location and a product this snapshot carries.
-            foreach (string table in (string[])["last_stock_check_lines", "recent_order_lines", "last_call_low_lines"])
-            {
-                references.CommandText = $"""
-                    SELECT EXISTS(SELECT 1 FROM {table} h
-                        LEFT JOIN products p ON p.generation=h.generation AND p.id=h.product_id
-                        LEFT JOIN locations l ON l.generation=h.generation AND l.id=h.location_id
-                        WHERE h.generation=$g AND (p.id IS NULL OR l.id IS NULL))
-                    """;
-                if ((long)references.ExecuteScalar()! != 0)
-                    throw new InvalidDataException("A stock history row refers to a Location or product outside this snapshot.");
-            }
-            references.CommandText = """
-                SELECT EXISTS(SELECT 1 FROM last_call_low_lines WHERE generation=$g
-                    GROUP BY location_id HAVING COUNT(DISTINCT call_id) > 1 OR COUNT(DISTINCT called_on) > 1)
-                """;
-            if ((long)references.ExecuteScalar()! != 0)
-                throw new InvalidDataException("A Location's last Call gaps name more than one Call.");
-            // 1.6: a term names a tier and a product this snapshot carries; a held tier is one it carries; a break's product too.
-            references.CommandText = """
-                SELECT EXISTS(SELECT 1 FROM price_tier_terms t
-                    LEFT JOIN price_tiers r ON r.generation=t.generation AND r.id=t.tier_id
-                    LEFT JOIN products p ON p.generation=t.generation AND p.id=t.product_id
-                    WHERE t.generation=$g AND (r.id IS NULL OR p.id IS NULL))
-                OR EXISTS(SELECT 1 FROM customer_tiers c LEFT JOIN price_tiers r ON r.generation=c.generation AND r.id=c.tier_id
-                    WHERE c.generation=$g AND r.id IS NULL)
-                OR EXISTS(SELECT 1 FROM quantity_breaks b LEFT JOIN products p ON p.generation=b.generation AND p.id=b.product_id
-                    WHERE b.generation=$g AND p.id IS NULL)
-                OR EXISTS(SELECT 1 FROM price_tier_terms t JOIN price_tiers r ON r.generation=t.generation AND r.id=t.tier_id
-                    WHERE t.generation=$g AND r.shape='PriceList' AND t.fixed_price IS NULL)
-                """;
-            if ((long)references.ExecuteScalar()! != 0)
-                throw new InvalidDataException("A tier, term or break refers to something outside this snapshot.");
-            // 1.7: a sent order is at a Location this snapshot carries; a despatch is of an Accepted sent order it carries.
-            references.CommandText = """
-                SELECT EXISTS(SELECT 1 FROM sent_orders o LEFT JOIN locations l ON l.generation=o.generation AND l.id=o.location_id
-                    WHERE o.generation=$g AND l.id IS NULL)
-                OR EXISTS(SELECT 1 FROM order_despatches d
-                    LEFT JOIN sent_orders o ON o.generation=d.generation AND o.order_id=d.order_id
-                    WHERE d.generation=$g AND (o.order_id IS NULL OR o.status <> 'Accepted'))
-                """;
-            if ((long)references.ExecuteScalar()! != 0)
-                throw new InvalidDataException("A sent order or despatch refers to something outside this snapshot.");
-            // 1.9: a removed line is on an Accepted sent order this snapshot carries.
-            references.CommandText = """
-                SELECT EXISTS(SELECT 1 FROM removed_lines r
-                    LEFT JOIN sent_orders o ON o.generation=r.generation AND o.order_id=r.order_id
-                    WHERE r.generation=$g AND (o.order_id IS NULL OR o.status <> 'Accepted'))
-                """;
-            if ((long)references.ExecuteScalar()! != 0)
-                throw new InvalidDataException("A removed line refers to an order outside this snapshot.");
-        }
-    }
-
-    /// <summary>Makes the staged generation the active one, keeping only the generation it replaces besides it.</summary>
-    /// <remarks>What is kept is decided by the active pointer, never by <c>completed</c>: that is the tablet's clock, which can
-    /// be set back, and ordering by it could retire the generation being activated.</remarks>
     private static void Activate(SqliteConnection connection, string generation, DateTimeOffset completed)
     {
-        using (SqliteTransaction activation = connection.BeginTransaction())
-        using (SqliteCommand activate = connection.CreateCommand())
-        {
-            activate.Transaction = activation;
-            activate.CommandText = """
-                UPDATE generations SET state='retired' WHERE state='complete' AND id NOT IN (SELECT generation FROM active);
-                UPDATE generations SET state='complete', completed=$when WHERE id=$g;
-                INSERT INTO active(singleton, generation) VALUES(1, $g)
-                    ON CONFLICT(singleton) DO UPDATE SET generation=excluded.generation;
-                """;
-            activate.Parameters.AddWithValue("$g", generation);
-            activate.Parameters.AddWithValue("$when", completed.ToString("O", CultureInfo.InvariantCulture));
-            activate.ExecuteNonQuery();
-            activation.Commit();
-        }
+        using SqliteTransaction activation = connection.BeginTransaction();
+        using SqliteCommand activate = connection.CreateCommand();
+        activate.Transaction = activation;
+        activate.CommandText = """
+            UPDATE generations SET state='retired' WHERE state='complete' AND id NOT IN (SELECT generation FROM active);
+            UPDATE generations SET state='complete', completed=$when WHERE id=$g;
+            INSERT INTO active(singleton, generation) VALUES(1, $g) ON CONFLICT(singleton) DO UPDATE SET generation=excluded.generation;
+            """;
+        activate.Parameters.AddWithValue("$g", generation);
+        activate.Parameters.AddWithValue("$when", completed.ToString("O", CultureInfo.InvariantCulture));
+        activate.ExecuteNonQuery();
+        activation.Commit();
     }
 
-    /// <summary>Marks a failed import's generation retired. A storage failure here is left for the next open to tidy up.</summary>
     private static void TryRetireStaged(SqliteConnection connection, string generation)
     {
         try
@@ -370,401 +147,4 @@ internal sealed class SnapshotImporter(RepWorkspace workspace, TimeProvider cloc
         }
         catch (SqliteException) { }
     }
-
-    /// <summary>Checks a Location's main-contact replacement and records it. A Location may carry at most one.</summary>
-    private static void RegisterContactReplacement(ReadOnlySpan<byte> entity, SnapshotLocation location,
-        Dictionary<Guid, SnapshotMainContactReplacement> contactReplacements)
-    {
-        if (location.MainContactReplacement is not { } replacement) return;
-        if (location.MainContact is not null || replacement.ContactId == Guid.Empty || string.IsNullOrWhiteSpace(replacement.Name)
-            || !HasValidMainContactReplacementStatus(entity))
-            throw new InvalidDataException("A main-contact replacement must identify an outgoing contact and no active Main.");
-        if (!contactReplacements.TryAdd(location.Id, replacement))
-            throw new InvalidDataException("A main-contact replacement Location is repeated.");
-    }
-
-    private static bool HasValidMainContactReplacementStatus(ReadOnlySpan<byte> entity)
-    {
-        var reader = new Utf8JsonReader(entity);
-        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return false;
-        bool valid = false;
-        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
-        {
-            if (reader.TokenType != JsonTokenType.PropertyName) return false;
-            bool isReplacement = reader.ValueTextEquals("mainContactReplacement"u8);
-            if (!reader.Read()) return false;
-            if (!isReplacement)
-            {
-                reader.Skip();
-                continue;
-            }
-            if (reader.TokenType != JsonTokenType.StartObject)
-            {
-                valid = false;
-                reader.Skip();
-                continue;
-            }
-            bool hasBooleanIsInactive = false;
-            while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
-            {
-                if (reader.TokenType != JsonTokenType.PropertyName) return false;
-                bool isStatus = reader.ValueTextEquals("isInactive"u8);
-                if (!reader.Read()) return false;
-                if (isStatus)
-                    hasBooleanIsInactive = reader.TokenType is JsonTokenType.True or JsonTokenType.False;
-                reader.Skip();
-            }
-            valid = hasBooleanIsInactive;
-        }
-        return valid;
-    }
-
-    private static bool HasProductAttributeFields(ReadOnlySpan<byte> entity)
-    {
-        const int All = 0b11111;
-        int mask = 0;
-        var reader = new Utf8JsonReader(entity);
-        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return false;
-        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
-        {
-            if (reader.TokenType != JsonTokenType.PropertyName) return false;
-            if (reader.ValueTextEquals("productId"u8)) mask |= 1 << 0;
-            else if (reader.ValueTextEquals("position"u8)) mask |= 1 << 1;
-            else if (reader.ValueTextEquals("name"u8)) mask |= 1 << 2;
-            else if (reader.ValueTextEquals("value"u8)) mask |= 1 << 3;
-            else if (reader.ValueTextEquals("isArchived"u8)) mask |= 1 << 4;
-            if (mask == All) return true;
-            if (!reader.Read()) return false;
-            reader.Skip();
-        }
-        return mask == All;
-    }
-
-    private static bool HasStockHistoryFields(ReadOnlySpan<byte> entity)
-    {
-        const int All = 0b11;
-        int mask = 0;
-        var reader = new Utf8JsonReader(entity);
-        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return false;
-        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
-        {
-            if (reader.TokenType != JsonTokenType.PropertyName) return false;
-            if (reader.ValueTextEquals("locationId"u8)) mask |= 1 << 0;
-            else if (reader.ValueTextEquals("productId"u8)) mask |= 1 << 1;
-            if (mask == All) return true;
-            if (!reader.Read()) return false;
-            reader.Skip();
-        }
-        return mask == All;
-    }
-
-    private static bool HasLastCallLowLineFields(ReadOnlySpan<byte> entity)
-    {
-        const int All = 0b1111;
-        int mask = 0;
-        var reader = new Utf8JsonReader(entity);
-        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject) return false;
-        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
-        {
-            if (reader.TokenType != JsonTokenType.PropertyName) return false;
-            if (reader.ValueTextEquals("locationId"u8)) mask |= 1 << 0;
-            else if (reader.ValueTextEquals("callId"u8)) mask |= 1 << 1;
-            else if (reader.ValueTextEquals("calledOn"u8)) mask |= 1 << 2;
-            else if (reader.ValueTextEquals("productId"u8)) mask |= 1 << 3;
-            if (mask == All) return true;
-            if (!reader.Read()) return false;
-            reader.Skip();
-        }
-        return mask == All;
-    }
-
-    /// <summary>Checks the manifest and returns the snapshot's minor version.</summary>
-    private int Validate(SnapshotManifest manifest)
-    {
-        string[] version = (manifest.Version ?? "").Split('.');
-        if (manifest.Schema != SnapshotContract.Schema || version.Length != 2
-            || !int.TryParse(version[0], NumberStyles.None, CultureInfo.InvariantCulture, out int major)
-            || !int.TryParse(version[1], NumberStyles.None, CultureInfo.InvariantCulture, out int minor)
-            || !SnapshotStore.ReadableMajors.Contains(major))
-            throw new InvalidDataException("This app cannot read the downloaded snapshot version.");
-        if (manifest.RepSubject != workspace.RepSubject)
-            throw new InvalidDataException("The downloaded snapshot belongs to another rep.");
-        if (manifest.Counts is null || HasNegativeCounts(manifest.Counts) || HasUnsupportedFamilies(manifest.Counts, minor))
-            throw new InvalidDataException("The snapshot manifest is invalid.");
-        return minor;
-    }
-
-    private static bool HasNegativeCounts(SnapshotCounts counts) =>
-        counts.Locations < 0 || counts.Categories < 0 || counts.Products < 0 || counts.BasePrices < 0
-        || counts.ProductAttributes < 0 || counts.LastStockCheckLines < 0 || counts.RecentOrderLines < 0
-        || counts.LastCallLowLines < 0 || counts.PriceTiers < 0 || counts.PriceTierTerms < 0
-        || counts.CustomerTiers < 0 || counts.QuantityBreaks < 0 || counts.SentOrders < 0 || counts.OrderDespatches < 0
-        || counts.RemovedLines < 0;
-
-    private static bool HasUnsupportedFamilies(SnapshotCounts counts, int minor) =>
-        (minor == 0 && counts.ProductAttributes != 0)
-        || (minor < 3 && (counts.LastStockCheckLines != 0 || counts.RecentOrderLines != 0))
-        || (minor < 4 && counts.LastCallLowLines != 0)
-        || (minor < 6 && (counts.PriceTiers != 0 || counts.PriceTierTerms != 0 || counts.CustomerTiers != 0 || counts.QuantityBreaks != 0))
-        || (minor < 7 && (counts.SentOrders != 0 || counts.OrderDespatches != 0))
-        || (minor < 9 && counts.RemovedLines != 0);
-
-    private static void Insert(ImportCommands commands, SqliteTransaction transaction, int minor, string family,
-        ReadOnlySpan<byte> entity, Dictionary<Guid, SnapshotMainContactReplacement> contactReplacements,
-        Dictionary<Guid, StoredAvailability> availability)
-    {
-        switch (family)
-        {
-            case "lastStockCheckLines": InsertLastStockCheckLine(commands.LastStockCheckLines, transaction, entity); return;
-            case "recentOrderLines": InsertRecentOrderLine(commands, transaction, minor, entity); return;
-            case "lastCallLowLines": InsertLastCallLowLine(commands.LastCallLowLines, transaction, entity); return;
-            case "sentOrders": InsertSentOrder(commands.SentOrders, transaction, entity); return;
-            case "orderDespatches": InsertOrderDespatch(commands.OrderDespatches, transaction, entity); return;
-            case "removedLines": InsertRemovedLine(commands.RemovedLines, transaction, entity); return;
-            case "products":
-                SnapshotProduct product = Entity(entity, SnapshotJsonContext.Default.SnapshotProduct);
-                SnapshotStore.CollectAvailability(product, minor, availability);
-                InsertProduct(commands.Products, transaction, product);
-                return;
-            case "locations": InsertLocation(commands.Locations, transaction, entity, contactReplacements); return;
-            case "categories": InsertCategory(commands.Categories, transaction, entity); return;
-            case "productAttributes": InsertProductAttribute(commands.ProductAttributes, transaction, entity); return;
-            case "basePrices": InsertBasePrice(commands.BasePrices, transaction, entity); return;
-            case "priceTiers": InsertPriceTier(commands.PriceTiers, transaction, entity); return;
-            case "priceTierTerms": InsertPriceTierTerm(commands.PriceTierTerms, transaction, entity); return;
-            case "customerTiers": InsertCustomerTier(commands.CustomerTiers, transaction, entity); return;
-            case "quantityBreaks": InsertQuantityBreak(commands.QuantityBreaks, transaction, entity); return;
-            default: throw new InvalidDataException("Unknown snapshot family.");
-        }
-    }
-
-    private static string? Number(decimal? value) => value?.ToString(CultureInfo.InvariantCulture);
-
-    private static void InsertLocation(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity,
-        Dictionary<Guid, SnapshotMainContactReplacement> contactReplacements)
-    {
-        SnapshotLocation location = Entity(entity, SnapshotJsonContext.Default.SnapshotLocation);
-        // The serializer doesn't enforce non-nullable members, so a row without its town arrives with a null Town.
-        if (location.Town is null) throw new InvalidDataException("A Location row is missing its town.");
-        RegisterContactReplacement(entity, location, contactReplacements);
-        insert.Set(0, location.Id.ToString());
-        insert.Set(1, location.Name);
-        insert.Set(2, location.CustomerId.ToString());
-        insert.Set(3, location.CustomerName);
-        insert.Set(4, location.Town.Id.ToString());
-        insert.Set(5, location.Town.Name);
-        insert.Set(6, location.Town.CountyName);
-        insert.Set(7, location.Eircode);
-        insert.Set(8, location.MainContact is null ? null : JsonSerializer.Serialize(location.MainContact, SnapshotJsonContext.Default.SnapshotContact));
-        insert.For(transaction).ExecuteNonQuery();
-    }
-
-    private static void InsertCategory(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
-    {
-        SnapshotCategory category = Entity(entity, SnapshotJsonContext.Default.SnapshotCategory);
-        insert.Set(0, category.Id.ToString());
-        insert.Set(1, category.ParentId?.ToString());
-        insert.Set(2, category.Name);
-        insert.For(transaction).ExecuteNonQuery();
-    }
-
-    private static void InsertProduct(PreparedInsert insert, SqliteTransaction transaction, SnapshotProduct product)
-    {
-        insert.Set(0, product.Id.ToString());
-        insert.Set(1, product.Code);
-        insert.Set(2, product.Name);
-        insert.Set(3, product.CategoryId.ToString());
-        insert.Set(4, product.Unit);
-        insert.Set(5, Number(product.QuantityStep));
-        insert.Set(6, Number(product.MinimumQuantity));
-        insert.Set(7, product.ParentProductId?.ToString());
-        insert.For(transaction).ExecuteNonQuery();
-    }
-
-    private static void InsertProductAttribute(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
-    {
-        if (!HasProductAttributeFields(entity))
-            throw new InvalidDataException("An attribute row is missing a required field.");
-        SnapshotProductAttribute attribute = Entity(entity, SnapshotJsonContext.Default.SnapshotProductAttribute);
-        if (string.IsNullOrWhiteSpace(attribute.Name) || attribute.Value is null || attribute.Position < 0)
-            throw new InvalidDataException("An attribute row is invalid.");
-        insert.Set(0, attribute.ProductId.ToString());
-        insert.Set(1, attribute.Position);
-        insert.Set(2, attribute.Name);
-        insert.Set(3, attribute.Value);
-        insert.SetBoolAsInt(4, attribute.IsArchived);
-        insert.For(transaction).ExecuteNonQuery();
-    }
-
-    private static void InsertBasePrice(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
-    {
-        SnapshotBasePrice price = Entity(entity, SnapshotJsonContext.Default.SnapshotBasePrice);
-        insert.Set(0, price.ProductId.ToString());
-        insert.Set(1, price.EffectiveFrom.ToString("O", CultureInfo.InvariantCulture));
-        insert.Set(2, Number(price.Amount));
-        insert.For(transaction).ExecuteNonQuery();
-    }
-
-    private static void InsertLastStockCheckLine(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
-    {
-        if (!HasStockHistoryFields(entity))
-            throw new InvalidDataException("A stock history row is missing a required field.");
-        SnapshotStockCheckLine line = Entity(entity, SnapshotJsonContext.Default.SnapshotStockCheckLine);
-        insert.Set(0, line.LocationId.ToString());
-        insert.Set(1, line.ProductId.ToString());
-        Run(insert.For(transaction), "A stock history row is repeated.");
-    }
-
-    private static void InsertRecentOrderLine(ImportCommands commands, SqliteTransaction transaction, int minor, ReadOnlySpan<byte> entity)
-    {
-        if (!HasStockHistoryFields(entity))
-            throw new InvalidDataException("A stock history row is missing a required field.");
-        SnapshotRecentOrderLine line = Entity(entity, SnapshotJsonContext.Default.SnapshotRecentOrderLine);
-        string locationId = line.LocationId.ToString();
-        string productId = line.ProductId.ToString();
-        PreparedInsert insert = commands.RecentOrderLines;
-        insert.Set(0, locationId);
-        insert.Set(1, productId);
-        Run(insert.For(transaction), "A stock history row is repeated.");
-        InsertQuantities(commands, transaction, minor, line, locationId, productId);
-    }
-
-    private static void InsertLastCallLowLine(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
-    {
-        if (!HasLastCallLowLineFields(entity))
-            throw new InvalidDataException("A last Call gap row is missing a required field.");
-        SnapshotLastCallLowLine gap = Entity(entity, SnapshotJsonContext.Default.SnapshotLastCallLowLine);
-        if (gap.CallId == Guid.Empty) throw new InvalidDataException("A last Call gap row is invalid.");
-        insert.Set(0, gap.LocationId.ToString());
-        insert.Set(1, gap.CallId.ToString());
-        insert.Set(2, gap.CalledOn.ToString("O", CultureInfo.InvariantCulture));
-        insert.Set(3, gap.ProductId.ToString());
-        Run(insert.For(transaction), "A last Call gap row is repeated.");
-    }
-
-    private static void InsertPriceTier(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
-    {
-        SnapshotPriceTier tier = Entity(entity, SnapshotJsonContext.Default.SnapshotPriceTier);
-        bool percentage = tier.Shape == SnapshotTierShapes.Percentage;
-        if (tier.Id == Guid.Empty || string.IsNullOrWhiteSpace(tier.Name)
-            || !(percentage ? tier.PercentOff is > 0m and < 100m : tier.Shape == SnapshotTierShapes.PriceList && tier.PercentOff is null))
-            throw new InvalidDataException("A price tier row is invalid.");
-        insert.Set(0, tier.Id.ToString());
-        insert.Set(1, tier.Name);
-        insert.Set(2, tier.Shape);
-        insert.Set(3, Number(tier.PercentOff));
-        insert.For(transaction).ExecuteNonQuery();
-    }
-
-    private static void InsertPriceTierTerm(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
-    {
-        SnapshotPriceTierTerm term = Entity(entity, SnapshotJsonContext.Default.SnapshotPriceTierTerm);
-        if ((term.PercentOff is null) == (term.FixedPrice is null) || term.PercentOff is <= 0m or >= 100m || term.FixedPrice is <= 0m)
-            throw new InvalidDataException("A tier term row is invalid.");
-        insert.Set(0, term.TierId.ToString());
-        insert.Set(1, term.ProductId.ToString());
-        insert.Set(2, Number(term.PercentOff));
-        insert.Set(3, Number(term.FixedPrice));
-        insert.For(transaction).ExecuteNonQuery();
-    }
-
-    private static void InsertCustomerTier(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
-    {
-        SnapshotCustomerTier held = Entity(entity, SnapshotJsonContext.Default.SnapshotCustomerTier);
-        insert.Set(0, held.CustomerId.ToString());
-        insert.Set(1, held.TierId.ToString());
-        insert.For(transaction).ExecuteNonQuery();
-    }
-
-    private static void InsertQuantityBreak(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
-    {
-        SnapshotQuantityBreak quantityBreak = Entity(entity, SnapshotJsonContext.Default.SnapshotQuantityBreak);
-        if (quantityBreak.FromQuantity <= 0m || quantityBreak.Price <= 0m) throw new InvalidDataException("A quantity break row is invalid.");
-        insert.Set(0, quantityBreak.ProductId.ToString());
-        insert.Set(1, quantityBreak.FromQuantity.ToString("0.############", CultureInfo.InvariantCulture));
-        insert.Set(2, Number(quantityBreak.Price));
-        insert.For(transaction).ExecuteNonQuery();
-    }
-
-    private static void InsertSentOrder(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
-    {
-        SnapshotSentOrder sent = Entity(entity, SnapshotJsonContext.Default.SnapshotSentOrder);
-        if (sent.OrderId == Guid.Empty || !SnapshotOrderStatuses.All.Contains(sent.Status)
-            || (sent.RejectionReason is not null && (sent.Status != SnapshotOrderStatuses.Rejected || string.IsNullOrWhiteSpace(sent.RejectionReason)
-                || sent.RejectionReason.Length > SnapshotStore.MaximumRejectionReasonLength)))
-            throw new InvalidDataException("A sent order row is invalid.");
-        insert.Set(0, sent.OrderId.ToString());
-        insert.Set(1, sent.LocationId.ToString());
-        insert.Set(2, sent.Status);
-        insert.Set(3, sent.RejectionReason);
-        insert.Set(4, sent.TakenOn?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        Run(insert.For(transaction), "A sent order row is repeated.");
-    }
-
-    private static void InsertOrderDespatch(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
-    {
-        SnapshotOrderDespatch despatch = Entity(entity, SnapshotJsonContext.Default.SnapshotOrderDespatch);
-        if (despatch.LineId == Guid.Empty || despatch.DespatchedOn == default || despatch.Quantity <= 0m)
-            throw new InvalidDataException("An order despatch row is invalid.");
-        insert.Set(0, despatch.OrderId.ToString());
-        insert.Set(1, despatch.LineId.ToString());
-        insert.Set(2, despatch.DespatchedOn.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
-        insert.Set(3, despatch.Quantity.ToString("0.############", CultureInfo.InvariantCulture));
-        Run(insert.For(transaction), "An order despatch row is repeated.");
-    }
-
-    private static void InsertRemovedLine(PreparedInsert insert, SqliteTransaction transaction, ReadOnlySpan<byte> entity)
-    {
-        SnapshotRemovedLine removed = Entity(entity, SnapshotJsonContext.Default.SnapshotRemovedLine);
-        if (removed.OrderId == Guid.Empty || removed.LineId == Guid.Empty || string.IsNullOrWhiteSpace(removed.ProductName)
-            || string.IsNullOrWhiteSpace(removed.Reason) || removed.RemovedUtc == default || removed.ToldUtc == default(DateTimeOffset))
-            throw new InvalidDataException("A removed line row is invalid.");
-        insert.Set(0, removed.OrderId.ToString());
-        insert.Set(1, removed.LineId.ToString());
-        insert.Set(2, removed.ProductName);
-        insert.Set(3, removed.Reason);
-        insert.Set(4, removed.RemovedUtc.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
-        insert.Set(5, removed.ToldUtc?.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture));
-        Run(insert.For(transaction), "A removed line row is repeated.");
-    }
-
-    // A row the snapshot repeats breaks a key: that is a damaged snapshot, not a storage fault.
-    private static void Run(SqliteCommand insert, string repeated)
-    {
-        try { insert.ExecuteNonQuery(); }
-        catch (SqliteException error) when (error.SqliteErrorCode == 19) { throw new InvalidDataException(repeated, error); }
-    }
-
-    // 1.5 (T-5.1.6): a recent order product's quantities, newest first. Required from 1.5 on, refused before it.
-    private static void InsertQuantities(ImportCommands commands, SqliteTransaction transaction, int minor,
-        SnapshotRecentOrderLine line, string locationId, string productId)
-    {
-        bool present = line.Quantities is not null;
-        if (present != (minor >= 5))
-            throw new InvalidDataException(minor >= 5 ? "A recent order row is missing its quantities." : "A recent order row has quantities this version doesn't carry.");
-        if (!present) return;
-        IReadOnlyList<SnapshotOrderedQuantity> quantities = line.Quantities!;
-        if (quantities.Count == 0)
-            throw new InvalidDataException("A recent order row's quantities are invalid.");
-        for (int i = 0; i < quantities.Count; i++)
-        {
-            SnapshotOrderedQuantity each = quantities[i];
-            if (each is null || each.Quantity <= 0m || string.IsNullOrWhiteSpace(each.Unit))
-                throw new InvalidDataException("A recent order row's quantities are invalid.");
-        }
-        PreparedInsert insert = commands.RecentOrderQuantities;
-        SqliteCommand command = insert.For(transaction);
-        insert.Set(0, locationId);
-        insert.Set(1, productId);
-        for (int position = 0; position < quantities.Count; position++)
-        {
-            insert.Set(2, position);
-            insert.Set(3, quantities[position].Quantity.ToString(CultureInfo.InvariantCulture));
-            insert.Set(4, quantities[position].Unit);
-            command.ExecuteNonQuery();
-        }
-    }
-
-    private static T Entity<T>(ReadOnlySpan<byte> entity, JsonTypeInfo<T> typeInfo) =>
-        JsonSerializer.Deserialize(entity, typeInfo) ?? throw new InvalidDataException("A snapshot entry is empty.");
 }
