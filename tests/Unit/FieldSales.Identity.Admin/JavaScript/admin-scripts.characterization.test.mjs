@@ -302,7 +302,8 @@ test('identity resource templates populate fields, claims, and model-binding inp
             <textarea id="resource-description"></textarea>
             <input id="Input_UserClaims" />
         </form>
-        <button class="preset-card" data-template="email"></button>
+        <button class="preset-card" aria-pressed="false" data-template="profile"></button>
+        <button class="preset-card" aria-pressed="false" data-template="email"></button>
         <div id="claims-container"><div id="claims-list"></div><div id="no-claims-message"></div></div>
     `);
 
@@ -316,7 +317,163 @@ test('identity resource templates populate fields, claims, and model-binding inp
         [...dom.window.document.querySelectorAll('input[name="Input.UserClaims"]')].map(input => input.value),
         ['email', 'email_verified']);
 
-    const card = dom.window.document.querySelector('.preset-card');
-    card.click();
-    assert.equal(card.classList.contains('active'), true);
+    const [profileCard, emailCard] = dom.window.document.querySelectorAll('.preset-card');
+    emailCard.click();
+    assert.equal(emailCard.classList.contains('active'), true);
+    assert.equal(emailCard.getAttribute('aria-pressed'), 'true');
+    assert.equal(profileCard.classList.contains('active'), false);
+    assert.equal(profileCard.getAttribute('aria-pressed'), 'false');
+
+    profileCard.click();
+    assert.equal(profileCard.classList.contains('active'), true);
+    assert.equal(profileCard.getAttribute('aria-pressed'), 'true');
+    assert.equal(emailCard.classList.contains('active'), false);
+    assert.equal(emailCard.getAttribute('aria-pressed'), 'false');
+});
+
+test('copy buttons announce polite status, preserve focus, and restore original text without timer races', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom(`
+        <input id="generated-secret-input" value="super-secret-value" readonly />
+        <button id="copy-secret-btn" type="button" data-copy-target="generated-secret-input" data-copy-status="Secret copied to clipboard.">Copy Secret</button>
+        <div id="admin-live-status" class="visually-hidden" role="status" aria-atomic="true"></div>
+    `);
+
+    const copiedValues = [];
+    Object.defineProperty(dom.window.navigator, 'clipboard', {
+        configurable: true,
+        value: {
+            writeText: text => {
+                copiedValues.push(text);
+                return Promise.resolve();
+            }
+        }
+    });
+
+    const scheduledTimers = [];
+    const clearedTimers = new Set();
+    let nextTimerId = 1;
+    dom.window.setTimeout = (fn, delay) => {
+        const id = nextTimerId++;
+        scheduledTimers.push({id, fn, delay});
+        return id;
+    };
+    dom.window.clearTimeout = id => {
+        clearedTimers.add(id);
+    };
+
+    const ready = new Promise(resolve => {
+        dom.window.document.addEventListener('DOMContentLoaded', resolve, {once: true});
+    });
+    dom.window.eval(script);
+    await ready;
+
+    assert.equal(typeof dom.window.copySecretToClipboard, 'undefined');
+
+    const {document} = dom.window;
+    const button = document.getElementById('copy-secret-btn');
+    const liveStatus = document.getElementById('admin-live-status');
+    button.focus();
+
+    button.click();
+    for (let i = 0; i < 4; i++) {
+        await Promise.resolve();
+    }
+
+    assert.deepEqual(copiedValues, ['super-secret-value']);
+    assert.equal(button.textContent, 'Copied!');
+    assert.equal(document.activeElement, button);
+    assert.equal(liveStatus.textContent, '');
+
+    // Flush the live-region announcement timer (delay 0)
+    const firstAnnounce = scheduledTimers.find(t => t.delay === 0 && !clearedTimers.has(t.id));
+    assert.ok(firstAnnounce);
+    firstAnnounce.fn();
+    assert.equal(liveStatus.textContent, 'Secret copied to clipboard.');
+
+    // Rapid second click while button still reads "Copied!" clears previous 2000ms reset timer and clears live status first
+    const firstReset = scheduledTimers.find(t => t.delay === 2000 && !clearedTimers.has(t.id));
+    assert.ok(firstReset);
+
+    button.click();
+    for (let i = 0; i < 4; i++) {
+        await Promise.resolve();
+    }
+
+    assert.equal(clearedTimers.has(firstReset.id), true);
+    assert.equal(liveStatus.textContent, '');
+
+    const secondAnnounce = scheduledTimers.filter(t => t.delay === 0 && !clearedTimers.has(t.id)).at(-1);
+    secondAnnounce.fn();
+    assert.equal(liveStatus.textContent, 'Secret copied to clipboard.');
+
+    const secondReset = scheduledTimers.filter(t => t.delay === 2000 && !clearedTimers.has(t.id)).at(-1);
+    secondReset.fn();
+    assert.equal(button.textContent, 'Copy Secret');
+});
+
+test('copy buttons announce failure message when clipboard writeText rejects', async () => {
+    const script = await readProjectFile('wwwroot/js/admin.js');
+    const dom = createDom(`
+        <code id="generated-secret-value">api-secret-123</code>
+        <button id="copy-secret-btn" type="button" data-copy-target="generated-secret-value">Copy</button>
+        <div id="admin-live-status" class="visually-hidden" role="status" aria-atomic="true"></div>
+    `);
+
+    Object.defineProperty(dom.window.navigator, 'clipboard', {
+        configurable: true,
+        value: {
+            writeText: () => Promise.reject(new Error('Clipboard denied'))
+        }
+    });
+
+    await executeDomReadyScript(dom, script);
+
+    const {document} = dom.window;
+    const button = document.getElementById('copy-secret-btn');
+    const liveStatus = document.getElementById('admin-live-status');
+
+    button.click();
+    await new Promise(resolve => dom.window.setTimeout(resolve, 20));
+
+    assert.equal(button.textContent, 'Copy');
+    assert.equal(liveStatus.textContent, 'Failed to copy to clipboard.');
+});
+
+test('api-resource-editor does not attach a duplicate copy listener alongside admin.js', async () => {
+    const adminScript = await readProjectFile('wwwroot/js/admin.js');
+    const tabQueryScript = await readProjectFile('wwwroot/js/tab-query-sync.js');
+    const editorScript = await readProjectFile('wwwroot/js/api-resource-editor.js');
+    const dom = createDom(`
+        <code id="generated-secret-value">api-secret-456</code>
+        <button id="copy-secret-btn" type="button" data-copy-target="generated-secret-value" data-copy-status="Secret copied to clipboard.">
+            Copy
+        </button>
+        <div id="admin-live-status" class="visually-hidden" role="status" aria-atomic="true"></div>
+    `);
+
+    let writeCalls = 0;
+    Object.defineProperty(dom.window.navigator, 'clipboard', {
+        configurable: true,
+        value: {
+            writeText: () => {
+                writeCalls++;
+                return Promise.resolve();
+            }
+        }
+    });
+
+    const ready = new Promise(resolve => {
+        dom.window.document.addEventListener('DOMContentLoaded', resolve, {once: true});
+    });
+    dom.window.eval(adminScript);
+    dom.window.eval(tabQueryScript);
+    dom.window.eval(editorScript);
+    await ready;
+
+    dom.window.document.getElementById('copy-secret-btn').click();
+    await new Promise(resolve => dom.window.setTimeout(resolve, 20));
+
+    assert.equal(writeCalls, 1);
+    assert.equal(dom.window.document.getElementById('admin-live-status').textContent, 'Secret copied to clipboard.');
 });

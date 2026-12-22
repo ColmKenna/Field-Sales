@@ -218,37 +218,55 @@ function initializeDialogCloseButtons() {
     });
 }
 
-function initializeCopyButtons() {
-    document.querySelectorAll('[data-copy-target]').forEach(button => {
-        button.addEventListener('click', () => {
-            const target = document.getElementById(button.dataset.copyTarget);
-            if (!target) return;
-            const textToCopy = target.value !== undefined ? target.value : (target.textContent || '');
-            navigator.clipboard.writeText(textToCopy).then(() => {
-                const origText = button.textContent;
-                button.textContent = 'Copied!';
-                setTimeout(() => {
-                    button.textContent = origText;
-                }, 2000);
-            });
-        });
-    });
+let statusAnnounceTimer;
+
+function announceStatus(message) {
+    const liveRegion = document.getElementById('admin-live-status');
+    if (!liveRegion) {
+        return;
+    }
+
+    clearTimeout(statusAnnounceTimer);
+    liveRegion.textContent = '';
+    statusAnnounceTimer = setTimeout(() => {
+        liveRegion.textContent = message;
+    }, 0);
 }
 
-function copySecretToClipboard() {
-    const input = document.getElementById('generated-secret-input');
-    if (!input) return;
+function initializeCopyButtons() {
+    document.querySelectorAll('[data-copy-target]').forEach(button => {
+        const originalText = button.textContent.trim();
+        let resetTimer;
 
-    input.select();
-    navigator.clipboard.writeText(input.value).then(() => {
-        const btn = document.getElementById('copy-secret-btn');
-        if (btn) {
-            const origText = btn.textContent;
-            btn.textContent = '✓ Copied!';
-            setTimeout(() => {
-                btn.textContent = origText;
-            }, 2000);
-        }
+        button.addEventListener('click', () => {
+            const target = document.getElementById(button.dataset.copyTarget);
+            if (!target) {
+                return;
+            }
+
+            const textToCopy = target.value !== undefined ? target.value : (target.textContent || '');
+            const successStatus = button.dataset.copyStatus || 'Copied to clipboard.';
+            const failureStatus = button.dataset.copyErrorStatus || 'Failed to copy to clipboard.';
+
+            if (!navigator.clipboard || typeof navigator.clipboard.writeText !== 'function') {
+                announceStatus(failureStatus);
+                return;
+            }
+
+            Promise.resolve()
+                .then(() => navigator.clipboard.writeText(textToCopy))
+                .then(() => {
+                    clearTimeout(resetTimer);
+                    button.textContent = 'Copied!';
+                    announceStatus(successStatus);
+                    resetTimer = setTimeout(() => {
+                        button.textContent = originalText;
+                    }, 2000);
+                })
+                .catch(() => {
+                    announceStatus(failureStatus);
+                });
+        });
     });
 }
 
