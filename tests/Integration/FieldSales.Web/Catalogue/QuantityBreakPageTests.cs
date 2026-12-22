@@ -23,14 +23,23 @@ public sealed class QuantityBreakPageTests
         string section = Section(html);
         Assert.Contains("<p class=\"breaks-base\">Base price €2.20 each</p>", section);
         Assert.True(section.IndexOf("breaks-base", StringComparison.Ordinal) < section.IndexOf("data-break=\"0\"", StringComparison.Ordinal));
+        Assert.Contains("<fieldset class=\"quantity-break\" data-break=\"0\">", section);
+        Assert.Contains("<fieldset class=\"quantity-break\" data-break=\"1\">", section);
+        Assert.Contains("<fieldset class=\"quantity-break\" data-break=\"new\">", section);
+        Assert.Contains("<legend>Break 1</legend>", Row(section, "0"));
+        Assert.Contains("aria-label=\"Remove break 1\"", Row(section, "0"));
+        Assert.Contains(">Remove</button>", Row(section, "0"));
         Assert.Contains("name=\"Breaks[0].FromQuantity\" type=\"number\" min=\"1\" step=\"1\"", Row(section, "0"));
         Assert.Contains("value=\"10\"", Row(section, "0"));
         Assert.Contains("value=\"2.00\"", Row(section, "0"));
+        Assert.Contains("<legend>Break 2</legend>", Row(section, "1"));
+        Assert.Contains("aria-label=\"Remove break 2\"", Row(section, "1"));
         Assert.Contains("value=\"30\"", Row(section, "1"));
         Assert.DoesNotContain("will never apply", Row(section, "0"));
         Assert.Contains("This break is higher than the one below it and will never apply.", Row(section, "1"));
         Assert.Contains("This break is above the base price and will never apply.", Row(section, "1"));
-        Assert.Contains("Add a break", Row(section, "new"));
+        Assert.Contains("<legend>Add a break</legend>", Row(section, "new"));
+        Assert.DoesNotContain("name=\"remove\"", Row(section, "new"));
         Assert.Contains("name=\"Breaks[2].FromQuantity\"", Row(section, "new"));
     }
 

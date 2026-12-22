@@ -66,7 +66,8 @@ p { line-height: 1.6; }
 .attribute-form .button { justify-self: start; }
 #attributes-heading ~ dl dd { white-space: pre-wrap; overflow-wrap: anywhere; }
 .product-form [data-unit-fields], .product-form fieldset { display: grid; gap: .5rem; }
-.product-form fieldset { margin: .75rem 0; padding: 1rem; border: 1px solid #b9c8d6; }
+.product-form fieldset { margin: .75rem 0; padding: 1rem; min-width: 0; border: 1px solid #b9c8d6; }
+.product-form fieldset legend { max-width: 100%; font-weight: 600; }
 .product-form [hidden] { display: none; }
 .product-form [data-price-basis-change] { border-left-color: #b57515; background: #fff6e6; }
 .price-summary { font-weight: 600; }
@@ -192,7 +193,7 @@ p { line-height: 1.6; }
 .order-list th, .order-list td, .order-lines th, .order-lines td { padding: .5rem; border-bottom: 1px solid #d7dee6; text-align: start; }
 .order-value { text-align: end; font-variant-numeric: tabular-nums; }
 .order-line-code { color: #5b6773; font-size: .85rem; }
-.order-totals { display: grid; grid-template-columns: max-content max-content; gap: .25rem 2rem; justify-content: end; margin-block: 1.5rem; }
+.order-totals { display: grid; grid-template-columns: minmax(0, auto) minmax(0, auto); gap: .25rem 2rem; justify-content: end; margin-block: 1.5rem; overflow-wrap: anywhere; }
 .order-totals dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
 /* WI-080: a line removed at acceptance on H-02 reads "Not supplied" in place of its price and amount. */
 .order-line-not-supplied { color: #a33; }
@@ -203,8 +204,9 @@ p { line-height: 1.6; }
 .order-decisions input, .order-decisions textarea { border: 1px solid var(--control-border); border-radius: .3rem; }
 
 /* WI-076: the availability state top right of the product record, opening the H-14 panel. */
-.product-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
-.availability-state { white-space: nowrap; padding: .4rem .8rem; border: 1px solid var(--control-border); border-radius: 1rem; font-weight: 600; text-decoration: none; }
+.product-heading { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem; overflow-wrap: anywhere; }
+.product-heading h1 { min-width: 0; }
+.availability-state { white-space: nowrap; max-width: 100%; padding: .4rem .8rem; border: 1px solid var(--control-border); border-radius: 1rem; font-weight: 600; text-decoration: none; }
 .availability-state.not-orderable { border-color: #a33; color: #a33; }
 .availability-choice input[type="radio"] { width: auto; min-height: auto; margin-right: .5rem; }
 .availability-choice .choice-extra { display: grid; gap: .5rem; margin-left: 1.75rem; }
@@ -212,3 +214,11 @@ p { line-height: 1.6; }
 .availability-panel fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: .75rem; }
 .availability-panel:has(#state-unavailable:checked) .save-state,
 .availability-panel:not(:has(#state-unavailable:checked)) .review-impact { display: none; }
+
+@media (max-width: 30rem) {
+    .order-totals { grid-template-columns: minmax(0, 1fr); justify-content: start; gap: .25rem; }
+    .order-totals dt { margin-top: .5rem; font-weight: 600; }
+    .order-totals dt:first-child { margin-top: 0; }
+    .order-totals dd { text-align: start; }
+    .availability-state { white-space: normal; }
+}

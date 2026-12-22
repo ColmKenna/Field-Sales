@@ -85,11 +85,8 @@
                 bool adding = row == Model.Breaks.Count;
                 var entry = adding ? new FieldSales.Web.Pages.HeadOffice.Products.QuantityBreakInputRow() : Model.Breaks[row];
                 var saved = adding ? null : Model.SavedBreak(entry);
-                <div class="quantity-break" data-break="@(adding ? "new" : row.ToString(CultureInfo.InvariantCulture))">
-                    @if (adding)
-                    {
-                        <h3>Add a break</h3>
-                    }
+                <fieldset class="quantity-break" data-break="@(adding ? "new" : row.ToString(CultureInfo.InvariantCulture))">
+                    <legend>@(adding ? "Add a break" : $"Break {row + 1}")</legend>
                     @{
                         string quantityRefused = Refused($"Breaks[{row}].FromQuantity");
                         string priceRefused = Refused($"Breaks[{row}].Price");
@@ -122,9 +119,9 @@
                     }
                     @if (!adding)
                     {
-                        <button type="submit" name="remove" value="@row" formnovalidate>Remove</button>
+                        <button type="submit" name="remove" value="@row" aria-label="Remove break @(row + 1)" formnovalidate>Remove</button>
                     }
-                </div>
+                </fieldset>
             }
             <p>Each break prices a line from that quantity upward. Breaks are listed by quantity once saved.</p>
             <button type="submit" class="button">Save breaks</button>
