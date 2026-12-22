@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using FieldSales.Calls.Contracts;
 using FieldSales.Ordering.Contracts;
 using FieldSales.Pricing;
@@ -9,6 +10,9 @@ namespace FieldSales.Tablet;
 
 /// <summary>What Home shows: when the rep last synced and their downloaded Locations.</summary>
 public sealed record HomeView(string LastSynced, IReadOnlyList<HomeLocation> Locations);
+
+/// <summary>Lightweight summary of the active snapshot for Home and Sync without loading every Location row.</summary>
+public sealed record HomeSummary(string LastSynced, int LocationCount);
 
 /// <summary>The screens' single entry point to the tablet's rules; the rules themselves live in Tablet.Core.</summary>
 public sealed partial class TabletApp : IDisposable
@@ -25,6 +29,7 @@ public sealed partial class TabletApp : IDisposable
     private CancellationTokenSource sessionWork = new();
     private bool disposed;
     private readonly SemaphoreSlim syncGate = new(1, 1);
+    private readonly ConcurrentDictionary<string, SnapshotStore> snapshotStores = new(StringComparer.Ordinal);
 
     public TabletApp(TabletDevice device, TabletEndpoints endpoints, IStorageSpace space, TimeProvider clock, ILogger<TabletApp> logger)
     {
@@ -149,6 +154,7 @@ public sealed partial class TabletApp : IDisposable
     private void OnSessionChanged()
     {
         handOff.Clear();
+        snapshotStores.Clear();
         CancellationTokenSource? previous;
         lock (workGate)
         {
@@ -166,6 +172,7 @@ public sealed partial class TabletApp : IDisposable
         device.SessionChanged -= OnSessionChanged;
         monitor.Dispose();
         priceDay.Dispose();
+        snapshotStores.Clear();
         CancellationTokenSource toDispose;
         lock (workGate)
         {
@@ -204,22 +211,49 @@ public sealed partial class TabletApp : IDisposable
         }
     }
 
+    internal SnapshotStore Snapshot(string rep)
+    {
+        RepWorkspace workspace = device.Workspace(rep);
+        return snapshotStores.GetOrAdd(workspace.SnapshotPath, _ => new SnapshotStore(workspace, clock));
+    }
+
+    private string FormatLastSynced(ActiveSnapshot? active) =>
+        active is null ? "No downloaded day yet" : SyncMessages.LastSynced(active.CompletedUtc, clock);
+
+    public HomeSummary ReadHomeSummary(string rep)
+    {
+        ActiveSnapshotSummary summary = Snapshot(rep).ReadActiveSummary();
+        return new(FormatLastSynced(summary.Active), summary.LocationCount);
+    }
+
+    /// <summary><see cref="ReadHomeSummary"/> off the caller's thread, for screens that read while the rep is looking at them.</summary>
+    public async Task<HomeSummary> ReadHomeSummaryAsync(string rep, CancellationToken ct = default)
+    {
+        ActiveSnapshotSummary summary = await Snapshot(rep).ReadActiveSummaryAsync(ct);
+        return new(FormatLastSynced(summary.Active), summary.LocationCount);
+    }
+
     public HomeView ReadHome(string rep)
     {
-        SnapshotStore store = new(device.Workspace(rep), clock);
+        SnapshotStore store = Snapshot(rep);
         ActiveSnapshot? active = store.ReadActive();
-        return new(active is null ? "No downloaded day yet" : SyncMessages.LastSynced(active.CompletedUtc, clock), store.ReadLocations());
+        return new(FormatLastSynced(active), store.ReadLocations());
     }
 
     /// <summary><see cref="ReadHome"/> off the caller's thread, for screens that read while the rep is looking at them.</summary>
     public async Task<HomeView> ReadHomeAsync(string rep, CancellationToken ct = default)
     {
         (ActiveSnapshot? active, IReadOnlyList<HomeLocation> locations) =
-            await new SnapshotStore(device.Workspace(rep), clock).ReadActiveLocationsAsync(ct);
-        return new(active is null ? "No downloaded day yet" : SyncMessages.LastSynced(active.CompletedUtc, clock), locations);
+            await Snapshot(rep).ReadActiveLocationsAsync(ct);
+        return new(FormatLastSynced(active), locations);
     }
 
-    public HomeDayRecord ReadHomeRecord(string rep) => new HomeRecordReader(device.Workspace(rep), clock).Read();
+    public HomeDayRecord ReadHomeRecord(string rep)
+    {
+        RepWorkspace workspace = device.Workspace(rep);
+        SnapshotStore? store = File.Exists(workspace.SnapshotPath) ? Snapshot(rep) : null;
+        return new HomeRecordReader(workspace, clock).Read(snapshotStore: store);
+    }
 
     // T-8.5.1: the orders whose shop the rep hasn't yet told about lines not supplied, and the rep's Told them and Undo.
     public IReadOnlyList<NotSuppliedOrder> ReadNotSupplied(string rep) => new NotSuppliedOrders(device.Workspace(rep), clock).Read();
@@ -233,27 +267,27 @@ public sealed partial class TabletApp : IDisposable
 
     public string ToldText(TabletTold told) => NotSuppliedOrders.ToldText(told, clock);
 
-    public OfflineProductPage ReadProducts(string rep, int page) => new SnapshotStore(device.Workspace(rep), clock).ReadProducts(page);
-    public OfflineProductDetail? ReadProduct(string rep, Guid id) => new SnapshotStore(device.Workspace(rep), clock).ReadProduct(id);
+    public OfflineProductPage ReadProducts(string rep, int page) => Snapshot(rep).ReadProducts(page);
+    public OfflineProductDetail? ReadProduct(string rep, Guid id) => Snapshot(rep).ReadProduct(id);
 
-    public LocationSearchIndex ReadLocationIndex(string rep) => new SnapshotStore(device.Workspace(rep), clock).ReadLocationIndex();
+    public LocationSearchIndex ReadLocationIndex(string rep) => Snapshot(rep).ReadLocationIndex();
 
-    public OfflineLocationDetail? ReadLocation(string rep, Guid id) => new SnapshotStore(device.Workspace(rep), clock).ReadLocation(id);
+    public OfflineLocationDetail? ReadLocation(string rep, Guid id) => Snapshot(rep).ReadLocation(id);
 
     // Order entry: products are found offline in the active snapshot, and each added line is saved at once.
-    public ProductSearchIndex ReadProductIndex(string rep) => new SnapshotStore(device.Workspace(rep), clock).ReadProductIndex(PriceToday());
+    public ProductSearchIndex ReadProductIndex(string rep) => Snapshot(rep).ReadProductIndex(PriceToday());
 
     /// <summary>Targeted lookup of specific product IDs from the active snapshot without scanning or sorting the full catalogue.</summary>
     public SnapshotProductLookup ReadProductLookup(string rep, IReadOnlyCollection<Guid> productIds, bool includePrices = false) =>
-        new SnapshotStore(device.Workspace(rep), clock).ReadProductLookup(productIds, includePrices ? PriceToday() : null);
+        Snapshot(rep).ReadProductLookup(productIds, includePrices ? PriceToday() : null);
 
     /// <summary>What the shop prices with offline: its customer's tiers and the products' breaks (WI-064).</summary>
     public LocationPrices ReadLocationPrices(string rep, Guid locationId) =>
-        new SnapshotStore(device.Workspace(rep), clock).ReadLocationPrices(locationId, PriceToday());
+        Snapshot(rep).ReadLocationPrices(locationId, PriceToday());
 
     /// <summary>T-06's stock check: the downloaded products and the shop's Suggested List (T-5.4.1).</summary>
     public StockCheckStart ReadStockCheckStart(string rep, Guid locationId) =>
-        new SnapshotStore(device.Workspace(rep), clock).ReadStockCheckStart(locationId, PriceToday());
+        Snapshot(rep).ReadStockCheckStart(locationId, PriceToday());
 
     public OrderResult AddOrderLine(string rep, Guid orderId, Guid locationId, Guid productId, decimal quantity) =>
         new OrderStore(device.Workspace(rep), clock).AddLine(orderId, locationId, productId, quantity);
@@ -299,7 +333,7 @@ public sealed partial class TabletApp : IDisposable
     /// <summary>T-5.1.5: the shop's last Call gaps still open, for an order with no Call; <paramref name="index"/> is the products
     /// order entry already read, so the gaps come from the same downloaded day.</summary>
     public CarriedLow? ReadCarriedLow(string rep, Guid locationId, Guid orderId, ProductSearchIndex index) =>
-        CarriedGaps.Read(device.Workspace(rep), locationId, orderId, index);
+        CarriedGaps.Read(device.Workspace(rep), locationId, orderId, index, index.Generation is null ? null : Snapshot(rep));
 
     /// <summary>T-5.1.6: each product's quantity on the shop's recent accepted orders, from the same downloaded day as
     /// <paramref name="index"/>, for the out-of-pattern marker on Review.</summary>
@@ -309,7 +343,7 @@ public sealed partial class TabletApp : IDisposable
     /// <summary>T-5.1.6: each product's quantity on the shop's recent accepted orders in <paramref name="generation"/>, for
     /// screens that read line metadata without building a full <see cref="ProductSearchIndex"/>.</summary>
     public IReadOnlyDictionary<Guid, IReadOnlyList<OrderedQuantity>> ReadOrderedQuantities(string rep, Guid locationId,
-        string? generation) => new SnapshotStore(device.Workspace(rep), clock).ReadOrderedQuantities(generation, locationId);
+        string? generation) => Snapshot(rep).ReadOrderedQuantities(generation, locationId);
 
     // Changing an unsent order before Sync (T-5.2.1); OrderTransitions decides what each standing allows.
     public OrderView? ReadOrderView(string rep, Guid orderId) => new OrderStore(device.Workspace(rep), clock).Read(orderId);
@@ -324,7 +358,7 @@ public sealed partial class TabletApp : IDisposable
 
     /// <summary>T-08 (T-7.5.1): a sent order's last known status, worded for today; null when the last Sync didn't carry it.</summary>
     public SentOrderSummary? ReadSentOrderSummary(string rep, TabletOrder order) =>
-        new SnapshotStore(device.Workspace(rep), clock).ReadSentOrderStatus(order.Id) is { } status
+        Snapshot(rep).ReadSentOrderStatus(order.Id) is { } status
             ? SentOrderText.For(status, order.Lines, clock.GetUtcNow()) : null;
 
     /// <summary>T-05's Recent list (WI-075 D2): this shop's sent calls and orders, newest five.</summary>

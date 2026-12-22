@@ -9,6 +9,25 @@ public sealed record SqliteEngine(string Version, string SourceId, string Journa
     public const string RequiredVersion = "3.53.3";
     private static readonly Version MinimumVersion = new(3, 53, 3);
     private static readonly Lazy<bool> Initialized = new(() => { SQLitePCL.Batteries_V2.Init(); return true; });
+    private static readonly AsyncLocal<Action<string>?> SqlTrace = new();
+
+    internal static IDisposable TraceSql(Action<string> onSql)
+    {
+        Action<string>? previous = SqlTrace.Value;
+        SqlTrace.Value = onSql;
+        return new SqlTraceScope(previous);
+    }
+
+    private sealed class SqlTraceScope(Action<string>? previous) : IDisposable
+    {
+        private bool disposed;
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            SqlTrace.Value = previous;
+        }
+    }
 
     internal static SqliteConnection Open(string path)
     {
@@ -18,6 +37,8 @@ public sealed record SqliteEngine(string Version, string SourceId, string Journa
             DataSource = path, Pooling = false, DefaultTimeout = 30
         }.ToString());
         connection.Open();
+        if (SqlTrace.Value is { } trace && connection.Handle is { } handle)
+            SQLitePCL.raw.sqlite3_trace(handle, (_, sql) => trace(sql.utf8_to_string()), null);
         Execute(connection, "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA wal_autocheckpoint=1000;");
         return connection;
     }

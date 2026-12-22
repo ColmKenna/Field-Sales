@@ -20,7 +20,7 @@ public sealed partial class SnapshotStore
     /// <summary><see cref="ReadLocation"/> for a caller that already holds the store's gate.</summary>
     internal OfflineLocationDetail? ReadLocationHeld(Guid id)
     {
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         SnapshotLocation? assigned = ReadAssignedLocation(connection, id);
         if (assigned is not null) return new(assigned, true, false);
         Dictionary<Guid, bool> references = LocationRetention.References(workspace);
@@ -44,7 +44,7 @@ public sealed partial class SnapshotStore
     {
         if (ids.Count == 0) return new Dictionary<Guid, string>();
         Dictionary<Guid, string> names = new(ids.Count);
-        using (SqliteConnection connection = Open())
+        using (SqliteConnection connection = OpenRead())
         using (SqliteCommand command = connection.CreateCommand())
         {
             command.CommandText = """
@@ -76,6 +76,28 @@ public sealed partial class SnapshotStore
             }
         }
         return names;
+    }
+
+    /// <summary>Reads <see cref="HomeLocation"/> rows from the active snapshot for only the requested location IDs.</summary>
+    public IReadOnlyDictionary<Guid, HomeLocation> ReadLocations(IReadOnlySet<Guid> ids)
+    {
+        if (ids.Count == 0) return new Dictionary<Guid, HomeLocation>();
+        Dictionary<Guid, HomeLocation> locations = new(ids.Count);
+        using SqliteConnection connection = OpenRead();
+        using SqliteCommand command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT l.id, l.name, l.town_name, l.customer_name
+            FROM locations l JOIN active a ON a.generation=l.generation
+            WHERE l.id IN (SELECT value FROM json_each($ids))
+            """;
+        command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids));
+        using SqliteDataReader reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            Guid id = Guid.Parse(reader.GetString(0));
+            locations[id] = new(id, reader.GetString(1), reader.GetString(2), reader.GetString(3));
+        }
+        return locations;
     }
 
     // One statement binds the active pointer and the entire identity to the same generation.

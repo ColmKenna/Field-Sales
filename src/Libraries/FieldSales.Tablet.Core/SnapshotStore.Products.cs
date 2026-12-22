@@ -43,7 +43,7 @@ public sealed partial class SnapshotStore
     /// <c>PRIMARY KEY(generation, id)</c> index on <c>products</c>.</summary>
     public SnapshotProductLookup ReadProductLookup(IReadOnlyCollection<Guid> productIds, DateOnly? priceDay = null)
     {
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -118,7 +118,7 @@ public sealed partial class SnapshotStore
     /// <summary>Product identities in one active generation, excluding retained recovery copies.</summary>
     public IReadOnlySet<Guid> ReadProductIds()
     {
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "SELECT p.id FROM products p JOIN active a ON a.generation=p.generation";
         using SqliteDataReader reader = command.ExecuteReader();
@@ -131,7 +131,7 @@ public sealed partial class SnapshotStore
     public OfflineProductPage ReadProducts(int page)
     {
         if (page < 0 || page > int.MaxValue / ProductPageSize) throw new ArgumentOutOfRangeException(nameof(page));
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -158,7 +158,7 @@ public sealed partial class SnapshotStore
     /// <summary>Reads a product and its facts from one active generation, even if Sync activates another during the read.</summary>
     public OfflineProductDetail? ReadProduct(Guid id)
     {
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;

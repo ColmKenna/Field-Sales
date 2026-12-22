@@ -29,14 +29,15 @@ public sealed class HomeRecordReader(RepWorkspace workspace, TimeProvider clock)
 {
     /// <param name="planned">An ordered, already-resolved plan supplied by future visit planning.
     /// Production currently supplies none; checkpoint fixtures exercise this composition boundary.</param>
-    public HomeDayRecord Read(IReadOnlyList<HomeLocation>? planned = null)
+    /// <param name="snapshotStore">Optional initialized store to reuse instead of opening a new one.</param>
+    public HomeDayRecord Read(IReadOnlyList<HomeLocation>? planned = null, SnapshotStore? snapshotStore = null)
     {
         planned ??= [];
         DateOnly today = DateOnly.FromDateTime(clock.GetLocalNow().DateTime);
         IReadOnlyList<HomeStoredWork> work = new UnsentStore(workspace).ReadHomeWork(today);
         int total = work.Count(row => row.SentUtc is null);
         int attention = work.Count(row => row.SentUtc is null && row.Item.Rejection is not null);
-        SnapshotStore? snapshot = File.Exists(workspace.SnapshotPath) ? new(workspace, clock) : null;
+        SnapshotStore? snapshot = snapshotStore ?? (File.Exists(workspace.SnapshotPath) ? new(workspace, clock) : null);
         // T-8.5.1 (S8, S11): orders with lines the rep hasn't told the shop about, shown only while there are some.
         IReadOnlyList<OrderWithRemovedLines> removed = snapshot?.ReadRemovedLines() ?? [];
         int notSupplied = removed.Count == 0 ? 0
@@ -44,8 +45,6 @@ public sealed class HomeRecordReader(RepWorkspace workspace, TimeProvider clock)
         HomeCounter unsent = new("unsent", "Unsent", total, "/sync", attention == 0 ? null
             : attention == 1 ? "1 needs attention" : $"{attention} need attention");
         HomeCounter[] counters = notSupplied == 0 ? [unsent] : [unsent, new("not-supplied", "Not supplied", notSupplied, "/not-supplied")];
-        Dictionary<Guid, HomeLocation> identities = snapshot?.ReadLocations().ToDictionary(row => row.Id) ?? [];
-        foreach (HomeLocation location in planned) identities.TryAdd(location.Id, location);
         Dictionary<Guid, List<HomeCall>> calls = [];
         Dictionary<Guid, List<HomeOrder>> orders = [];
         bool unreadable = false;
@@ -55,6 +54,12 @@ public sealed class HomeRecordReader(RepWorkspace workspace, TimeProvider clock)
             if (row.Item.Kind == UnsentKind.Call) AddCall(row.Item);
             else if (row.Item.Kind == UnsentKind.Order) AddOrder(row);
         }
+
+        HashSet<Guid> neededIds = [.. planned.Select(location => location.Id), .. calls.Keys, .. orders.Keys];
+        Dictionary<Guid, HomeLocation> identities = snapshot is not null && neededIds.Count > 0
+            ? new(snapshot.ReadLocations(neededIds))
+            : [];
+        foreach (HomeLocation location in planned) identities.TryAdd(location.Id, location);
 
         void AddCall(UnsentItem item)
         {

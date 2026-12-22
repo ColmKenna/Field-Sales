@@ -41,10 +41,11 @@ public static class CarriedGaps
 
     /// <summary>Reads what <see cref="Of"/> needs from this tablet: the gaps in <paramref name="index"/>'s generation, and every
     /// saved Call and order, unsent (in any state) or already sent at the shop.</summary>
-    public static CarriedLow? Read(RepWorkspace workspace, Guid locationId, Guid orderOnScreen, ProductSearchIndex index)
+    public static CarriedLow? Read(RepWorkspace workspace, Guid locationId, Guid orderOnScreen, ProductSearchIndex index,
+        SnapshotStore? snapshotStore = null)
     {
         if (index.Generation is not { } generation) return null;
-        SnapshotStore snapshot = new(workspace);
+        SnapshotStore snapshot = snapshotStore ?? new(workspace);
         if (snapshot.ReadManifest(generation) is not { } manifest) return null;
         LastCallGaps? gaps = snapshot.ReadLastCallGaps(generation, locationId);
         List<TabletCall> calls = [];
@@ -67,7 +68,7 @@ public sealed partial class SnapshotStore
     /// <summary>The manifest of one generation, or null when there is no such generation.</summary>
     public SnapshotManifest? ReadManifest(string generation)
     {
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "SELECT manifest FROM generations WHERE id=$g";
         command.Parameters.AddWithValue("$g", generation);
@@ -80,7 +81,7 @@ public sealed partial class SnapshotStore
     public LastCallGaps? ReadLastCallGaps(string? generation, Guid locationId)
     {
         if (generation is null) return null;
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             SELECT call_id, called_on, product_id FROM last_call_low_lines WHERE generation=$g AND location_id=$l ORDER BY product_id

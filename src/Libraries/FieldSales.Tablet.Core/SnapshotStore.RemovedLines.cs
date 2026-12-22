@@ -18,7 +18,7 @@ public sealed partial class SnapshotStore
     public IReadOnlyList<OrderWithRemovedLines> ReadRemovedLines()
     {
         if (!File.Exists(workspace.SnapshotPath)) return [];
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             SELECT r.order_id, o.location_id, l.name, o.taken_on, r.line_id, r.product_name, r.reason, r.removed_utc, r.told_utc

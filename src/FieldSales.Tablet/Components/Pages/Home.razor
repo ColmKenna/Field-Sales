@@ -24,7 +24,7 @@
 }
 
 @code {
-    private HomeView? home;
+    private HomeSummary? home;
     private HomeDayRecord? record;
     private string? problem;
     private int load;
@@ -48,12 +48,12 @@
         if (disposed || current != load || version != Tablet.SessionVersion) return;
         if (entry.Screen != EntryScreen.Home) { home = null; Navigation.NavigateTo("/"); return; }
         TimeSpan entered = Stopwatch.GetElapsedTime(started);
-        HomeView? availableHome = null;
+        HomeSummary? availableHome = null;
         try
         {
             HomeDayRecord read = await Task.Run(() =>
             {
-                availableHome = Tablet.ReadHome(entry.RepSubject!);
+                availableHome = Tablet.ReadHomeSummary(entry.RepSubject!);
                 return Tablet.ReadHomeRecord(entry.RepSubject!);
             });
             if (disposed || current != load || version != Tablet.SessionVersion) return;
@@ -75,7 +75,7 @@
 
     protected override void OnAfterRender(bool firstRender)
     {
-        if (home is not null) TabletTiming.HomeShown(home.Locations.Count);
+        if (home is not null) TabletTiming.HomeShown(home.LocationCount);
     }
 
     private void OnResumed() => _ = InvokeAsync(async () => { await GuardAsync(Tablet.EnterAsync); StateHasChanged(); });
