@@ -33,20 +33,42 @@ public sealed class CustomerTierPricing(CatalogueDbContext catalogue, DirectoryD
             .Select(link => link.PriceTierId).ToArrayAsync(cancellationToken);
 
     /// <summary>The tiers <paramref name="tierIds"/> name, as the engine reads them, by name. Unknown ids are left out.</summary>
-    public async Task<FieldSales.Pricing.PriceTier[]> EngineTiersAsync(IReadOnlyCollection<Guid> tierIds, CancellationToken cancellationToken)
+    public Task<FieldSales.Pricing.PriceTier[]> EngineTiersAsync(IReadOnlyCollection<Guid> tierIds, CancellationToken cancellationToken) =>
+        EngineTiersAsync(tierIds, productIds: null, cancellationToken);
+
+    /// <summary>The tiers <paramref name="tierIds"/> name, as the engine reads them, by name. When <paramref name="productIds"/>
+    /// is supplied, only overrides for those products are loaded from SQL. Unknown ids are left out.</summary>
+    public async Task<FieldSales.Pricing.PriceTier[]> EngineTiersAsync(IReadOnlyCollection<Guid> tierIds,
+        IReadOnlyCollection<Guid>? productIds, CancellationToken cancellationToken)
     {
         if (tierIds.Count == 0) return [];
-        List<PriceTier> tiers = await catalogue.PriceTiers.AsNoTracking().Include(tier => tier.Overrides)
-            .Where(tier => tierIds.Contains(tier.Id)).ToListAsync(cancellationToken);
+        IQueryable<PriceTier> query = catalogue.PriceTiers.AsNoTracking();
+        if (productIds is null)
+            query = query.Include(tier => tier.Overrides);
+        else if (productIds.Count > 0)
+        {
+            Guid[] scopedProducts = [.. productIds.Distinct()];
+            query = query.Include(tier => tier.Overrides.Where(entry => scopedProducts.Contains(entry.ProductId)));
+        }
+
+        List<PriceTier> tiers = await query.Where(tier => tierIds.Contains(tier.Id)).ToListAsync(cancellationToken);
         return [.. tiers.OrderBy(tier => tier.Name, StringComparer.Ordinal).Select(tier => tier.ToEngine())];
     }
 
     /// <summary>The tiers a Location prices against: its customer's. Null when there is no such Location.</summary>
-    public async Task<FieldSales.Pricing.PriceTier[]?> TiersForLocationAsync(Guid locationId, CancellationToken cancellationToken)
+    public Task<FieldSales.Pricing.PriceTier[]?> TiersForLocationAsync(Guid locationId, CancellationToken cancellationToken) =>
+        TiersForLocationAsync(locationId, productIds: null, cancellationToken);
+
+    /// <summary>The tiers a Location prices against, optionally scoped to <paramref name="productIds"/>. Null when there is no
+    /// such Location.</summary>
+    public async Task<FieldSales.Pricing.PriceTier[]?> TiersForLocationAsync(Guid locationId,
+        IReadOnlyCollection<Guid>? productIds, CancellationToken cancellationToken)
     {
         Guid? customerId = await directory.Locations.AsNoTracking().Where(location => location.Id == locationId)
             .Select(location => (Guid?)location.CustomerId).SingleOrDefaultAsync(cancellationToken);
-        return customerId is Guid customer ? await EngineTiersAsync(await TierIdsAsync(customer, cancellationToken), cancellationToken) : null;
+        return customerId is Guid customer
+            ? await EngineTiersAsync(await TierIdsAsync(customer, cancellationToken), productIds, cancellationToken)
+            : null;
     }
 
     /// <summary>What <paramref name="locationId"/> pays for <paramref name="quantity"/> of <paramref name="productId"/> on
@@ -55,7 +77,7 @@ public sealed class CustomerTierPricing(CatalogueDbContext catalogue, DirectoryD
     public async Task<ResolvedPrice?> ResolveForLocationAsync(Guid locationId, Guid productId, decimal quantity, DateOnly date,
         CancellationToken cancellationToken)
     {
-        if (await TiersForLocationAsync(locationId, cancellationToken) is not { } tiers) return null;
+        if (await TiersForLocationAsync(locationId, [productId], cancellationToken) is not { } tiers) return null;
         Product? product = await PricedProductsQuery().SingleOrDefaultAsync(row => row.Id == productId, cancellationToken);
         return product is null ? null : PriceResolver.Resolve(product.ToPricedProduct(), tiers, quantity, date);
     }
