@@ -1,6 +1,8 @@
 namespace FieldSales.Directory.Contracts;
 
 public sealed record CustomerSummary(Guid Id, string Name, int LocationCount);
+public sealed record CustomerSearchResponse(IReadOnlyList<CustomerSummary> Items,
+    int TotalCount = 0, int Page = 1, int PageSize = 50);
 public sealed record CustomerDetails(Guid Id, string Name, string Version, IReadOnlyList<LocationSummary> Locations);
 public sealed record LocationSummary(Guid Id, string Name, TownChoice Town, string? Eircode, string Version,
     DirectoryTypeChoice? Type = null, LocationPosition? Position = null);

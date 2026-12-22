@@ -7,9 +7,53 @@ namespace FieldSales.Api.Directory;
 public sealed class CustomerStore(DirectoryDbContext db, GeographyStore geography,
     LocationPositionResolver positions, TimeProvider clock, CoverageOwnershipReader ownership, AssignmentHistoryWriter history)
 {
+    public const int DefaultPageSize = 50;
+    public const int MaximumPageSize = 200;
+
     public Task<CustomerSummary[]> ListAsync(CancellationToken ct) => db.Customers.AsNoTracking()
         .OrderBy(customer => customer.Name).ThenBy(customer => customer.Id)
         .Select(customer => new CustomerSummary(customer.Id, customer.Name, customer.Locations.Count)).ToArrayAsync(ct);
+
+    public async Task<CustomerSearchResponse> SearchAsync(string? q, int? page, int? pageSize, CancellationToken ct)
+    {
+        int effectivePageSize = Math.Clamp(pageSize ?? DefaultPageSize, 1, MaximumPageSize);
+        int effectivePage = Math.Clamp(page ?? 1, 1, int.MaxValue / effectivePageSize);
+        string query = q?.Trim() ?? string.Empty;
+        if (query.Length > CustomerDirectoryFields.MaximumNameLength)
+            return new([], 0, effectivePage, effectivePageSize);
+
+        IQueryable<Customer> customers = db.Customers.AsNoTracking();
+        if (query.Length != 0)
+        {
+            customers = customers.Where(customer =>
+                EF.Functions.Collate(customer.Name, "Latin1_General_100_CI_AS").Contains(query));
+        }
+
+        int totalCount = await customers.CountAsync(ct);
+        int skip = (effectivePage - 1) * effectivePageSize;
+        if (totalCount == 0 || skip >= totalCount)
+            return new([], totalCount, effectivePage, effectivePageSize);
+
+        var pageRows = await customers
+            .OrderBy(customer => customer.Name).ThenBy(customer => customer.Id)
+            .Skip(skip).Take(effectivePageSize)
+            .Select(customer => new { customer.Id, customer.Name })
+            .ToArrayAsync(ct);
+
+        if (pageRows.Length == 0)
+            return new([], totalCount, effectivePage, effectivePageSize);
+
+        Guid[] pageIds = [.. pageRows.Select(row => row.Id)];
+        Dictionary<Guid, int> locationCounts = await db.Locations.AsNoTracking()
+            .Where(location => pageIds.Contains(location.CustomerId))
+            .GroupBy(location => location.CustomerId)
+            .Select(group => new { CustomerId = group.Key, Count = group.Count() })
+            .ToDictionaryAsync(entry => entry.CustomerId, entry => entry.Count, ct);
+
+        CustomerSummary[] items = [.. pageRows.Select(row =>
+            new CustomerSummary(row.Id, row.Name, locationCounts.GetValueOrDefault(row.Id)))];
+        return new(items, totalCount, effectivePage, effectivePageSize);
+    }
 
     public async Task<CustomerDetails?> FindCustomerAsync(Guid id, CancellationToken ct)
     {

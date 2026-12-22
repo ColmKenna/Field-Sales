@@ -10,6 +10,8 @@ public static class CustomerEndpoints
     {
         var group = app.MapGroup("/directory").RequireAuthorization("HeadOfficeDirectory");
         group.MapGet("/customers", async (CustomerStore store, CancellationToken ct) => Results.Ok(await store.ListAsync(ct)));
+        group.MapGet("/customers/search", async (string? q, int? page, int? pageSize, CustomerStore store, CancellationToken ct) =>
+            Results.Ok(await store.SearchAsync(q, page, pageSize, ct)));
         group.MapGet("/customers/{id:guid}", async (Guid id, CustomerStore store, CancellationToken ct) =>
             await store.FindCustomerAsync(id, ct) is { } customer ? Results.Ok(customer) : Results.NotFound());
         group.MapPost("/customers", (CreateCustomerRequest request, CustomerStore store, CancellationToken ct) => GuardAsync(async () =>

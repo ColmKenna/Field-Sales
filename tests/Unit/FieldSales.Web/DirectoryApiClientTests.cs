@@ -213,6 +213,49 @@ public sealed class DirectoryApiClientTests : IDisposable
         else Assert.Null(result.Value);
     }
 
+    [Fact]
+    public async Task Should_SendOnlyTheSearchParametersGiven_When_SearchingCustomers()
+    {
+        var page = new CustomerSearchResponse([], 0, 1, 50);
+        using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, page));
+
+        _ = await Client(handler).SearchCustomersAsync(null, ct: default);
+        Assert.Equal("/directory/customers/search", handler.PathAndQuery);
+        _ = await Client(handler).SearchCustomersAsync("", ct: default);
+        Assert.Equal("/directory/customers/search", handler.PathAndQuery);
+        _ = await Client(handler).SearchCustomersAsync("O'Brien & Co", page: 2, pageSize: 25, ct: default);
+        Assert.Equal("/directory/customers/search?q=O%27Brien%20%26%20Co&page=2&pageSize=25", handler.PathAndQuery);
+    }
+
+    [Theory]
+    [InlineData("valid", true)] [InlineData("empty", true)] [InlineData("null-items", false)]
+    [InlineData("negative-total", false)] [InlineData("zero-page", false)] [InlineData("zero-page-size", false)]
+    [InlineData("null-entry", false)] [InlineData("missing-name", false)] [InlineData("no-locations", false)]
+    public async Task Should_RejectAnIncompleteCustomerSearchReply_When_SearchingCustomers(string kind, bool accepted)
+    {
+        var customer = new CustomerSummary(Guid.NewGuid(), "Byrne's", 1);
+        CustomerSearchResponse reply = kind switch
+        {
+            "empty" => new([], 0, 1, 50),
+            "null-items" => new(null!, 0, 1, 50),
+            "negative-total" => new([customer], -1, 1, 50),
+            "zero-page" => new([customer], 1, 0, 50),
+            "zero-page-size" => new([customer], 1, 1, 0),
+            "null-entry" => new([null!], 1, 1, 50),
+            "missing-name" => new([customer with { Name = null! }], 1, 1, 50),
+            "no-locations" => new([customer with { LocationCount = 0 }], 1, 1, 50),
+            _ => new([customer], 1, 1, 50)
+        };
+        using var handler = new ReplyHandler(_ => Json(HttpStatusCode.OK, reply));
+
+        var result = await Client(handler).SearchCustomersAsync("Byrne", page: 1, pageSize: 50, ct: default);
+
+        Assert.Equal(accepted ? HttpStatusCode.OK : HttpStatusCode.ServiceUnavailable, result.Status);
+        Assert.Equal(accepted, result.Success);
+        if (accepted) Assert.Equal(reply.TotalCount, result.Value!.TotalCount);
+        else Assert.Null(result.Value);
+    }
+
     [Theory]
     [InlineData(true)] [InlineData(false)]
     public async Task Should_RequireAValidTypeOnEachContact_When_ListingContactChoices(bool valid)
