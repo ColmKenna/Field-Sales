@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -7,6 +8,8 @@ namespace FieldSales.Identity.Services.Grants;
 ///     Strongly typed domain identifier for a persisted grant key.
 /// </summary>
 [JsonConverter(typeof(GrantKeyJsonConverter))]
+[SuppressMessage("Design", "CA1036:Override methods on comparable types",
+    Justification = "IComparable is implemented for deterministic sorting only; relational operators are intentionally omitted on opaque identifier value objects.")]
 public readonly record struct GrantKey(string Value) : IComparable<GrantKey>, IEquatable<GrantKey>
 {
     public static readonly GrantKey Empty = new(string.Empty);

@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace FieldSales.Identity.Services;
 
 /// <summary>
@@ -20,6 +22,8 @@ public sealed class ListResult<T>
 
     public bool HasNextPage => PageNumber < TotalPages;
 
+    [SuppressMessage("Design", "CA1000:Do not declare static members on generic types",
+        Justification = "Static factory methods on ListResult<T> are part of the established public contract.")]
     public static ListResult<T> Page(IReadOnlyList<T> items, int totalCount, Pagination pagination)
     {
         Pagination normalized = pagination.Normalize();
@@ -30,8 +34,12 @@ public sealed class ListResult<T>
         };
     }
 
+    [SuppressMessage("Design", "CA1000:Do not declare static members on generic types",
+        Justification = "Static factory methods on ListResult<T> are part of the established public contract.")]
     public static ListResult<T> Empty(Pagination pagination) => Page(Array.Empty<T>(), 0, pagination);
 
+    [SuppressMessage("Design", "CA1000:Do not declare static members on generic types",
+        Justification = "Static factory methods on ListResult<T> are part of the established public contract.")]
     public static ListResult<T> Empty(int pageNumber = 1, int pageSize = 10) =>
         Empty(Pagination.Normalize(pageNumber, pageSize));
 }

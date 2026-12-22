@@ -1,0 +1,8 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+
+  <PropertyGroup>
+    <!-- Keep test projects on the default analysis level so test-only recommended warnings do not flood builds. -->
+    <AnalysisLevel>latest-default</AnalysisLevel>
+  </PropertyGroup>
+</Project>

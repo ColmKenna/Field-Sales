@@ -1,7 +1,10 @@
+using System.Diagnostics.CodeAnalysis;
 using FieldSales.Quantities;
 
 namespace FieldSales.Api.Catalogue;
 
+[SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix",
+    Justification = "Domain term representing a catalogue product attribute, not a System.Attribute.")]
 public sealed record ProductAttribute(string Name, string Value, bool IsArchived = false);
 
 public sealed class Product

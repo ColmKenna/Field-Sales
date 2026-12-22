@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -7,6 +8,8 @@ namespace FieldSales.Identity.Services.Roles;
 ///     Strongly typed domain identifier for an Identity role.
 /// </summary>
 [JsonConverter(typeof(RoleIdJsonConverter))]
+[SuppressMessage("Design", "CA1036:Override methods on comparable types",
+    Justification = "IComparable is implemented for deterministic sorting only; relational operators are intentionally omitted on opaque identifier value objects.")]
 public readonly record struct RoleId(string Value) : IComparable<RoleId>, IEquatable<RoleId>
 {
     public static readonly RoleId Empty = new(string.Empty);

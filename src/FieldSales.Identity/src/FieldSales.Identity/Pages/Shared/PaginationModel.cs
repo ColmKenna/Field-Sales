@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Primitives;
 using FieldSales.Identity.Services;
 
@@ -52,7 +53,7 @@ public sealed class PaginationModel
     private Dictionary<string, string?> PageRoute(int pageNumber, IQueryCollection? currentQuery)
     {
         Dictionary<string, string?> route = ResolveBaseRoute(currentQuery);
-        route["PageNumber"] = pageNumber.ToString();
+        route["PageNumber"] = pageNumber.ToString(CultureInfo.InvariantCulture);
         return route;
     }
 

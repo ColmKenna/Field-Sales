@@ -237,7 +237,7 @@ public sealed class ContactStore(DirectoryDbContext db)
         .OrderBy(location => location.Id)
         .Include(location => location.Contacts).ThenInclude(link => link.Contact)
         .ToListAsync(ct);
-    private static void CheckAffectedVersions(IReadOnlyList<Location> locations, IReadOnlyList<ContactLocationVersion>? supplied)
+    private static void CheckAffectedVersions(List<Location> locations, IReadOnlyList<ContactLocationVersion>? supplied)
     {
         if (supplied is null || supplied.Any(item => item is null) || supplied.Count != locations.Count || supplied.Select(item => item.LocationId).Distinct().Count() != supplied.Count
             || supplied.Any(item => locations.All(location => location.Id != item.LocationId)))
@@ -269,9 +269,9 @@ public sealed class ContactStore(DirectoryDbContext db)
     private Task<Location?> RosterAsync(Guid id, CancellationToken ct) => db.Locations
         .FromSqlInterpolated($"SELECT * FROM [Locations] WITH (UPDLOCK,HOLDLOCK) WHERE [Id]={id}")
         .Include(location => location.Contacts).ThenInclude(link => link.Contact).SingleOrDefaultAsync(ct);
-    private Task<List<Location>> RostersAsync(IReadOnlyList<Guid> orderedIds, CancellationToken ct)
+    private Task<List<Location>> RostersAsync(Guid[] orderedIds, CancellationToken ct)
     {
-        if (orderedIds.Count == 0) return Task.FromResult<List<Location>>([]);
+        if (orderedIds.Length == 0) return Task.FromResult<List<Location>>([]);
         string json = JsonSerializer.Serialize(orderedIds);
         return db.Locations
             .FromSqlInterpolated($"""

@@ -50,7 +50,7 @@ public sealed class EditModel(IIdentityResourceEditorService editorService) : Pa
     /// </summary>
     private const string OpenIdClaimType = "openid";
 
-    private static IReadOnlyList<ScopeChipItem> BuildClaimChips(IdentityResourceEditorModel editor) =>
+    private static List<ScopeChipItem> BuildClaimChips(IdentityResourceEditorModel editor) =>
         editor.UserClaims
             .Select(claim => new ScopeChipItem(claim, IsLocked(editor, claim), LockReason(editor, claim)))
             .ToList();

@@ -8,6 +8,8 @@ namespace FieldSales.Identity.Services.AuditLogs;
 ///     Strongly typed domain value object representing an audit log action.
 /// </summary>
 [JsonConverter(typeof(AuditActionJsonConverter))]
+[SuppressMessage("Design", "CA1036:Override methods on comparable types",
+    Justification = "IComparable is implemented for deterministic sorting only; relational operators are intentionally omitted on opaque identifier value objects.")]
 public readonly record struct AuditAction(string Value)
     : IComparable<AuditAction>, IEquatable<AuditAction>, IParsable<AuditAction>
 {

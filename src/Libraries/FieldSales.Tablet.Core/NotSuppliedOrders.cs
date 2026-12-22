@@ -47,8 +47,10 @@ public sealed class NotSuppliedOrders(RepWorkspace workspace, TimeProvider clock
     {
         if (ReadRemoved().FirstOrDefault(order => order.OrderId == orderId) is not { } removed) return null;
         UnsentStore unsent = new(workspace);
-        if (Untold([removed], unsent.ReadToldForOrders([orderId])).FirstOrDefault() is not { } order)
+        IReadOnlyList<NotSuppliedOrder> untold = Untold([removed], unsent.ReadToldForOrders([orderId]));
+        if (untold.Count == 0)
             return null;
+        NotSuppliedOrder order = untold[0];
         DateTimeOffset now = clock.GetUtcNow();
         TabletTold told = Told(order, now, null);
         unsent.SaveTold([told], now);

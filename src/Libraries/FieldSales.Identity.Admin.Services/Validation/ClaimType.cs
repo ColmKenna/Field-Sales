@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace FieldSales.Identity.Services.Validation;
 
 /// <summary>
@@ -5,6 +7,8 @@ namespace FieldSales.Identity.Services.Validation;
 ///     user claims. Centralizes the required/max-length rule previously duplicated (and, in one case,
 ///     missing) across the three editor services.
 /// </summary>
+[SuppressMessage("Design", "CA1036:Override methods on comparable types",
+    Justification = "IComparable is implemented for deterministic sorting only; relational operators are intentionally omitted on opaque identifier value objects.")]
 public readonly record struct ClaimType(string Value) : IComparable<ClaimType>, IEquatable<ClaimType>
 {
     public static readonly ClaimType Empty = new(string.Empty);

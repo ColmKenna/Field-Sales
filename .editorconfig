@@ -91,6 +91,17 @@ dotnet_naming_style.camel_case_style.capitalization = camel_case
 dotnet_diagnostic.CA1848.severity = warning
 dotnet_diagnostic.CA1873.severity = warning
 
+# ==========================================
+# 9. Intentional ASP.NET Core / Blazor Shared Namespaces
+# ==========================================
+# 'Shared' is the standard ASP.NET Core Razor Pages and Blazor folder convention;
+# these namespaces are C#-only application code, not cross-language libraries.
+[src/FieldSales.Identity/src/FieldSales.Identity/Pages/Shared/*.cs]
+dotnet_diagnostic.CA1716.severity = none
+
+[src/FieldSales.Tablet/Components/Shared/*.cs]
+dotnet_diagnostic.CA1716.severity = none
+
 
 # ==========================================
 # Exclude Migrations and Generated Code

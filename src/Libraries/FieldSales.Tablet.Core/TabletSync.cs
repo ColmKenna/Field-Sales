@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
@@ -120,6 +121,8 @@ public sealed partial class TabletSync(RepWorkspace workspace, HttpClient http, 
 
     public SnapshotStore Store { get; } = new(workspace, clock);
 
+    [SuppressMessage("Design", "CA1068:CancellationToken parameters must come last",
+        Justification = "Preserves existing signature shared with TabletApp and integration tests.")]
     public async Task<SyncOutcome> SyncAsync(SnapshotHooks? hooks = null, CancellationToken ct = default,
         IProgress<UploadProgress>? progress = null)
     {

@@ -73,8 +73,7 @@ public sealed partial class ClientCreateService(
     private async Task<ClientCreateResult> CloneClientCoreAsync(string sourceClientId, ClientCreateInputModel input,
         AuditOperation audit, CancellationToken cancellationToken = default)
     {
-        if (input is null)
-            throw new ArgumentNullException(nameof(input));
+        ArgumentNullException.ThrowIfNull(input);
 
         Client? sourceClient = await configurationDbContext.Clients
             .AsNoTracking()
@@ -176,8 +175,7 @@ public sealed partial class ClientCreateService(
     private async Task<ClientCreateResult> CreateClientCoreAsync(ClientCreateInputModel input,
         AuditOperation audit, CancellationToken cancellationToken = default)
     {
-        if (input is null)
-            throw new ArgumentNullException(nameof(input));
+        ArgumentNullException.ThrowIfNull(input);
 
         var errors = new ValidationErrorDictionary();
         ClientDraft draft = ReadDraft(input, errors);

@@ -71,7 +71,7 @@ public sealed class RepTerritoryReader(DirectoryDbContext db, CoverageReadStore 
     }
 
     private static RepTerritoryPage BuildTerritory(string rep, string? manager, Func<string, StaffChoice> person,
-        TerritoryAssignment[] assignments, LocationOwnershipPath[] paths, IReadOnlyDictionary<Guid, Region> regions,
+        TerritoryAssignment[] assignments, LocationOwnershipPath[] paths, Dictionary<Guid, Region> regions,
         IReadOnlyDictionary<Guid, County> counties, IReadOnlyDictionary<Guid, Town> towns)
     {
         var resolver = new EffectiveOwnerResolver(assignments);

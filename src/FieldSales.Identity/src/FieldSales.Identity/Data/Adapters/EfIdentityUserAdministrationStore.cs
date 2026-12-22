@@ -467,6 +467,8 @@ public sealed class EfIdentityUserAdministrationStore(
         return query.Where(u =>
             (u.NormalizedUserName != null && EF.Functions.Like(u.NormalizedUserName, pattern)) ||
             (u.NormalizedEmail != null && EF.Functions.Like(u.NormalizedEmail, pattern)) ||
+#pragma warning disable CA1304, CA1311 // EF Core translates string.ToUpper() to SQL UPPER(); ToUpperInvariant() can break SQL translation.
             (u.FullName != null && EF.Functions.Like(u.FullName.ToUpper(), pattern)));
+#pragma warning restore CA1304, CA1311
     }
 }

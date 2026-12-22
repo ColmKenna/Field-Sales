@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using FieldSales.Calls.Contracts;
 using FieldSales.Ordering.Contracts;
 using FieldSales.Snapshot.Contracts;
@@ -20,6 +21,8 @@ public sealed record CapturedWorkVerdict(CapturedWorkOutcome Outcome, string? De
 public interface ICapturedWorkCheck
 {
     Task<CapturedWorkVerdict> CheckOrderAsync(string repSubject, TabletOrder order, CancellationToken ct);
+    [SuppressMessage("Naming", "CA1716:Identifiers should not match keywords",
+        Justification = "Domain term for a sales call; C#-only internal interface.")]
     Task<CapturedWorkVerdict> CheckCallAsync(string repSubject, TabletCall call, CancellationToken ct);
 }
 

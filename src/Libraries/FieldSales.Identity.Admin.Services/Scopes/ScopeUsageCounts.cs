@@ -6,7 +6,7 @@ namespace FieldSales.Identity.Services.Scopes;
 /// </summary>
 public sealed class ScopeUsageCounts
 {
-    private readonly IReadOnlyDictionary<ScopeName, int> counts;
+    private readonly Dictionary<ScopeName, int> counts;
 
     public ScopeUsageCounts(IEnumerable<KeyValuePair<ScopeName, int>> counts)
     {

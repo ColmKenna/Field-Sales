@@ -79,7 +79,7 @@ public sealed class TransferModel(CoverageApiClient coverage, IDataProtectionPro
         return Page();
     }
     private TransferAssignmentsRequest Command(IReadOnlyList<TransferSelection> selections) => new(RepSubject, ReceivingRepSubject, selections, Reason, PreviewProof, Confirmed);
-    private IReadOnlyList<TransferSelection>? Selections()
+    private List<TransferSelection>? Selections()
     {
         var rows = PullAssignmentId.HasValue ? Visible : Review.Assignments;
         var allowed = rows.SelectMany(row => row.Children.Where(child => child.AssignedTo is null).Prepend(row)).ToDictionary(Key);
@@ -97,7 +97,7 @@ public sealed class TransferModel(CoverageApiClient coverage, IDataProtectionPro
         if (result.Count == 0) { ModelState.AddModelError("", "Select at least one assignment or area."); return null; }
         return result;
     }
-    private IReadOnlyList<TransferSelection>? Reviewed()
+    private List<TransferSelection>? Reviewed()
     {
         List<TransferSelection> result = [];
         foreach (string key in ReviewedSelections)

@@ -1,3 +1,4 @@
+using System.Globalization;
 using FieldSales.Web.Catalogue;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
@@ -29,7 +30,7 @@ public sealed class IndexModel(CatalogueApiClient catalogue) : PageModel
     /// <summary>The query string for another page of the same filtered list.</summary>
     public Dictionary<string, string> RouteFor(int page)
     {
-        Dictionary<string, string> route = new() { ["p"] = page.ToString() };
+        Dictionary<string, string> route = new() { ["p"] = page.ToString(CultureInfo.InvariantCulture) };
         if (!string.IsNullOrEmpty(Query)) route["Query"] = Query;
         if (CategoryId is Guid category) route["CategoryId"] = category.ToString();
         if (BrandId is Guid brand) route["BrandId"] = brand.ToString();

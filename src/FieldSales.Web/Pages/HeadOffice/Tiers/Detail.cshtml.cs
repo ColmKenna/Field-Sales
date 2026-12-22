@@ -88,7 +88,7 @@ public sealed class DetailModel(CatalogueApiClient catalogue) : PageModel
         return ShowAsync(id, populate: true);
     }
 
-    private IActionResult? Failed(CatalogueSaveResult result) => result.Status switch
+    private StatusCodeResult? Failed(CatalogueSaveResult result) => result.Status switch
     {
         CatalogueSaveStatus.Missing => NotFound(),
         CatalogueSaveStatus.Invalid when result.Errors is not null => null,

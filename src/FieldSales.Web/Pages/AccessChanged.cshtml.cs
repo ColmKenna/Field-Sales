@@ -10,7 +10,7 @@ public sealed class AccessChangedModel(AccessChangedTokenService tokens) : PageM
     public StaffArea Area { get; private set; } = null!;
     public bool WasWrite { get; private set; }
     public IReadOnlyList<StaffArea> RemainingAreas { get; private set; } = [];
-    public StaffArea? PrimaryArea => RemainingAreas.FirstOrDefault();
+    public StaffArea? PrimaryArea => RemainingAreas.Count > 0 ? RemainingAreas[0] : null;
 
     public IActionResult OnGet(string? state)
     {
