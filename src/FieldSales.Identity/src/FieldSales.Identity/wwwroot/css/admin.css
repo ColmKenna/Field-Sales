@@ -245,6 +245,7 @@ body.collapsed .header {
 }
 
 .burger {
+    flex-shrink: 0;
     background: none;
     border: 0;
     cursor: pointer;
@@ -264,9 +265,18 @@ body.collapsed .header {
 /* breadcrumbs */
 .crumbs {
     display: flex;
+    flex: 0 1 auto;
+    min-width: 0;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
     font-size: 1.35rem;
+}
+
+.crumbs a,
+.crumbs .current {
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 
 .crumbs a {
@@ -297,6 +307,7 @@ body.collapsed .header {
 /* user menu */
 .user-menu {
     position: relative;
+    flex-shrink: 0;
     margin-left: 6px;
 }
 
@@ -528,10 +539,26 @@ body.collapsed .main {
 
     .header {
         left: 0;
+        padding: 0 12px;
+        gap: 6px;
     }
 
     body.collapsed .header {
         left: 0;
+    }
+
+    .burger {
+        margin-right: 0;
+    }
+
+    .crumbs {
+        gap: 2px 6px;
+        font-size: 0.9rem;
+        line-height: 1.25;
+    }
+
+    .user-menu {
+        margin-left: 0;
     }
 
     .main {
@@ -580,8 +607,25 @@ body.collapsed .main {
     margin-top: 44px;
     border: 1px solid var(--border);
     border-radius: 14px;
-    overflow: hidden;
     background: var(--bg);
+}
+
+.panel > :first-child {
+    border-top-left-radius: 13px;
+    border-top-right-radius: 13px;
+}
+
+.panel > :last-child {
+    border-bottom-left-radius: 13px;
+    border-bottom-right-radius: 13px;
+}
+
+.panel > .responsive-table:first-child th:first-child {
+    border-top-left-radius: 13px;
+}
+
+.panel > .responsive-table:first-child th:last-child {
+    border-top-right-radius: 13px;
 }
 
 .panel-padded {
@@ -1213,11 +1257,14 @@ ck-responsive-col.actions-cell {
 
 .alert-success-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 12px;
 }
 
 .alert-success-row code {
+    min-width: 0;
+    max-width: 100%;
     background: var(--bg);
     border: 1px solid #a7e3c1;
     border-radius: 8px;
@@ -1517,11 +1564,17 @@ ck-responsive-col.actions-cell {
 
 .danger-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 20px;
+    gap: 12px 20px;
     padding: 16px 0;
     border-bottom: 1px solid var(--border);
+}
+
+.danger-row > div {
+    flex: 1 1 200px;
+    min-width: 0;
 }
 
 .danger-row:last-child {
@@ -1577,6 +1630,7 @@ ck-responsive-col.actions-cell {
 
 .list-filter {
     display: flex;
+    flex-wrap: wrap;
     gap: 12px;
     padding: 16px 20px;
     background: var(--bg-surface);
@@ -1584,10 +1638,16 @@ ck-responsive-col.actions-cell {
     align-items: center;
 }
 
+.list-filter > .form-control {
+    flex: 1 1 180px;
+    min-width: 0;
+}
+
 .filter-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    flex: 1 1 640px;
+    grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr));
+    flex: 1 1 240px;
+    min-width: 0;
     gap: 12px;
 }
 
@@ -1604,6 +1664,7 @@ ck-responsive-col.actions-cell {
 
 .filter-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
 }
@@ -1943,12 +2004,15 @@ ck-responsive-col.actions-cell {
 
 .secret-reveal-controls {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
     margin-bottom: 12px;
 }
 
 .secret-reveal-value {
+    flex: 1 1 220px;
+    min-width: 0;
     max-width: 450px;
     background: var(--bg);
     font-family: var(--font-mono);
