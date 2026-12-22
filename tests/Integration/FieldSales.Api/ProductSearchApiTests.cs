@@ -100,6 +100,56 @@ public sealed class ProductSearchApiTests(ProductApiFixture fixture) : IClassFix
         Assert.Equal(10, pastEnd.Page);
         Assert.Equal(50, pastEnd.PageSize);
         Assert.Empty(pastEnd.Items);
+
+        var pastEndWithoutChoices = await SearchAsync(api, category: seed.Suncare, page: 10, pageSize: 50, includeChoices: false);
+        Assert.Equal(180, pastEndWithoutChoices.TotalCount);
+        Assert.Equal(10, pastEndWithoutChoices.Page);
+        Assert.Equal(50, pastEndWithoutChoices.PageSize);
+        Assert.Empty(pastEndWithoutChoices.Items);
+        Assert.Empty(pastEndWithoutChoices.Categories);
+        Assert.Empty(pastEndWithoutChoices.Brands);
+    }
+
+    [Fact]
+    public async Task Should_MatchCodeNameBrandAndSupplierTogether_When_QueryMatchesBothBrandAndSupplier()
+    {
+        var seed = await SeedAsync();
+        await using (var scope = app.Api.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<CatalogueDbContext>();
+            Brand nordicBrand = Brand.Create("Nordic Brand");
+            Brand otherBrand = Brand.Create("Plain Brand");
+            Supplier nordicSupplier = Supplier.Create("Nordic Supply");
+            db.AddRange(nordicBrand, otherBrand, nordicSupplier);
+
+            Product byName = Product.Create("NORD-1", "Nordic Balm", seed.Suncare, 9.00m, new(2026, 8, 1));
+            Product byPrimaryBrand = Product.Create("PLAIN-1", "Plain Balm", seed.Suncare, 9.00m, new(2026, 8, 1));
+            byPrimaryBrand.SetBrands(nordicBrand, []);
+            Product byAlternativeBrand = Product.Create("PLAIN-2", "Plain Cream", seed.Suncare, 9.00m, new(2026, 8, 1));
+            byAlternativeBrand.SetBrands(otherBrand, [nordicBrand]);
+            Product bySupplier = Product.Create("PLAIN-3", "Plain Gel", seed.Suncare, 9.00m, new(2026, 8, 1));
+            bySupplier.SetClassification(null, nordicSupplier);
+            db.AddRange(byName, byPrimaryBrand, byAlternativeBrand, bySupplier);
+            await db.SaveChangesAsync();
+        }
+
+        using var api = app.CreateClient();
+        var result = await SearchAsync(api, "Nordic");
+        Assert.Equal(4, result.TotalCount);
+        Assert.Equal(["NORD-1", "PLAIN-1", "PLAIN-2", "PLAIN-3"], result.Items.Select(item => item.Code));
+    }
+
+    [Fact]
+    public async Task Should_ReturnChoicesWithZeroMatches_When_OverlongQueryIncludesChoices()
+    {
+        await SeedAsync();
+        using var api = app.CreateClient();
+
+        var tooLongWithChoices = await SearchAsync(api, new string('x', 401), includeChoices: true);
+        Assert.Equal(0, tooLongWithChoices.TotalCount);
+        Assert.Empty(tooLongWithChoices.Items);
+        Assert.NotEmpty(tooLongWithChoices.Categories);
+        Assert.NotEmpty(tooLongWithChoices.Brands);
     }
 
     [Fact]
