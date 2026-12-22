@@ -78,6 +78,8 @@ public sealed class TabletApp
     public HomeView ReadHome(string rep) => Home;
     // The async reads answer at once here, as the fakes behind them do; the production ones run on a worker thread.
     public Task<HomeView> ReadHomeAsync(string rep, CancellationToken ct = default) => Task.FromResult(ReadHome(rep));
+    public HomeSummary ReadHomeSummary(string rep) => new(Home.LastSynced, Home.Locations.Count);
+    public Task<HomeSummary> ReadHomeSummaryAsync(string rep, CancellationToken ct = default) => Task.FromResult(ReadHomeSummary(rep));
     public Func<string, HomeDayRecord>? ReadDay { get; set; }
     public HomeDayRecord ReadHomeRecord(string rep)
     {
@@ -183,3 +185,4 @@ public sealed class TabletApp
 }
 
 public sealed record HomeView(string LastSynced, IReadOnlyList<HomeLocation> Locations);
+public sealed record HomeSummary(string LastSynced, int LocationCount);

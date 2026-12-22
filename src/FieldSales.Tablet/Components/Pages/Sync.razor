@@ -162,7 +162,7 @@
                 </section>
             }
         }
-        @if (home.Locations.Count > 0)
+        @if (home.LocationCount > 0)
         {
             <button class="link" @onclick="BackToHome">Back to Home</button>
         }
@@ -171,7 +171,7 @@
 
 @code {
     private string? rep;
-    private HomeView? home;
+    private HomeSummary? home;
     private UnsentSummary? unsent;
     private string? message;
     private string? work;
@@ -211,7 +211,7 @@
         if (entry.Screen is not (EntryScreen.Sync or EntryScreen.Home)) { Navigation.NavigateTo("/"); return; }
         string reading = entry.RepSubject!;
         // Read off the UI thread, together. A newer load or a session change while reading wins.
-        Task<HomeView> readHome = Tablet.ReadHomeAsync(reading);
+        Task<HomeSummary> readHome = Tablet.ReadHomeSummaryAsync(reading);
         Task<(UnsentSummary?, UnsentList)> readQueue = ReadQueueAsync(reading);
         await Task.WhenAll(readHome, readQueue);
         if (disposed || current != load || version != Tablet.SessionVersion) return;
@@ -314,7 +314,7 @@
         }
         // US-001 S3: nothing more goes until the rep signs in again, so Sign in takes Sync now's place.
         Tablet.SyncNotices.Keep(capturedRep, version, new(SyncMessages.Explain(outcome), outcome.Status == SyncStatus.SignInRequired));
-        HomeView read = await Tablet.ReadHomeAsync(capturedRep);
+        HomeSummary read = await Tablet.ReadHomeSummaryAsync(capturedRep);
         if (disposed || version != Tablet.SessionVersion) return;
         busy = false; sending = null;
         ShowNotice();

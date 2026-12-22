@@ -13,7 +13,7 @@ public sealed partial class SnapshotStore
     /// terms and breaks are read, which is all a caller pricing one product needs.</summary>
     public LocationPrices ReadLocationPrices(Guid locationId, DateOnly today, Guid? productId = null)
     {
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;

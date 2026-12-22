@@ -22,7 +22,7 @@ public sealed partial class SnapshotStore
     {
         Dictionary<Guid, SentOrderStatus> statuses = [];
         if (!File.Exists(workspace.SnapshotPath)) return statuses;
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;

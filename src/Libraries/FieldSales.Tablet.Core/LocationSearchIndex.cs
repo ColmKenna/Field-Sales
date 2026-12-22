@@ -54,7 +54,7 @@ public sealed partial class SnapshotStore
     /// <summary>Read the generation and Locations in one transaction so a concurrent Sync cannot mix copies.</summary>
     public LocationSearchIndex ReadLocationIndex()
     {
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;

@@ -112,7 +112,7 @@ public sealed partial class SnapshotStore
     /// on or before the snapshot's build day when the tablet's clock is set before it (WI-059 D2).</summary>
     public ProductSearchIndex ReadProductIndex(DateOnly today)
     {
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;

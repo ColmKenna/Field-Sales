@@ -73,7 +73,7 @@ public sealed partial class SnapshotStore
     public LocationStockHistory ReadStockHistory(string? generation, Guid locationId)
     {
         if (generation is null) return LocationStockHistory.None;
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
         HashSet<Guid> Read(string table)
         {
@@ -97,7 +97,7 @@ public sealed partial class SnapshotStore
     public IReadOnlyDictionary<Guid, IReadOnlyList<OrderedQuantity>> ReadOrderedQuantities(string? generation, Guid locationId)
     {
         if (generation is null) return new Dictionary<Guid, IReadOnlyList<OrderedQuantity>>();
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             SELECT product_id, quantity, unit FROM recent_order_quantities WHERE generation=$g AND location_id=$l

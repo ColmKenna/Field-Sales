@@ -21,7 +21,7 @@ public sealed partial class SnapshotStore
     // On a quantity edit, the product and shop's pricing must come from the same generation and price day.
     internal (OrderableProduct? Product, LocationPrices? Prices) ReadProductForOrder(Guid id, DateOnly today, Guid? locationId)
     {
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
         using SqliteCommand command = connection.CreateCommand();
         command.Transaction = transaction;

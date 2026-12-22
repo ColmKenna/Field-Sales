@@ -9,6 +9,9 @@ namespace FieldSales.Tablet.Core;
 /// <summary>The active snapshot; <see cref="CompletedUtc"/> is the rep's "Last synced" time.</summary>
 public sealed record ActiveSnapshot(string Generation, DateTimeOffset CompletedUtc, SnapshotManifest Manifest);
 
+/// <summary>The active snapshot metadata and its active location count without loading every location row.</summary>
+public sealed record ActiveSnapshotSummary(ActiveSnapshot? Active, int LocationCount);
+
 public sealed record HomeLocation(Guid Id, string Name, string TownName, string CustomerName);
 
 /// <summary>The hashes the server sent with a download, checked before the snapshot can become active.</summary>
@@ -53,7 +56,7 @@ public sealed partial class SnapshotStore
         this.clock = clock ?? TimeProvider.System;
         importer = new(this.workspace, this.clock);
         purger = new(this.workspace.SnapshotPath, GateFor(this.workspace));
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = SnapshotSchema.Open(workspace.SnapshotPath);
         Engine = SqliteEngine.Preflight(connection);
         SqliteEngine.Execute(connection, "UPDATE generations SET state='retired' WHERE state='staged'");
     }
@@ -62,11 +65,12 @@ public sealed partial class SnapshotStore
     internal static SemaphoreSlim GateFor(RepWorkspace workspace) => Gates.GetOrAdd(workspace.SnapshotPath, _ => new(1, 1));
     private SemaphoreSlim Gate => GateFor(workspace);
 
-    private SqliteConnection Open() => SnapshotSchema.Open(workspace.SnapshotPath);
+    /// <summary>Opens a read connection without re-running schema checks already verified on construction.</summary>
+    internal SqliteConnection OpenRead() => SqliteEngine.Open(workspace.SnapshotPath);
 
     public ActiveSnapshot? ReadActive()
     {
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = "SELECT g.id, g.completed, g.manifest FROM active a JOIN generations g ON g.id=a.generation WHERE g.state='complete'";
         using SqliteDataReader reader = command.ExecuteReader();
@@ -76,10 +80,46 @@ public sealed partial class SnapshotStore
             : null;
     }
 
+    /// <summary>Reads the active snapshot metadata and its location count using <c>COUNT(*)</c> in one deferred transaction.</summary>
+    public ActiveSnapshotSummary ReadActiveSummary()
+    {
+        using SqliteConnection connection = OpenRead();
+        using SqliteTransaction transaction = connection.BeginTransaction(deferred: true);
+        using SqliteCommand command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT g.id, g.completed, g.manifest FROM active a JOIN generations g ON g.id=a.generation WHERE g.state='complete'";
+        ActiveSnapshot? active;
+        using (SqliteDataReader reader = command.ExecuteReader())
+        {
+            active = reader.Read()
+                ? new(reader.GetString(0), DateTimeOffset.Parse(reader.GetString(1), CultureInfo.InvariantCulture),
+                    JsonSerializer.Deserialize<SnapshotManifest>(reader.GetString(2), SnapshotContract.JsonOptions)!)
+                : null;
+        }
+        int locationCount = 0;
+        if (active is not null)
+        {
+            command.CommandText = "SELECT COUNT(*) FROM locations WHERE generation=$g";
+            command.Parameters.AddWithValue("$g", active.Generation);
+            locationCount = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+        }
+        transaction.Commit();
+        return new(active, locationCount);
+    }
+
+    /// <summary>The active snapshot and its Location count, read on a worker thread while holding the store's gate, so a screen's
+    /// thread never waits on SQLite and both come from one snapshot even while a Sync is applying the next.</summary>
+    public async Task<ActiveSnapshotSummary> ReadActiveSummaryAsync(CancellationToken ct = default)
+    {
+        await Gate.WaitAsync(ct);
+        try { return await Task.Run(ReadActiveSummary, ct); }
+        finally { Gate.Release(); }
+    }
+
     /// <summary>The active snapshot's Locations for Home, by name.</summary>
     public IReadOnlyList<HomeLocation> ReadLocations()
     {
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = """
             SELECT l.id, l.name, l.town_name, l.customer_name FROM locations l JOIN active a ON a.generation=l.generation
@@ -104,7 +144,7 @@ public sealed partial class SnapshotStore
     /// <summary>Counts rows per generation and state, for verification and diagnostics.</summary>
     internal IReadOnlyList<(string Generation, string State, long Rows)> Generations()
     {
-        using SqliteConnection connection = Open();
+        using SqliteConnection connection = OpenRead();
         using SqliteCommand command = connection.CreateCommand();
         command.CommandText = GenerationRowCountSql;
         using SqliteDataReader reader = command.ExecuteReader();
