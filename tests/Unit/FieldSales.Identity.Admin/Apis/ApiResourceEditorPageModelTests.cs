@@ -484,4 +484,152 @@ public class ApiResourceEditorPageModelTests
 
         Assert.IsType<NotFoundResult>(result);
     }
+
+    // ---------- Characterization tests for mutation handlers ----------
+
+    [Fact]
+    public async Task OnPostRevokeSecretAsync_MissingName_ReturnsNotFoundBeforeCheckingConfirmation()
+    {
+        var mock = new Mock<IApiResourceEditorService>();
+        var model = new EditorModel(mock.Object) { Name = " " };
+
+        IActionResult result = await model.OnPostRevokeSecretAsync(17, "wrong", CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(result);
+        Assert.Null(model.ErrorMessage);
+        mock.Verify(s => s.RevokeSecretAsync(It.IsAny<ScopeName>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task OnPostRevokeSecretAsync_InvalidConfirmation_RedirectsToSecretsTabWithError()
+    {
+        var mock = new Mock<IApiResourceEditorService>();
+        var model = new EditorModel(mock.Object) { Name = "sales.api" };
+
+        IActionResult result = await model.OnPostRevokeSecretAsync(17, "revoke", CancellationToken.None);
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
+        Assert.Equal("sales.api", redirect.RouteValues!["name"]);
+        Assert.Equal("secrets", redirect.RouteValues!["tab"]);
+        Assert.Equal("Type REVOKE to confirm secret revocation.", model.ErrorMessage);
+        mock.Verify(s => s.RevokeSecretAsync(It.IsAny<ScopeName>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task OnPostRevokeSecretAsync_ResourceNotFound_ReturnsNotFound()
+    {
+        var mock = new Mock<IApiResourceEditorService>();
+        mock.Setup(s => s.RevokeSecretAsync(ScopeName.Create("missing"), 17, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AdminMutationResult.NotFoundResult());
+
+        var model = new EditorModel(mock.Object) { Name = "missing" };
+
+        IActionResult result = await model.OnPostRevokeSecretAsync(17, "REVOKE", CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(result);
+    }
+
+    [Fact]
+    public async Task OnPostRevokeSecretAsync_Success_RedirectsToSecretsTab()
+    {
+        var mock = new Mock<IApiResourceEditorService>();
+        mock.Setup(s => s.RevokeSecretAsync(ScopeName.Create("sales.api"), 17, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AdminMutationResult.Success());
+
+        var model = new EditorModel(mock.Object) { Name = "sales.api" };
+
+        IActionResult result = await model.OnPostRevokeSecretAsync(17, "REVOKE", CancellationToken.None);
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
+        Assert.Equal("sales.api", redirect.RouteValues!["name"]);
+        Assert.Equal("secrets", redirect.RouteValues!["tab"]);
+    }
+
+    [Fact]
+    public async Task OnPostEnableAsync_MissingName_ReturnsNotFound()
+    {
+        var mock = new Mock<IApiResourceEditorService>();
+        var model = new EditorModel(mock.Object) { Name = null };
+
+        IActionResult result = await model.OnPostEnableAsync(CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(result);
+        mock.Verify(s => s.SetEnabledAsync(It.IsAny<ScopeName>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task OnPostEnableAsync_Success_RedirectsToBasicsTab()
+    {
+        var mock = new Mock<IApiResourceEditorService>();
+        mock.Setup(s => s.SetEnabledAsync(ScopeName.Create("sales.api"), true, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AdminMutationResult.Success());
+
+        var model = new EditorModel(mock.Object) { Name = "sales.api" };
+
+        IActionResult result = await model.OnPostEnableAsync(CancellationToken.None);
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
+        Assert.Equal("sales.api", redirect.RouteValues!["name"]);
+        Assert.Equal("basics", redirect.RouteValues!["tab"]);
+    }
+
+    [Fact]
+    public async Task OnPostDisableAsync_MissingName_ReturnsNotFoundBeforeCheckingConfirmation()
+    {
+        var mock = new Mock<IApiResourceEditorService>();
+        var model = new EditorModel(mock.Object) { Name = "" };
+
+        IActionResult result = await model.OnPostDisableAsync("wrong", CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(result);
+        Assert.Null(model.ErrorMessage);
+        mock.Verify(s => s.SetEnabledAsync(It.IsAny<ScopeName>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task OnPostDisableAsync_InvalidConfirmation_RedirectsToBasicsTabWithError()
+    {
+        var mock = new Mock<IApiResourceEditorService>();
+        var model = new EditorModel(mock.Object) { Name = "sales.api" };
+
+        IActionResult result = await model.OnPostDisableAsync("disable", CancellationToken.None);
+
+        RedirectToPageResult redirect = Assert.IsType<RedirectToPageResult>(result);
+        Assert.Equal("sales.api", redirect.RouteValues!["name"]);
+        Assert.Equal("basics", redirect.RouteValues!["tab"]);
+        Assert.Equal("Type DISABLE to confirm disabling this API resource.", model.ErrorMessage);
+        mock.Verify(s => s.SetEnabledAsync(It.IsAny<ScopeName>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task OnPostDisableAsync_ResourceNotFound_ReturnsNotFound()
+    {
+        var mock = new Mock<IApiResourceEditorService>();
+        mock.Setup(s => s.SetEnabledAsync(ScopeName.Create("missing"), false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(AdminMutationResult.NotFoundResult());
+
+        var model = new EditorModel(mock.Object) { Name = "missing" };
+
+        IActionResult result = await model.OnPostDisableAsync("DISABLE", CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(result);
+    }
+
+    [Fact]
+    public async Task OnPostDeleteAsync_MissingName_ReturnsNotFoundBeforeCheckingConfirmation()
+    {
+        var mock = new Mock<IApiResourceEditorService>();
+        var model = new EditorModel(mock.Object) { Name = null };
+
+        IActionResult result = await model.OnPostDeleteAsync("wrong", CancellationToken.None);
+
+        Assert.IsType<NotFoundResult>(result);
+        Assert.Null(model.ErrorMessage);
+        mock.Verify(s => s.DeleteAsync(It.IsAny<ScopeName>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
 }
