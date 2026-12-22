@@ -126,9 +126,8 @@
             {
                 <p class="unsent-empty">No unsent items.</p>
             }
-            @foreach (UnsentSection section in Enum.GetValues<UnsentSection>())
+            @foreach ((UnsentSection section, UnsentView[] entries) in groupedItems)
             {
-                var entries = items.Where(view => view.Section == section).ToArray();
                 if (section == UnsentSection.Other && entries.Length == 0) { continue; }
                 <section class="unsent-section @(section == UnsentSection.NeedsAttention ? "needs-attention" : "")" aria-label="@SectionName(section)">
                     <h2>@SectionName(section) (@entries.Length)</h2>
