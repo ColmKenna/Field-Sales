@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Data.Common;
 using FieldSales.Api.Catalogue;
 using FieldSales.Api.Ordering;
+using FieldSales.Api.TabletSync;
 using FieldSales.Catalogue.Contracts;
 using FieldSales.Ordering.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -182,6 +183,69 @@ public sealed partial class OrderAcceptanceTests
             .OrderBy(text => text)
             .ToArrayAsync();
         Assert.Equal(["New location — 1st order", "New location — 2nd order", "New location — 3rd order"], sharedNotes);
+    }
+
+    [Fact]
+    public async Task Should_InvokeOnAcceptedOnlyForCommittedAcceptedOrders_When_ChunkHasHeldAndAlreadyAcceptedOrders()
+    {
+        await using OrderingDbContext db = await OrderingTestSupport.MigratedAsync(sql, Owner);
+        FakeTimeProvider clock = new(Utc("2026-12-10T12:00:00Z"));
+        Guid acceptedId = Guid.NewGuid(), heldId = Guid.NewGuid(), racedId = Guid.NewGuid();
+        await OrderingTestSupport.ReceiveAsync(db, acceptedId, clock, acceptance: true);
+        await OrderingTestSupport.ReceiveAsync(db, heldId, clock, acceptance: true);
+        await OrderingTestSupport.ReceiveAsync(db, racedId, clock, acceptance: true);
+        await db.Orders.Where(order => order.Id == heldId)
+            .ExecuteUpdateAsync(set => set.SetProperty(order => order.ReceiveCheckedUtc, (DateTimeOffset?)null));
+        clock.SetUtcNow(Utc("2026-12-10T16:00:00Z"));
+
+        RecordingBatchAnnotator recorder = new(onAnnotating: async orderId =>
+        {
+            if (orderId != racedId) return;
+            await using OrderingDbContext rival = OrderingTestSupport.Another(db);
+            ReceivedOrder rivalOrder = await rival.Orders.SingleAsync(order => order.Id == racedId);
+            rivalOrder.Accept(clock.GetUtcNow());
+            await rival.SaveChangesAsync();
+        });
+
+        await using OrderingDbContext own = OrderingTestSupport.Another(db);
+        OrderAnnotations annotations = new([recorder], NullLogger<OrderAnnotations>.Instance);
+        OrderAcceptanceRecords records = new(own, new EmptyAvailability(), annotations, NullLogger<OrderAcceptanceRecords>.Instance);
+        OrderAcceptance acceptance = new(own, OrderingTestSupport.Company, records,
+            new ScriptedCheck(CapturedWorkVerdict.Held("Held at cut-off.")), clock, NullLogger<OrderAcceptance>.Instance);
+
+        OrderAcceptanceRun run = await acceptance.RunAsync(CancellationToken.None);
+
+        Assert.Equal(new OrderAcceptanceRun(0, 1, 1, 0, Held: 1), run);
+        Assert.Equal([acceptedId], recorder.AcceptedOrderIds);
+    }
+
+    private sealed class EmptyAvailability : IOrderProductAvailability
+    {
+        public Task<IReadOnlyDictionary<Guid, ProductAvailabilityFacts>> ReadAsync(IReadOnlyCollection<Guid> products,
+            CancellationToken ct) =>
+            Task.FromResult<IReadOnlyDictionary<Guid, ProductAvailabilityFacts>>(new Dictionary<Guid, ProductAvailabilityFacts>());
+    }
+
+    private sealed class RecordingBatchAnnotator(Func<Guid, Task>? onAnnotating = null) : IBatchOrderAnnotator
+    {
+        public List<Guid> AcceptedOrderIds { get; } = [];
+
+        public Task<IReadOnlyList<OrderNote>> AnnotateAsync(OrderAnnotationContext order, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<OrderNote>>([]);
+
+        public Task<IOrderAnnotationBatch> PrepareBatchAsync(IReadOnlyList<OrderAnnotationContext> orders, CancellationToken ct) =>
+            Task.FromResult<IOrderAnnotationBatch>(new Batch(AcceptedOrderIds, onAnnotating));
+
+        private sealed class Batch(List<Guid> acceptedOrderIds, Func<Guid, Task>? onAnnotating) : IOrderAnnotationBatch
+        {
+            public async Task<IReadOnlyList<OrderNote>> AnnotateAsync(OrderAnnotationContext order, CancellationToken ct)
+            {
+                if (onAnnotating is not null) await onAnnotating(order.Order.Id);
+                return [];
+            }
+
+            public void OnAccepted(OrderAnnotationContext order) => acceptedOrderIds.Add(order.Order.Id);
+        }
     }
 
     private async Task<(int TotalCommands, int ReadCommands, int CatalogueCommands, string[] OrderingCommands)> RunRecordedBatchAsync(int orderCount)

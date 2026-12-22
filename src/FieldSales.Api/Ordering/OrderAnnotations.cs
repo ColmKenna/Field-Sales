@@ -182,18 +182,18 @@ public sealed partial class OrderAnnotations(IEnumerable<IOrderAnnotator> annota
 /// <summary>A prepared annotation session for one chunk of orders being accepted together.</summary>
 public sealed class OrderAnnotationBatch
 {
-    private readonly OrderAnnotations _owner;
-    private readonly IReadOnlyList<(string Name, IOrderAnnotationBatch Batch)> _prepared;
+    private readonly OrderAnnotations owner;
+    private readonly IReadOnlyList<(string Name, IOrderAnnotationBatch Batch)> prepared;
 
     internal OrderAnnotationBatch(OrderAnnotations owner, IReadOnlyList<(string Name, IOrderAnnotationBatch Batch)> prepared)
     {
-        _owner = owner;
-        _prepared = prepared;
+        this.owner = owner;
+        this.prepared = prepared;
     }
 
     public Task<IReadOnlyList<OrderAnnotation>> AnnotateAsync(OrderAnnotationContext order, DateTimeOffset recordedUtc,
         CancellationToken ct) =>
-        _owner.AnnotateBatchOrderAsync(_prepared, order, recordedUtc, ct);
+        owner.AnnotateBatchOrderAsync(prepared, order, recordedUtc, ct);
 
-    public void OnAccepted(OrderAnnotationContext order) => _owner.NotifyAccepted(_prepared, order);
+    public void OnAccepted(OrderAnnotationContext order) => owner.NotifyAccepted(prepared, order);
 }

@@ -307,6 +307,20 @@ public sealed partial class OrderAcceptanceTests(SqlServerFixture sql)
         Assert.Equal(1, await db.ReleaseRequests.CountAsync());
     }
 
+    [Fact]
+    public async Task Should_PropagateCancellation_When_AvailabilityReadIsCancelled()
+    {
+        await using OrderingDbContext db = await OrderingTestSupport.MigratedAsync(sql, Owner);
+        FakeTimeProvider clock = new(Utc("2026-12-10T12:00:00Z"));
+        Guid id = Guid.NewGuid();
+        await OrderingTestSupport.ReceiveAsync(db, id, clock, acceptance: true);
+        clock.SetUtcNow(Utc("2026-12-10T16:00:00Z"));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => OrderingTestSupport.AcceptDueAsync(db, clock,
+            availability: new FailingAvailability(new OperationCanceledException("Stopped."))));
+        Assert.Equal(OrderLifecycleStatus.Pending, await StatusAsync(db, id));
+    }
+
     private static async Task<OrderLifecycleStatus> StatusAsync(OrderingDbContext db, Guid id) =>
         await db.Orders.AsNoTracking().Where(order => order.Id == id).Select(order => order.Status).SingleAsync();
 

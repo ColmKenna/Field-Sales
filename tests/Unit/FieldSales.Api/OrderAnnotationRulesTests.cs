@@ -167,6 +167,60 @@ public sealed class OrderAnnotationRulesTests
         Assert.Contains(log.Entries, entry => entry.Level == LogLevel.Error && entry.Message.Contains(nameof(FailingBatch)));
     }
 
+    [Fact]
+    public async Task Should_NotifyAllPreparedBatchesAndIsolateErrors_When_OnAcceptedIsCalled()
+    {
+        Recording log = new();
+        List<Guid> notified = [];
+        OrderAnnotations annotations = new(
+            [
+                new ThrowingOnAcceptedBatch(),
+                new RecordingOnAcceptedBatch(notified)
+            ], log);
+        OrderAnnotationContext order = Order();
+
+        OrderAnnotationBatch batch = await annotations.PrepareBatchAsync([order], default);
+        batch.OnAccepted(order);
+
+        Assert.Equal([order.Order.Id], notified);
+        Assert.Contains(log.Entries, entry => entry.Level == LogLevel.Error && entry.Message.Contains(nameof(ThrowingOnAcceptedBatch)));
+    }
+
+    private sealed class ThrowingOnAcceptedBatch : IBatchOrderAnnotator
+    {
+        public Task<IReadOnlyList<OrderNote>> AnnotateAsync(OrderAnnotationContext order, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<OrderNote>>([]);
+
+        public Task<IOrderAnnotationBatch> PrepareBatchAsync(IReadOnlyList<OrderAnnotationContext> orders, CancellationToken ct) =>
+            Task.FromResult<IOrderAnnotationBatch>(new Batch());
+
+        private sealed class Batch : IOrderAnnotationBatch
+        {
+            public Task<IReadOnlyList<OrderNote>> AnnotateAsync(OrderAnnotationContext order, CancellationToken ct) =>
+                Task.FromResult<IReadOnlyList<OrderNote>>([]);
+
+            public void OnAccepted(OrderAnnotationContext order) =>
+                throw new InvalidOperationException("Post-commit callback failed.");
+        }
+    }
+
+    private sealed class RecordingOnAcceptedBatch(List<Guid> notified) : IBatchOrderAnnotator
+    {
+        public Task<IReadOnlyList<OrderNote>> AnnotateAsync(OrderAnnotationContext order, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<OrderNote>>([]);
+
+        public Task<IOrderAnnotationBatch> PrepareBatchAsync(IReadOnlyList<OrderAnnotationContext> orders, CancellationToken ct) =>
+            Task.FromResult<IOrderAnnotationBatch>(new Batch(notified));
+
+        private sealed class Batch(List<Guid> notified) : IOrderAnnotationBatch
+        {
+            public Task<IReadOnlyList<OrderNote>> AnnotateAsync(OrderAnnotationContext order, CancellationToken ct) =>
+                Task.FromResult<IReadOnlyList<OrderNote>>([]);
+
+            public void OnAccepted(OrderAnnotationContext order) => notified.Add(order.Order.Id);
+        }
+    }
+
     private sealed class Failing : IOrderAnnotator
     {
         public Task<IReadOnlyList<OrderNote>> AnnotateAsync(OrderAnnotationContext order, CancellationToken ct) =>

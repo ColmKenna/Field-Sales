@@ -29,122 +29,157 @@ public sealed partial class OrderAcceptance(OrderingDbContext db, OrderCutOffSch
 
     private sealed record DueOrder(ReceivedOrder Order, string Body, string RepSubject, int LastSequence);
     private sealed record ParsedDueOrder(DueOrder Due, TabletOrder? Captured, Exception? ParseError);
+    private readonly record struct DueCursor(DateTimeOffset? LastDueUtc, Guid LastId);
+    private sealed record DueChunk(List<DueOrder> Orders, bool HasMore, DueCursor NextCursor);
+    private sealed record ParsedChunk(List<ParsedDueOrder> Orders, List<OrderAnnotationContext> ValidContexts, HashSet<Guid> DistinctProducts);
+    private readonly record struct AvailabilityPrefetch(IReadOnlyDictionary<Guid, ProductAvailabilityFacts>? Facts, Exception? Error);
+    private readonly record struct ChunkCounts(int Accepted, int AlreadyAccepted, int Held, int Failed);
 
     public async Task<OrderAcceptanceRun> RunAsync(CancellationToken ct)
     {
         DateTimeOffset now = clock.GetUtcNow().ToUniversalTime();
+        int scheduled = await ScheduleUnassignedOrdersAsync(now, ct);
+
+        int accepted = 0, already = 0, failed = 0, held = 0, seen = 0;
+        DueCursor cursor = default;
+
+        while (true)
+        {
+            DueChunk chunk = await LoadDueChunkAsync(now, cursor, ct);
+            if (chunk.Orders.Count == 0) break;
+
+            cursor = chunk.NextCursor;
+            seen += chunk.Orders.Count;
+
+            ParsedChunk parsed = ParseChunk(chunk.Orders);
+            AvailabilityPrefetch availability = await PrefetchAvailabilityAsync(parsed.DistinctProducts, ct);
+            OrderAnnotationBatch? annotationBatch = availability.Error is null && parsed.ValidContexts.Count > 0
+                ? await records.PrepareAnnotationsAsync(parsed.ValidContexts, ct)
+                : null;
+
+            ChunkCounts counts = await ProcessChunkAsync(parsed.Orders, availability, annotationBatch, now, ct);
+            accepted += counts.Accepted;
+            already += counts.AlreadyAccepted;
+            held += counts.Held;
+            failed += counts.Failed;
+
+            if (!chunk.HasMore) break;
+        }
+
+        if (seen > 0) LogAcceptanceRunSummary(logger, now, accepted, already, held, failed);
+        return new OrderAcceptanceRun(scheduled, accepted, already, failed, held);
+    }
+
+    private async Task<int> ScheduleUnassignedOrdersAsync(DateTimeOffset now, CancellationToken ct)
+    {
         // Orders received while acceptance was off, or before cut-offs existed, wait for the first cut-off from now on
         // (WI-067 D4.1), so switching acceptance on never releases a backlog at once.
         DateTimeOffset next = cutOffs.NextAfter(now);
         int scheduled = await db.Orders.Where(order => order.Status == OrderLifecycleStatus.Pending && order.DueUtc == null)
             .ExecuteUpdateAsync(set => set.SetProperty(order => order.DueUtc, next), ct);
         if (scheduled > 0) LogOrdersScheduled(logger, scheduled, next);
-
-        int accepted = 0, already = 0, failed = 0, held = 0, seen = 0;
-        DateTimeOffset? lastDueUtc = null;
-        Guid lastId = Guid.Empty;
-
-        while (true)
-        {
-            IQueryable<ReceivedOrder> dueQuery = db.Orders.AsNoTracking()
-                .Where(order => order.Status == OrderLifecycleStatus.Pending && order.DueUtc <= now);
-            if (lastDueUtc is { } cursorDue)
-                dueQuery = dueQuery.Where(order => order.DueUtc > cursorDue || (order.DueUtc == cursorDue && order.Id.CompareTo(lastId) > 0));
-
-            List<DueOrder> chunk = await dueQuery
-                .OrderBy(order => order.DueUtc).ThenBy(order => order.Id)
-                .Take(ChunkSize + 1)
-                .Join(db.ReceivedWork.AsNoTracking(), order => order.Id, work => work.Id,
-                    (order, work) => new DueOrder(
-                        order,
-                        work.Body,
-                        work.RepSubject,
-                        db.OrderLifecycleEvents.Where(step => step.OrderId == order.Id).Max(step => (int?)step.Sequence) ?? 0))
-                .ToListAsync(ct);
-
-            if (chunk.Count == 0) break;
-
-            bool hasMore = chunk.Count > ChunkSize;
-            if (hasMore) chunk.RemoveAt(ChunkSize);
-
-            DueOrder tail = chunk[^1];
-            lastDueUtc = tail.Order.DueUtc;
-            lastId = tail.Order.Id;
-            seen += chunk.Count;
-
-            List<ParsedDueOrder> parsed = new(chunk.Count);
-            List<OrderAnnotationContext> validContexts = [];
-            HashSet<Guid> distinctProducts = [];
-            foreach (DueOrder due in chunk)
-            {
-                try
-                {
-                    TabletOrder captured = OrderReleaseRequest.Captured(due.Order, due.Body);
-                    parsed.Add(new ParsedDueOrder(due, captured, null));
-                    validContexts.Add(new OrderAnnotationContext(due.Order, captured));
-                    foreach (OrderLine line in captured.Lines)
-                        distinctProducts.Add(line.ProductId);
-                }
-                catch (Exception error) when (error is not OperationCanceledException)
-                {
-                    parsed.Add(new ParsedDueOrder(due, null, error));
-                }
-            }
-
-            IReadOnlyDictionary<Guid, ProductAvailabilityFacts>? availability = null;
-            Exception? availabilityError = null;
-            if (distinctProducts.Count > 0)
-            {
-                try
-                {
-                    availability = await records.ReadAvailabilityAsync(distinctProducts, ct);
-                }
-                catch (Exception error) when (error is not OperationCanceledException)
-                {
-                    availabilityError = error;
-                }
-            }
-
-            OrderAnnotationBatch? annotationBatch = availabilityError is null && validContexts.Count > 0
-                ? await records.PrepareAnnotationsAsync(validContexts, ct)
-                : null;
-
-            foreach (ParsedDueOrder item in parsed)
-            {
-                if (item.ParseError is not null)
-                {
-                    failed++;
-                    LogOrderAcceptanceFailed(logger, item.ParseError, item.Due.Order.Id);
-                    continue;
-                }
-
-                try
-                {
-                    switch (await AcceptAsync(item.Due, item.Captured!, availability, availabilityError, annotationBatch, now, ct))
-                    {
-                        case Outcome.Accepted: accepted++; break;
-                        case Outcome.Held: held++; break;
-                        default: already++; break;
-                    }
-                }
-                catch (Exception error) when (error is not OperationCanceledException)
-                {
-                    failed++;
-                    LogOrderAcceptanceFailed(logger, error, item.Due.Order.Id);
-                }
-                finally { db.ChangeTracker.Clear(); }
-            }
-
-            if (!hasMore) break;
-        }
-
-        if (seen > 0)
-            LogAcceptanceRunSummary(logger, now, accepted, already, held, failed);
-        return new OrderAcceptanceRun(scheduled, accepted, already, failed, held);
+        return scheduled;
     }
 
-    private async Task<Outcome> AcceptAsync(DueOrder due, TabletOrder captured,
-        IReadOnlyDictionary<Guid, ProductAvailabilityFacts>? availability, Exception? availabilityError,
+    private async Task<DueChunk> LoadDueChunkAsync(DateTimeOffset now, DueCursor cursor, CancellationToken ct)
+    {
+        IQueryable<ReceivedOrder> dueQuery = db.Orders.AsNoTracking()
+            .Where(order => order.Status == OrderLifecycleStatus.Pending && order.DueUtc <= now);
+        if (cursor.LastDueUtc is { } cursorDue)
+        {
+            Guid lastId = cursor.LastId;
+            dueQuery = dueQuery.Where(order => order.DueUtc > cursorDue || (order.DueUtc == cursorDue && order.Id.CompareTo(lastId) > 0));
+        }
+
+        List<DueOrder> chunk = await dueQuery
+            .OrderBy(order => order.DueUtc).ThenBy(order => order.Id)
+            .Take(ChunkSize + 1)
+            .Join(db.ReceivedWork.AsNoTracking(), order => order.Id, work => work.Id,
+                (order, work) => new DueOrder(
+                    order,
+                    work.Body,
+                    work.RepSubject,
+                    db.OrderLifecycleEvents.Where(step => step.OrderId == order.Id).Max(step => (int?)step.Sequence) ?? 0))
+            .ToListAsync(ct);
+
+        if (chunk.Count == 0) return new DueChunk(chunk, false, cursor);
+
+        bool hasMore = chunk.Count > ChunkSize;
+        if (hasMore) chunk.RemoveAt(ChunkSize);
+
+        DueOrder tail = chunk[^1];
+        return new DueChunk(chunk, hasMore, new DueCursor(tail.Order.DueUtc, tail.Order.Id));
+    }
+
+    private static ParsedChunk ParseChunk(List<DueOrder> chunk)
+    {
+        List<ParsedDueOrder> parsed = new(chunk.Count);
+        List<OrderAnnotationContext> validContexts = [];
+        HashSet<Guid> distinctProducts = [];
+        foreach (DueOrder due in chunk)
+        {
+            try
+            {
+                TabletOrder captured = OrderReleaseRequest.Captured(due.Order, due.Body);
+                parsed.Add(new ParsedDueOrder(due, captured, null));
+                validContexts.Add(new OrderAnnotationContext(due.Order, captured));
+                foreach (OrderLine line in captured.Lines)
+                    distinctProducts.Add(line.ProductId);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                parsed.Add(new ParsedDueOrder(due, null, error));
+            }
+        }
+        return new ParsedChunk(parsed, validContexts, distinctProducts);
+    }
+
+    private async Task<AvailabilityPrefetch> PrefetchAvailabilityAsync(HashSet<Guid> distinctProducts, CancellationToken ct)
+    {
+        if (distinctProducts.Count == 0) return default;
+        try
+        {
+            return new AvailabilityPrefetch(await records.ReadAvailabilityAsync(distinctProducts, ct), null);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            return new AvailabilityPrefetch(null, error);
+        }
+    }
+
+    private async Task<ChunkCounts> ProcessChunkAsync(List<ParsedDueOrder> parsed, AvailabilityPrefetch availability,
+        OrderAnnotationBatch? annotationBatch, DateTimeOffset now, CancellationToken ct)
+    {
+        int accepted = 0, already = 0, held = 0, failed = 0;
+        foreach (ParsedDueOrder item in parsed)
+        {
+            if (item.ParseError is not null)
+            {
+                failed++;
+                LogOrderAcceptanceFailed(logger, item.ParseError, item.Due.Order.Id);
+                continue;
+            }
+
+            try
+            {
+                switch (await AcceptAsync(item.Due, item.Captured!, availability, annotationBatch, now, ct))
+                {
+                    case Outcome.Accepted: accepted++; break;
+                    case Outcome.Held: held++; break;
+                    default: already++; break;
+                }
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                failed++;
+                LogOrderAcceptanceFailed(logger, error, item.Due.Order.Id);
+            }
+            finally { db.ChangeTracker.Clear(); }
+        }
+        return new ChunkCounts(accepted, already, held, failed);
+    }
+
+    private async Task<Outcome> AcceptAsync(DueOrder due, TabletOrder captured, AvailabilityPrefetch availability,
         OrderAnnotationBatch? annotationBatch, DateTimeOffset now, CancellationToken ct)
     {
         ReceivedOrder order = due.Order;
@@ -159,21 +194,14 @@ public sealed partial class OrderAcceptance(OrderingDbContext db, OrderCutOffSch
                 return await HoldAsync(order, verdict, due.LastSequence, now, ct);
         }
 
-        if (availabilityError is not null)
-            ExceptionDispatchInfo.Capture(availabilityError).Throw();
+        if (availability.Error is not null)
+            ExceptionDispatchInfo.Capture(availability.Error).Throw();
 
         order.Accept(now);
         db.OrderLifecycleEvents.Add(OrderLifecycleEvent.Accepted(order, due.LastSequence));
-        OrderReleaseRequest? release = await records.AddAsync(order, captured, availability!, annotationBatch!, now, ct);
-        try
-        {
-            // One SaveChanges is one transaction: the acceptance, its step and its records are kept together or not at all.
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || SqlServerErrors.IsUniqueViolation(error))
-        {
-            return Outcome.AlreadyDone; // Another run accepted it first.
-        }
+        OrderReleaseRequest? release = await records.AddAsync(order, captured, availability.Facts!, annotationBatch!, now, ct);
+        if (await SaveOrderOutcomeAsync(Outcome.Accepted, ct) != Outcome.Accepted)
+            return Outcome.AlreadyDone;
         annotationBatch!.OnAccepted(new OrderAnnotationContext(order, captured));
         if (release is null)
             LogOrderAcceptedAllLinesRemoved(logger, order.Id, order.AcceptedUtc, order.DueUtc);
@@ -193,16 +221,24 @@ public sealed partial class OrderAcceptance(OrderingDbContext db, OrderCutOffSch
         order.Hold($"Held at its cut-off. {verdict.Detail} It was received before uploads were checked against the rep's snapshot.{advice}",
             ReceivedOrder.CutOffCheckActor, now);
         db.OrderLifecycleEvents.Add(OrderLifecycleEvent.HeldAtCutOff(order, last));
+        if (await SaveOrderOutcomeAsync(Outcome.Held, ct) != Outcome.Held)
+            return Outcome.AlreadyDone;
+        LogOrderHeldAtCutOff(logger, order.Id, order.DueUtc, verdict.Detail);
+        return Outcome.Held;
+    }
+
+    private async Task<Outcome> SaveOrderOutcomeAsync(Outcome successOutcome, CancellationToken ct)
+    {
         try
         {
+            // One SaveChanges is one transaction: the decision, its step and its records are kept together or not at all.
             await db.SaveChangesAsync(ct);
+            return successOutcome;
         }
         catch (DbUpdateException error) when (error is DbUpdateConcurrencyException || SqlServerErrors.IsUniqueViolation(error))
         {
             return Outcome.AlreadyDone; // Another run decided it first.
         }
-        LogOrderHeldAtCutOff(logger, order.Id, order.DueUtc, verdict.Detail);
-        return Outcome.Held;
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{Count} Pending orders without a cut-off were given {CutOffUtc}.")]
