@@ -1,3 +1,4 @@
+using System.Data;
 using FieldSales.Api.Catalogue;
 using FieldSales.Pricing;
 using Microsoft.EntityFrameworkCore;
@@ -96,7 +97,9 @@ public static class PriceTierEndpoints
     private static async Task<IResult> SetOverrideAsync(Guid id, Guid productId, SetPriceTierOverrideRequest request,
         CatalogueDbContext db, TimeProvider clock, CancellationToken cancellationToken)
     {
-        PriceTier? tier = await db.PriceTiers.Include(row => row.Overrides).SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
+        PriceTier? tier = await db.PriceTiers
+            .Include(row => row.Overrides.Where(entry => entry.ProductId == productId))
+            .SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
         if (tier is null || !await db.Products.AnyAsync(product => product.Id == productId, cancellationToken)) return Results.NotFound();
         if (tier.Shape == PriceTierShape.PriceList && request.PercentOff is not null)
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["PercentOff"] = [PriceTier.PriceListTermMessage] });
@@ -115,28 +118,35 @@ public static class PriceTierEndpoints
     private static async Task<IResult> ChangeShapeAsync(Guid id, ChangePriceTierShapeRequest request, CatalogueDbContext db,
         CancellationToken cancellationToken)
     {
-        PriceTier? tier = await db.PriceTiers.Include(row => row.Overrides).SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
+        if (request.Shape == PriceTierShapes.PriceList)
+        {
+            return await CatalogueTransactions.RunAsync(db, IsolationLevel.Serializable, async transaction =>
+            {
+                PriceTier? tier = await db.PriceTiers.SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
+                if (tier is null) return Results.NotFound();
+                if (tier.Shape == PriceTierShape.PriceList)
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["Shape"] = [$"{tier.Name} is already a price list."] });
+                if (request.PercentOff is not null)
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["PercentOff"] = [PriceTier.PriceListPercentMessage] });
+                await db.PriceTierOverrides
+                    .Where(entry => entry.PriceTierId == id && entry.PercentOff != null)
+                    .ExecuteDeleteAsync(cancellationToken);
+                tier.ChangeToPriceList();
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return Results.NoContent();
+            }, cancellationToken);
+        }
+
+        PriceTier? tier = await db.PriceTiers.SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
         if (tier is null) return Results.NotFound();
         if (!PriceTierShapes.IsKnown(request.Shape))
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["Shape"] = [UnknownShapeMessage] });
-        PriceTierShape target = request.Shape == PriceTierShapes.PriceList ? PriceTierShape.PriceList : PriceTierShape.Percentage;
-        if (target == tier.Shape)
-            return Results.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["Shape"] = [$"{tier.Name} is already {(target == PriceTierShape.PriceList ? "a price list" : "a percentage tier")}."]
-            });
-        if (target == PriceTierShape.PriceList)
-        {
-            if (request.PercentOff is not null)
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["PercentOff"] = [PriceTier.PriceListPercentMessage] });
-            tier.ChangeToPriceList();
-        }
-        else
-        {
-            if (request.PercentOff is not decimal percent || !TierTerms.IsValidPercent(percent))
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["PercentOff"] = [TierTerms.PercentMessage] });
-            tier.ChangeToPercentage(percent);
-        }
+        if (tier.Shape == PriceTierShape.Percentage)
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["Shape"] = [$"{tier.Name} is already a percentage tier."] });
+        if (request.PercentOff is not decimal percent || !TierTerms.IsValidPercent(percent))
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["PercentOff"] = [TierTerms.PercentMessage] });
+        tier.ChangeToPercentage(percent);
         await db.SaveChangesAsync(cancellationToken);
         return Results.NoContent();
     }
@@ -144,10 +154,10 @@ public static class PriceTierEndpoints
     private static async Task<IResult> RemoveOverrideAsync(Guid id, Guid productId, CatalogueDbContext db,
         CancellationToken cancellationToken)
     {
-        PriceTier? tier = await db.PriceTiers.Include(row => row.Overrides).SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
-        if (tier is null || !tier.RemoveOverride(productId)) return Results.NotFound();
-        await db.SaveChangesAsync(cancellationToken);
-        return Results.NoContent();
+        int deleted = await db.PriceTierOverrides
+            .Where(entry => entry.PriceTierId == id && entry.ProductId == productId)
+            .ExecuteDeleteAsync(cancellationToken);
+        return deleted == 0 ? Results.NotFound() : Results.NoContent();
     }
 
     private const string UnknownShapeMessage = "Choose a percentage tier or a price list.";

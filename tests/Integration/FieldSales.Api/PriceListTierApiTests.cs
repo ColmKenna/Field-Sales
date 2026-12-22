@@ -1,10 +1,17 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using FieldSales.Api.Catalogue;
 using FieldSales.Api.Pricing;
 using FieldSales.StaffAccess;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using PriceKinds = FieldSales.Pricing.PriceKinds;
 using PriceResolver = FieldSales.Pricing.PriceResolver;
 using ResolvedPrice = FieldSales.Pricing.ResolvedPrice;
@@ -297,5 +304,131 @@ public sealed class PriceListTierApiTests(SqlServerFixture sql, TabletSnapshotFi
         Assert.Equal((10.00m, 3.68m), ((await ResolveAsync(deal, spf30)).Winner.Amount, (await ResolveAsync(deal, handCream)).Winner.Amount));
         Assert.Equal(["Suncare Deal 2027 is already a percentage tier."],
             (await ErrorsAsync(await ShapeAsync(client, deal, PriceTierShapes.Percentage, 10m)))["Shape"]);
+    }
+
+    [Fact]
+    public async Task Should_PreserveFixedSiblingOverridesAndAvoidSelectingOverrides_When_ChangingTierShape()
+    {
+        Category suncare = await _app.CategoryAsync("Suncare");
+        Guid spf30 = await _app.ProductAsync("SUN-030", "SPF30 Sun Lotion 200ml", suncare.Id, price: 12.50m);
+        Guid handCream = await _app.ProductAsync("HAND-75", "Hand Cream 75ml", suncare.Id, price: 4.00m);
+        Guid lipBalm = await _app.ProductAsync("LIP-015", "Lip Balm 15ml", suncare.Id, price: 3.00m);
+        Guid afterSun = await _app.ProductAsync("AFT-200", "After Sun Gel 200ml", suncare.Id, price: 9.00m);
+
+        ShapeQueryGuardInterceptor interceptor = new();
+        string connectionString;
+        await using (AsyncServiceScope scope = _app.Api.Services.CreateAsyncScope())
+            connectionString = scope.ServiceProvider.GetRequiredService<CatalogueDbContext>().Database.GetConnectionString()!;
+
+        await using WebApplicationFactory<Program> factory = _app.Api.WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureTestServices(services =>
+            {
+                services.RemoveAll<CatalogueDbContext>();
+                services.AddScoped(_ => new CatalogueDbContext(new DbContextOptionsBuilder<CatalogueDbContext>()
+                    .UseSqlServer(connectionString)
+                    .AddInterceptors(interceptor)
+                    .Options));
+            });
+        });
+
+        using HttpClient client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            BaseAddress = new Uri("https://localhost"),
+            AllowAutoRedirect = false
+        });
+        client.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", _app.TokenFor("orla", [BusinessRoles.HeadOfficeUser]));
+
+        Guid tier = await CreatedAsync(client, "Tier B", 8m, null);
+        await SetAsync(client, tier, spf30, null, 10.50m);
+        await SetAsync(client, tier, handCream, 15m, null);
+        await SetAsync(client, tier, lipBalm, null, 2.25m);
+        await SetAsync(client, tier, afterSun, 20m, null);
+
+        // Percentage -> PriceList: removes percentage overrides via ExecuteDeleteAsync, keeps fixed overrides, never selects overrides.
+        interceptor.Clear();
+        Assert.Equal(HttpStatusCode.NoContent, (await ShapeAsync(client, tier, PriceTierShapes.PriceList, null)).StatusCode);
+        interceptor.AssertNoOverrideSelects();
+        Assert.Contains(interceptor.Commands, sql =>
+            sql.Contains("DELETE", StringComparison.OrdinalIgnoreCase) &&
+            sql.Contains("PriceTierOverrides", StringComparison.OrdinalIgnoreCase) &&
+            sql.Contains("PercentOff", StringComparison.OrdinalIgnoreCase));
+
+        PriceTier asPriceList = await StoredAsync(tier);
+        Assert.Equal((PriceTierShape.PriceList, (decimal?)null), (asPriceList.Shape, asPriceList.PercentOff));
+        Assert.Equal(
+            [
+                (lipBalm, (decimal?)null, (decimal?)2.25m),
+                (spf30, (decimal?)null, (decimal?)10.50m)
+            ],
+            asPriceList.Overrides.OrderBy(entry => entry.FixedPrice).Select(entry => (entry.ProductId, entry.PercentOff, entry.FixedPrice)));
+
+        // PriceList -> Percentage: keeps all fixed overrides and never touches PriceTierOverrides at all.
+        interceptor.Clear();
+        Assert.Equal(HttpStatusCode.NoContent, (await ShapeAsync(client, tier, PriceTierShapes.Percentage, 10m)).StatusCode);
+        Assert.DoesNotContain(interceptor.Commands, sql => sql.Contains("PriceTierOverrides", StringComparison.OrdinalIgnoreCase));
+
+        PriceTier asPercentage = await StoredAsync(tier);
+        Assert.Equal((PriceTierShape.Percentage, (decimal?)10m), (asPercentage.Shape, asPercentage.PercentOff));
+        Assert.Equal(
+            [
+                (lipBalm, (decimal?)null, (decimal?)2.25m),
+                (spf30, (decimal?)null, (decimal?)10.50m)
+            ],
+            asPercentage.Overrides.OrderBy(entry => entry.FixedPrice).Select(entry => (entry.ProductId, entry.PercentOff, entry.FixedPrice)));
+
+        // Missing tier and unknown shape validation remain consistent.
+        Assert.Equal(HttpStatusCode.NotFound, (await ShapeAsync(client, Guid.NewGuid(), PriceTierShapes.PriceList, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await ShapeAsync(client, Guid.NewGuid(), PriceTierShapes.Percentage, 10m)).StatusCode);
+        Assert.Equal(["Choose a percentage tier or a price list."], (await ErrorsAsync(await ShapeAsync(client, tier, "Bundle", null)))["Shape"]);
+    }
+
+    private sealed class ShapeQueryGuardInterceptor : DbCommandInterceptor
+    {
+        public ConcurrentQueue<string> Commands { get; } = new();
+
+        public void Clear()
+        {
+            while (Commands.TryDequeue(out _)) { }
+        }
+
+        public override InterceptionResult<DbDataReader> ReaderExecuting(DbCommand command, CommandEventData eventData,
+            InterceptionResult<DbDataReader> result)
+        {
+            Commands.Enqueue(command.CommandText);
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Commands.Enqueue(command.CommandText);
+            return new ValueTask<InterceptionResult<DbDataReader>>(result);
+        }
+
+        public override InterceptionResult<int> NonQueryExecuting(DbCommand command, CommandEventData eventData,
+            InterceptionResult<int> result)
+        {
+            Commands.Enqueue(command.CommandText);
+            return result;
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand command, CommandEventData eventData,
+            InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Commands.Enqueue(command.CommandText);
+            return new ValueTask<InterceptionResult<int>>(result);
+        }
+
+        public void AssertNoOverrideSelects()
+        {
+            foreach (string sql in Commands)
+            {
+                bool selectsOverrides = sql.Contains("SELECT", StringComparison.OrdinalIgnoreCase) &&
+                    sql.Contains("PriceTierOverrides", StringComparison.OrdinalIgnoreCase);
+                Assert.False(selectsOverrides, $"Unexpected SELECT on PriceTierOverrides:\n{sql}");
+            }
+        }
     }
 }
