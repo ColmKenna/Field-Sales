@@ -431,20 +431,23 @@
             <label for="stock-filter">Filter or search</label>
             <input id="stock-filter" type="search" value="@filter" @oninput="FilterAsync" autocomplete="off" disabled="@busy" />
         </div>
-        @if (Editing && !string.IsNullOrWhiteSpace(filter) && Shown.Count == 0)
-        {
-            <p role="status">Nothing on this call matches '@filter.Trim()'</p>
-        }
-        else if (!string.IsNullOrWhiteSpace(filter) && Shown.Count == 0)
-        {
-            <div role="status" aria-live="polite">
+        <LiveStatusRegion>
+            @if (Editing && !string.IsNullOrWhiteSpace(filter) && Shown.Count == 0)
+            {
+                <p>Nothing on this call matches '@filter.Trim()'</p>
+            }
+            else if (!string.IsNullOrWhiteSpace(filter) && Shown.Count == 0)
+            {
                 @if (filterFound.Total == 0) { <p>No products match '@filter.Trim()'</p> }
                 else
                 {
                     <p>Nothing on the list matches '@filter.Trim()'. From the catalogue:</p>
                     @if (filterFound.Total > filterFound.Results.Count) { <p>Showing @filterFound.Results.Count of @filterFound.Total matching products. Keep typing to narrow the list.</p> }
                 }
-            </div>
+            }
+        </LiveStatusRegion>
+        @if (!Editing && !string.IsNullOrWhiteSpace(filter) && Shown.Count == 0)
+        {
             <ul class="product-results">
                 @foreach (ProductSearchResult product in filterFound.Results) { @AddRow(product) }
             </ul>
@@ -763,14 +766,14 @@
     </section>;
 
     private RenderFragment NoteEditor(CallCompetitorNote note, int number) => @<div class="competitor-note" @key="note.Id">
-        <label for="@($"competitor-note-{number}")">What did you see?</label>
+        <label for="@($"competitor-note-{number}")">Note @number — What did you see?</label>
         <textarea id="@($"competitor-note-{number}")" rows="3" maxlength="@CallCompetitorNote.MaximumTextLength" value="@note.Text"
                   disabled="@busy" @oninput="args => NoteTextChanged(note, args)"></textarea>
         @if (Editing) { <p class="note-link">Linked to: @note.LinkLabel</p> }
         else
         {
             <fieldset class="note-link-type">
-                <legend>Link to</legend>
+                <legend>Link note @number to</legend>
                 @foreach (CompetitorLinkType type in Enum.GetValues<CompetitorLinkType>())
                 {
                     <button type="button" class="mark-option" aria-pressed="@(note.LinkTo == type ? "true" : "false")" disabled="@busy"
@@ -820,12 +823,15 @@
             <label for="@($"note-{number}-product-search")">Search all products</label>
             <input id="@($"note-{number}-product-search")" type="search" autocomplete="off" value="@query" disabled="@busy"
                    @oninput="args => productSearch[note.Id] = args.Value?.ToString() ?? string.Empty" />
-            @if (!string.IsNullOrWhiteSpace(query))
-            {
-                <div role="status" aria-live="polite">
+            <LiveStatusRegion>
+                @if (!string.IsNullOrWhiteSpace(query))
+                {
                     @if (found.Total == 0) { <p>No products match '@query.Trim()'</p> }
                     else if (found.Total > found.Results.Count) { <p>Showing @found.Results.Count of @found.Total matching products. Keep typing to narrow the list.</p> }
-                </div>
+                }
+            </LiveStatusRegion>
+            @if (!string.IsNullOrWhiteSpace(query))
+            {
                 <div class="note-picks">@foreach (ProductSearchResult product in found.Results.Where(product => !shown.Contains(product.Id))) { @ProductPick(note, number, product) }</div>
             }
         </div>;
@@ -847,8 +853,10 @@
             <label for="@($"note-{number}-category-search")">Find a category</label>
             <input id="@($"note-{number}-category-search")" type="search" autocomplete="off" value="@filter" disabled="@busy"
                    @oninput="args => categorySearch[note.Id] = args.Value?.ToString() ?? string.Empty" />
-            @if (total == 0) { <p role="status">No categories match '@filter.Trim()'</p> }
-            else if (total > categories.Count) { <p role="status">Showing @categories.Count of @total categories. Keep typing to narrow the list.</p> }
+            <LiveStatusRegion>
+                @if (total == 0) { <p>No categories match '@filter.Trim()'</p> }
+                else if (total > categories.Count) { <p>Showing @categories.Count of @total categories. Keep typing to narrow the list.</p> }
+            </LiveStatusRegion>
             <div class="note-picks">
                 @foreach (OrderPadCategory category in categories)
                 {

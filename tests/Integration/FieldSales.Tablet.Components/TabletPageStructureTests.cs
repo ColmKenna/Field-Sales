@@ -226,4 +226,59 @@ public sealed partial class TabletSessionScreenTests
         string markup = screen.Renderer.Markup(screen.Id);
         Assert.Contains("<div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"><p class=\"popover-price\">€8.95 · list price</p></div>", markup);
     }
+
+    [Fact]
+    public async Task Should_KeepLocationSearchStatusRegionMountedAcrossIdleAndSearchStates()
+    {
+        await using Screen screen = new(typeof(LocationSearch));
+        screen.Tablet.ReadLocationIndexFunc = _ => new LocationSearchIndex("g1", [
+            new(Guid.NewGuid(), "Murphy's Pharmacy", "Arklow", "Murphy Retail"),
+            new(Guid.NewGuid(), "Quinn's Centra", "Wicklow", "Quinn Retail")
+        ]);
+        await screen.Open(new());
+        await screen.Until(() => !screen.Renderer.Text(screen.Id).Contains("Opening shops"));
+
+        Assert.Contains("<div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"></div>", screen.Renderer.Markup(screen.Id));
+
+        await screen.Type("shop-query", "Murphy");
+        await screen.Until(() => screen.Renderer.Text(screen.Id).Contains("1 matching shops"));
+        Assert.Contains("<div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"><p>1 matching shops</p></div>", screen.Renderer.Markup(screen.Id));
+
+        await screen.Type("shop-query", "Nowhere");
+        await screen.Until(() => screen.Renderer.Text(screen.Id).Contains("No assigned locations match 'Nowhere'"));
+        Assert.Contains("<div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"><p>No assigned locations match 'Nowhere'</p>", screen.Renderer.Markup(screen.Id));
+    }
+
+    [Fact]
+    public async Task Should_KeepFilterAndPickerLiveRegionsMountedAndNumberCompetitorNoteLabels_When_RecordingACall()
+    {
+        await using Screen screen = await CompetitorCallAsync(new());
+
+        // Phone channel FilterOrSearch mounts its LiveStatusRegion even when filter is empty.
+        await screen.Click("Phone");
+        Assert.Contains("<div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"></div>", screen.Renderer.Markup(screen.Id));
+
+        await screen.Type("stock-filter", "NoSuchProduct");
+        await screen.Until(() => screen.Renderer.Text(screen.Id).Contains("No products match 'NoSuchProduct'"));
+        Assert.Contains("<div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"><p>No products match 'NoSuchProduct'</p></div>", screen.Renderer.Markup(screen.Id));
+
+        // Add two competitor notes and verify numbered labels and legends plus mounted picker live regions.
+        int first = await AddNoteAsync(screen, "First note");
+        int second = await AddNoteAsync(screen, "Second note");
+        string notesMarkup = screen.Renderer.Markup(screen.Id);
+        Assert.Contains($"<label for=\"competitor-note-{first}\">Note {first} — What did you see?</label>", notesMarkup);
+        Assert.Contains($"<label for=\"competitor-note-{second}\">Note {second} — What did you see?</label>", notesMarkup);
+        Assert.Contains($"<legend>Link note {first} to</legend>", notesMarkup);
+        Assert.Contains($"<legend>Link note {second} to</legend>", notesMarkup);
+
+        await screen.ClickLabelled($"Link note {first} to Products");
+        Assert.Contains("<div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"></div>", screen.Renderer.Markup(screen.Id));
+        await screen.Type($"note-{first}-product-search", "NoSuchItem");
+        Assert.Contains("<div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"><p>No products match 'NoSuchItem'</p></div>", screen.Renderer.Markup(screen.Id));
+
+        await screen.ClickLabelled($"Link note {second} to Category");
+        Assert.Contains("<div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"></div>", screen.Renderer.Markup(screen.Id));
+        await screen.Type($"note-{second}-category-search", "NoSuchCategory");
+        Assert.Contains("<div role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"><p>No categories match 'NoSuchCategory'</p></div>", screen.Renderer.Markup(screen.Id));
+    }
 }

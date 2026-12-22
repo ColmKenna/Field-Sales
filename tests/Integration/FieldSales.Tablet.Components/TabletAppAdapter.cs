@@ -116,6 +116,8 @@ public sealed class TabletApp
     }
     public Func<string, int, OfflineProductPage> ProductsPage { get; set; } = (_, _) => new([], false);
     public OfflineProductPage ReadProducts(string rep, int page) => ProductsPage(rep, page);
+    public Func<string, LocationSearchIndex> ReadLocationIndexFunc { get; set; } = _ => new LocationSearchIndex(null, []);
+    public LocationSearchIndex ReadLocationIndex(string rep) => ReadLocationIndexFunc(rep);
     public Func<string, ProductSearchIndex> ReadIndex { get; set; } = _ => new ProductSearchIndex(null, []);
     public Func<string, Guid, LocationPrices> ReadPrices { get; set; } = (_, _) => LocationPrices.None;
     public LocationPrices ReadLocationPrices(string rep, Guid locationId) => ReadPrices(rep, locationId);
