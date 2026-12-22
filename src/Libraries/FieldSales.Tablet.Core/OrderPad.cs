@@ -1,3 +1,5 @@
+using System.Collections;
+
 namespace FieldSales.Tablet.Core;
 
 /// <summary>A downloaded category as the Order Pad needs it.</summary>
@@ -26,12 +28,14 @@ public sealed class OrderPad
 
     public static OrderPad Build(IEnumerable<PadCategory> categories, IEnumerable<ProductSearchResult> products) =>
         Build(categories, products.Select(product =>
-            (product, LocationSearchIndex.Normalize(product.Name), LocationSearchIndex.Normalize(product.Code))));
+            (product, LocationSearchIndex.Normalize(product.Name), LocationSearchIndex.Normalize(product.Code))).ToArray());
 
     /// <summary>Builds the pad from products whose name and code are already normalized (<see cref="ProductSearchIndex"/> keeps
-    /// them), so they aren't normalized again to sort.</summary>
+    /// them), so they aren't normalized again to sort. When <paramref name="resolve"/> is supplied, each category's products
+    /// resolve lazily on read so collapsed categories do not price their items up front.</summary>
     internal static OrderPad Build(IEnumerable<PadCategory> categories,
-        IEnumerable<(ProductSearchResult Product, string Name, string Code)> products)
+        (ProductSearchResult Product, string Name, string Code)[] products,
+        Func<int, ProductSearchResult>? resolve = null)
     {
         Dictionary<Guid, PadCategory> byId = [];
         foreach (PadCategory category in categories) byId[category.Id] = category;
@@ -64,11 +68,24 @@ public sealed class OrderPad
                 ? below.Where(child => built.ContainsKey(child.Id)).Select(child => built[child.Id])
                     .OrderBy(child => LocationSearchIndex.Normalize(child.Name), StringComparer.Ordinal).ThenBy(child => child.Id).ToArray()
                 : [];
-            ProductSearchResult[] here = direct.TryGetValue(category.Id, out var mine)
-                ? mine.OrderBy(row => row.Name, StringComparer.Ordinal).ThenBy(row => row.Code, StringComparer.Ordinal)
-                    .ThenBy(row => row.Product.Id).Select(row => row.Product).ToArray()
-                : [];
-            int beneath = here.Length + subcategories.Sum(child => child.Beneath);
+            IReadOnlyList<ProductSearchResult> here = [];
+            if (direct.TryGetValue(category.Id, out List<int>? mine))
+            {
+                if (!IsSorted(mine, products))
+                    mine.Sort((a, b) => CompareRows(products[a], products[b]));
+
+                if (resolve is not null)
+                {
+                    here = new DeferredProductList(mine.ToArray(), resolve);
+                }
+                else
+                {
+                    ProductSearchResult[] directProducts = new ProductSearchResult[mine.Count];
+                    for (int j = 0; j < mine.Count; j++) directProducts[j] = products[mine[j]].Product;
+                    here = directProducts;
+                }
+            }
+            int beneath = here.Count + subcategories.Sum(child => child.Beneath);
             if (beneath > 0) built[category.Id] = new(category.Id, category.Name, breadcrumbs[category.Id], beneath, subcategories, here);
         }
 
@@ -90,13 +107,45 @@ public sealed class OrderPad
         return (roots, children);
     }
 
-    private static Dictionary<Guid, List<(ProductSearchResult Product, string Name, string Code)>> GroupProducts(
-        IEnumerable<(ProductSearchResult Product, string Name, string Code)> products, Dictionary<Guid, PadCategory> byId)
+    private static Dictionary<Guid, List<int>> GroupProducts(
+        (ProductSearchResult Product, string Name, string Code)[] products, Dictionary<Guid, PadCategory> byId)
     {
-        Dictionary<Guid, List<(ProductSearchResult Product, string Name, string Code)>> direct = [];
-        foreach (var row in products)
-            if (row.Product.CategoryId is Guid category && byId.ContainsKey(category))
-                (direct.TryGetValue(category, out var list) ? list : direct[category] = []).Add(row);
+        Dictionary<Guid, List<int>> direct = [];
+        for (int i = 0; i < products.Length; i++)
+            if (products[i].Product.CategoryId is Guid category && byId.ContainsKey(category))
+                (direct.TryGetValue(category, out List<int>? list) ? list : direct[category] = []).Add(i);
         return direct;
+    }
+
+    private static bool IsSorted(List<int> indices, (ProductSearchResult Product, string Name, string Code)[] products)
+    {
+        for (int i = 1; i < indices.Count; i++)
+            if (CompareRows(products[indices[i - 1]], products[indices[i]]) > 0)
+                return false;
+        return true;
+    }
+
+    private static int CompareRows((ProductSearchResult Product, string Name, string Code) a,
+        (ProductSearchResult Product, string Name, string Code) b)
+    {
+        int cmp = StringComparer.Ordinal.Compare(a.Name, b.Name);
+        if (cmp != 0) return cmp;
+        cmp = StringComparer.Ordinal.Compare(a.Code, b.Code);
+        return cmp != 0 ? cmp : a.Product.Id.CompareTo(b.Product.Id);
+    }
+
+    private sealed class DeferredProductList(int[] indices, Func<int, ProductSearchResult> resolve) : IReadOnlyList<ProductSearchResult>
+    {
+        public int Count => indices.Length;
+
+        public ProductSearchResult this[int index] => resolve(indices[index]);
+
+        public IEnumerator<ProductSearchResult> GetEnumerator()
+        {
+            for (int i = 0; i < indices.Length; i++)
+                yield return resolve(indices[i]);
+        }
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }

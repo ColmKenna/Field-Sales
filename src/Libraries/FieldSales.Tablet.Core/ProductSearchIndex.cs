@@ -24,8 +24,10 @@ public sealed class ProductSearchIndex
 {
     public const int MaximumResults = 50;
     private readonly (ProductSearchResult Product, string Name, string Code)[] rows;
-    private readonly Dictionary<Guid, ProductSearchResult> products;
+    private readonly Dictionary<Guid, int> products;
     private readonly IReadOnlyList<PadCategory> categories;
+    private readonly Func<ProductSearchResult, ProductSearchResult>? priceResolver;
+    private ProductSearchResult?[]? pricedCache;
     private OrderPad? pad;
 
     /// <summary>The same index with each product changed by <paramref name="price"/>: a shop's prices (WI-064). A change that
@@ -37,11 +39,32 @@ public sealed class ProductSearchIndex
         bool keysKept = true;
         for (int i = 0; i < rows.Length; i++)
         {
-            ProductSearchResult before = rows[i].Product, after = price(before);
+            ProductSearchResult before = ProductAt(i), after = price(before);
             keysKept &= after.Id == before.Id && after.Name == before.Name && after.Code == before.Code && after.Breadcrumb == before.Breadcrumb;
             repriced[i] = (after, rows[i].Name, rows[i].Code);
         }
         return keysKept ? new(Generation, repriced, categories) : new(Generation, repriced.Select(row => row.Product), categories);
+    }
+
+    /// <summary>A priced view over this index that shares its rows, lookup map and categories, resolving each product on first
+    /// read. Safe only when <paramref name="price"/> leaves Id, Name, Code, Breadcrumb and CategoryId unchanged.</summary>
+    internal ProductSearchIndex WithDeferredPrices(Func<ProductSearchResult, ProductSearchResult> price)
+    {
+        Func<ProductSearchResult, ProductSearchResult> combined = priceResolver is null
+            ? price
+            : product => price(priceResolver(product));
+        return new(Generation, rows, products, categories, combined);
+    }
+
+    private ProductSearchIndex(string? generation, (ProductSearchResult Product, string Name, string Code)[] rows,
+        Dictionary<Guid, int> products, IReadOnlyList<PadCategory> categories,
+        Func<ProductSearchResult, ProductSearchResult> priceResolver)
+    {
+        Generation = generation;
+        this.rows = rows;
+        this.products = products;
+        this.categories = categories;
+        this.priceResolver = priceResolver;
     }
 
     private ProductSearchIndex(string? generation, (ProductSearchResult Product, string Name, string Code)[] sortedRows,
@@ -50,20 +73,71 @@ public sealed class ProductSearchIndex
         Generation = generation;
         rows = sortedRows;
         this.categories = categories;
-        products = rows.ToDictionary(row => row.Product.Id, row => row.Product);
+        products = BuildProductMap(rows);
     }
 
     public ProductSearchIndex(string? generation, IEnumerable<ProductSearchResult> products, IEnumerable<PadCategory>? categories = null)
     {
         this.categories = categories?.ToArray() ?? [];
         Generation = generation;
-        rows = products.Select(product => (Product: product, Name: LocationSearchIndex.Normalize(product.Name),
-                Code: LocationSearchIndex.Normalize(product.Code)))
-            .OrderBy(row => row.Name, StringComparer.Ordinal)
-            .ThenBy(row => LocationSearchIndex.Normalize(row.Product.Breadcrumb), StringComparer.Ordinal)
-            .ThenBy(row => row.Code, StringComparer.Ordinal)
-            .ThenBy(row => row.Product.Id).ToArray();
-        this.products = rows.ToDictionary(row => row.Product.Id, row => row.Product);
+        rows = BuildRows(products);
+        Dictionary<string, string> normalizedBreadcrumbs = new(StringComparer.Ordinal);
+        string NormalizeBreadcrumb(string breadcrumb)
+        {
+            if (!normalizedBreadcrumbs.TryGetValue(breadcrumb, out string? normalized))
+                normalizedBreadcrumbs[breadcrumb] = normalized = LocationSearchIndex.Normalize(breadcrumb);
+            return normalized;
+        }
+        Array.Sort(rows, (a, b) =>
+        {
+            int cmp = StringComparer.Ordinal.Compare(a.Name, b.Name);
+            if (cmp != 0) return cmp;
+            cmp = StringComparer.Ordinal.Compare(NormalizeBreadcrumb(a.Product.Breadcrumb), NormalizeBreadcrumb(b.Product.Breadcrumb));
+            if (cmp != 0) return cmp;
+            cmp = StringComparer.Ordinal.Compare(a.Code, b.Code);
+            return cmp != 0 ? cmp : a.Product.Id.CompareTo(b.Product.Id);
+        });
+        this.products = BuildProductMap(rows);
+    }
+
+    private static (ProductSearchResult Product, string Name, string Code)[] BuildRows(IEnumerable<ProductSearchResult> products)
+    {
+        if (products is IReadOnlyCollection<ProductSearchResult> collection)
+        {
+            var result = new (ProductSearchResult Product, string Name, string Code)[collection.Count];
+            int i = 0;
+            foreach (ProductSearchResult product in collection)
+                result[i++] = (product, LocationSearchIndex.Normalize(product.Name), LocationSearchIndex.Normalize(product.Code));
+            return result;
+        }
+        List<(ProductSearchResult Product, string Name, string Code)> list = [];
+        foreach (ProductSearchResult product in products)
+            list.Add((product, LocationSearchIndex.Normalize(product.Name), LocationSearchIndex.Normalize(product.Code)));
+        return list.ToArray();
+    }
+
+    private static Dictionary<Guid, int> BuildProductMap((ProductSearchResult Product, string Name, string Code)[] rows)
+    {
+        Dictionary<Guid, int> map = new(rows.Length);
+        for (int i = 0; i < rows.Length; i++) map.Add(rows[i].Product.Id, i);
+        return map;
+    }
+
+    private ProductSearchResult?[] EnsureCache()
+    {
+        ProductSearchResult?[]? cache = Volatile.Read(ref pricedCache);
+        if (cache is not null) return cache;
+        ProductSearchResult?[] created = new ProductSearchResult?[rows.Length];
+        return Interlocked.CompareExchange(ref pricedCache, created, null) ?? created;
+    }
+
+    internal ProductSearchResult ProductAt(int index)
+    {
+        if (priceResolver is null) return rows[index].Product;
+        ProductSearchResult?[] cache = EnsureCache();
+        if (Volatile.Read(ref cache[index]) is { } cached) return cached;
+        ProductSearchResult resolved = priceResolver(rows[index].Product);
+        return Interlocked.CompareExchange(ref cache[index], resolved, null) ?? resolved;
     }
 
     public string? Generation { get; }
@@ -71,10 +145,19 @@ public sealed class ProductSearchIndex
     public bool Contains(Guid productId) => products.ContainsKey(productId);
 
     /// <summary>The downloaded product with this id, or null when it isn't on the current snapshot.</summary>
-    public ProductSearchResult? Find(Guid productId) => products.GetValueOrDefault(productId);
+    public ProductSearchResult? Find(Guid productId) =>
+        products.TryGetValue(productId, out int index) ? ProductAt(index) : null;
 
     /// <summary>The same products by category, built on first use. Like the index, it is never changed afterwards.</summary>
-    public OrderPad Pad => pad ??= OrderPad.Build(categories, rows);
+    public OrderPad Pad
+    {
+        get
+        {
+            if (Volatile.Read(ref pad) is { } existing) return existing;
+            OrderPad built = OrderPad.Build(categories, rows, priceResolver is null ? null : ProductAt);
+            return Interlocked.CompareExchange(ref pad, built, null) ?? built;
+        }
+    }
 
     public ProductSearchOutcome Search(string? query)
     {
@@ -82,11 +165,22 @@ public sealed class ProductSearchIndex
         if (terms.Length == 0) return new([], 0);
         List<ProductSearchResult> matches = [];
         int total = 0;
-        foreach ((ProductSearchResult product, string name, string code) in rows)
+        for (int i = 0; i < rows.Length; i++)
         {
-            if (!terms.All(term => name.Contains(term, StringComparison.Ordinal) || code.Contains(term, StringComparison.Ordinal))) continue;
+            (_, string name, string code) = rows[i];
+            bool matched = true;
+            for (int t = 0; t < terms.Length; t++)
+            {
+                string term = terms[t];
+                if (!name.Contains(term, StringComparison.Ordinal) && !code.Contains(term, StringComparison.Ordinal))
+                {
+                    matched = false;
+                    break;
+                }
+            }
+            if (!matched) continue;
             total++;
-            if (matches.Count < MaximumResults) matches.Add(product);
+            if (matches.Count < MaximumResults) matches.Add(ProductAt(i));
         }
         return new(matches, total);
     }
