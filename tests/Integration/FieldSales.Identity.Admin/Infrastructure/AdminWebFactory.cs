@@ -158,7 +158,7 @@ public class AdminWebFactory : WebApplicationFactory<Program>
         if (!HasTable(_connection, "Clients"))
             CreateTablesForSharedConnection(scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>());
         if (!HasTable(_connection, "PersistedGrants"))
-            CreateTablesForSharedConnection(scope.ServiceProvider.GetRequiredService<PersistedGrantDbContext>());
+            CreateTablesForSharedConnection(scope.ServiceProvider.GetRequiredService<FieldSalesPersistedGrantDbContext>());
 
         return host;
     }

@@ -22,7 +22,7 @@ public static class DevelopmentSeeder
         IHostEnvironment environment,
         ApplicationDbContext identityDb,
         ConfigurationDbContext configDb,
-        PersistedGrantDbContext operationalDb)
+        FieldSalesPersistedGrantDbContext operationalDb)
     {
         if (!environment.IsDevelopment()) return;
 

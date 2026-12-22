@@ -155,12 +155,12 @@ public sealed partial class UserDetailsService
         // Delete grants for the user as well.
         try
         {
-            IExecutionStrategy grantStrategy = persistedGrantDbContext.Database.CreateExecutionStrategy();
+            IExecutionStrategy grantStrategy = PersistedGrantDb.Database.CreateExecutionStrategy();
             await grantStrategy.ExecuteAsync(async () =>
             {
-                persistedGrantDbContext.ChangeTracker.Clear();
+                PersistedGrantDb.ChangeTracker.Clear();
                 await using IDbContextTransaction transaction =
-                    await persistedGrantDbContext.Database.BeginTransactionAsync(cancellationToken);
+                    await PersistedGrantDb.Database.BeginTransactionAsync(cancellationToken);
                 List<PersistedGrant> grants = await persistedGrantDbContext.PersistedGrants
                     .Where(g => g.SubjectId == userId)
                     .ToListAsync(cancellationToken);

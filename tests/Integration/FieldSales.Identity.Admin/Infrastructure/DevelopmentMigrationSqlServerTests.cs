@@ -137,8 +137,8 @@ public sealed class DevelopmentMigrationSqlServerTests
                     .Options);
 
             ServiceProvider operationalProvider = StoreOptionsProvider(new OperationalStoreOptions());
-            var operational = new PersistedGrantDbContext(
-                new DbContextOptionsBuilder<PersistedGrantDbContext>()
+            var operational = new FieldSalesPersistedGrantDbContext(
+                new DbContextOptionsBuilder<FieldSalesPersistedGrantDbContext>()
                     .UseApplicationServiceProvider(operationalProvider)
                     .UseSqlServer(OperationalConnectionString, sql => sql.MigrationsAssembly(
                         typeof(Program).Assembly.FullName))
@@ -193,13 +193,13 @@ public sealed class DevelopmentMigrationSqlServerTests
     private sealed class DatabaseContexts(
         ApplicationDbContext identity,
         ConfigurationDbContext configuration,
-        PersistedGrantDbContext operational,
+        FieldSalesPersistedGrantDbContext operational,
         ServiceProvider configurationProvider,
         ServiceProvider operationalProvider) : IAsyncDisposable
     {
         public ApplicationDbContext Identity { get; } = identity;
         public ConfigurationDbContext Configuration { get; } = configuration;
-        public PersistedGrantDbContext Operational { get; } = operational;
+        public FieldSalesPersistedGrantDbContext Operational { get; } = operational;
 
         public async ValueTask DisposeAsync()
         {

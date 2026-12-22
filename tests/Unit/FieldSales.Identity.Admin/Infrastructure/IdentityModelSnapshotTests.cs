@@ -1,7 +1,10 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
+using Duende.IdentityServer.EntityFramework.Entities;
 using Duende.IdentityServer.EntityFramework.Options;
 using FieldSales.Identity.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace FieldSales.Identity.Admin.Tests.Infrastructure;
@@ -38,11 +41,51 @@ public sealed class IdentityModelSnapshotTests
     public void Should_MatchTheMigrationSnapshot_When_TheOperationalStoreModelIsBuilt()
     {
         using ServiceProvider stores = StoreOptions(new OperationalStoreOptions());
-        using var db = new PersistedGrantDbContext(new DbContextOptionsBuilder<PersistedGrantDbContext>()
-            .UseApplicationServiceProvider(stores)
-            .UseSqlServer(Unused, sql => sql.MigrationsAssembly(MigrationsAssembly)).Options);
+        using var db = new FieldSalesPersistedGrantDbContext(
+            new DbContextOptionsBuilder<FieldSalesPersistedGrantDbContext>()
+                .UseApplicationServiceProvider(stores)
+                .UseSqlServer(Unused, sql => sql.MigrationsAssembly(MigrationsAssembly)).Options);
 
         Assert.False(db.Database.HasPendingModelChanges());
+    }
+
+    [Fact]
+    public void Should_DefineCoveringCreationTimeIndexWithoutData_When_OperationalSqlServerModelIsBuilt()
+    {
+        using ServiceProvider stores = StoreOptions(new OperationalStoreOptions());
+        using var db = new FieldSalesPersistedGrantDbContext(
+            new DbContextOptionsBuilder<FieldSalesPersistedGrantDbContext>()
+                .UseApplicationServiceProvider(stores)
+                .UseSqlServer(Unused, sql => sql.MigrationsAssembly(MigrationsAssembly)).Options);
+
+        IModel designTimeModel = db.GetService<IDesignTimeModel>().Model;
+        IEntityType? entityType = designTimeModel.FindEntityType(typeof(PersistedGrant));
+        Assert.NotNull(entityType);
+
+        IIndex? index = entityType.GetIndexes()
+            .SingleOrDefault(i => i.GetDatabaseName() == FieldSalesPersistedGrantDbContext.PersistedGrantsCreationTimeIndexName);
+        Assert.NotNull(index);
+        Assert.Equal(new[] { nameof(PersistedGrant.CreationTime), nameof(PersistedGrant.Id) },
+            index.Properties.Select(p => p.Name).ToArray());
+        // EF Core represents "all key columns descending" with a non-null empty IsDescending list.
+        Assert.NotNull(index.IsDescending);
+        Assert.Empty(index.IsDescending);
+
+        IReadOnlyList<string>? includedProperties = index.GetIncludeProperties();
+        Assert.NotNull(includedProperties);
+        Assert.Equal(
+            new[]
+            {
+                nameof(PersistedGrant.Key),
+                nameof(PersistedGrant.Type),
+                nameof(PersistedGrant.SubjectId),
+                nameof(PersistedGrant.SessionId),
+                nameof(PersistedGrant.ClientId),
+                nameof(PersistedGrant.Description),
+                nameof(PersistedGrant.Expiration)
+            },
+            includedProperties);
+        Assert.DoesNotContain(nameof(PersistedGrant.Data), includedProperties);
     }
 
     private static ServiceProvider StoreOptions<TOptions>(TOptions options) where TOptions : class =>

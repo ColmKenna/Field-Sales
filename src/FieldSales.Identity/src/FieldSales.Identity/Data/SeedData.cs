@@ -20,7 +20,7 @@ public static class SeedData
     public static async Task SeedAsync(
         ApplicationDbContext identityDb,
         ConfigurationDbContext configDb,
-        PersistedGrantDbContext operationalDb,
+        FieldSalesPersistedGrantDbContext operationalDb,
         UserManager<ApplicationUser> userManager,
         RoleManager<IdentityRole> roleManager,
         IReadOnlyList<SeedClientSpec> clients,

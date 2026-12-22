@@ -1,13 +1,14 @@
-using Duende.IdentityServer.EntityFramework.DbContexts;
+using Duende.IdentityServer.EntityFramework.Interfaces;
 using Duende.IdentityServer.Services;
 using FieldSales.Identity.Services.AuditLogs;
 using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Identity.Services.Users;
 
 public sealed partial class UserDetailsService(
     IIdentityUserAdministrationStore store,
-    PersistedGrantDbContext persistedGrantDbContext,
+    IPersistedGrantDbContext persistedGrantDbContext,
     ReservedClaimTypePolicy reservedClaimTypes,
     IBackChannelLogoutService backChannelLogoutService,
     IAuditWriter auditWriter,
@@ -17,7 +18,10 @@ public sealed partial class UserDetailsService(
     private readonly IAuditWriter auditWriter = auditWriter;
     private readonly IBackChannelLogoutService backChannelLogoutService = backChannelLogoutService;
     private readonly IHttpContextAccessor httpContextAccessor = httpContextAccessor;
-    private readonly PersistedGrantDbContext persistedGrantDbContext = persistedGrantDbContext;
+    private readonly IPersistedGrantDbContext persistedGrantDbContext = persistedGrantDbContext;
     private readonly ReservedClaimTypePolicy reservedClaimTypes = reservedClaimTypes;
     private readonly IIdentityUserAdministrationStore store = store;
+
+    private DbContext PersistedGrantDb => persistedGrantDbContext as DbContext
+        ?? throw new InvalidOperationException("Operational store must inherit from DbContext.");
 }

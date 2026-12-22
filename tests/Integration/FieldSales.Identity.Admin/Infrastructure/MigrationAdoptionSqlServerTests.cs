@@ -122,12 +122,12 @@ public sealed class MigrationAdoptionSqlServerTests
                 ServiceProvider provider = new ServiceCollection()
                     .AddSingleton(new OperationalStoreOptions())
                     .BuildServiceProvider();
-                DbContextOptions<PersistedGrantDbContext> options =
-                    new DbContextOptionsBuilder<PersistedGrantDbContext>()
+                DbContextOptions<FieldSalesPersistedGrantDbContext> options =
+                    new DbContextOptionsBuilder<FieldSalesPersistedGrantDbContext>()
                         .UseApplicationServiceProvider(provider)
                         .UseSqlServer(connectionString, ConfigureMigrations)
                         .Options;
-                return (new PersistedGrantDbContext(options), provider);
+                return (new FieldSalesPersistedGrantDbContext(options), provider);
             }
 
             default:

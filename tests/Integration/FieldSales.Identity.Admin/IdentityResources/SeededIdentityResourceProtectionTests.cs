@@ -33,7 +33,7 @@ public class SeededIdentityResourceProtectionTests
             await SeedData.SeedAsync(
                 sp.GetRequiredService<ApplicationDbContext>(),
                 sp.GetRequiredService<ConfigurationDbContext>(),
-                sp.GetRequiredService<PersistedGrantDbContext>(),
+                sp.GetRequiredService<FieldSalesPersistedGrantDbContext>(),
                 sp.GetRequiredService<UserManager<ApplicationUser>>(),
                 sp.GetRequiredService<RoleManager<IdentityRole>>(),
                 clients,

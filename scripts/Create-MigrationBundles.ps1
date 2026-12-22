@@ -27,7 +27,7 @@ Invoke-DotNet -Arguments @("tool", "restore")
 $bundles = @(
     @{ Context = "ApplicationDbContext"; Name = "identity"; Project = $identityProjectPath },
     @{ Context = "ConfigurationDbContext"; Name = "configuration"; Project = $identityProjectPath },
-    @{ Context = "PersistedGrantDbContext"; Name = "operational"; Project = $identityProjectPath },
+    @{ Context = "FieldSalesPersistedGrantDbContext"; Name = "operational"; Project = $identityProjectPath },
     @{ Context = "StaffWebDbContext"; Name = "staff-web"; Project = $staffWebProjectPath },
     @{ Context = "CatalogueDbContext"; Name = "catalogue"; Project = $apiProjectPath },
     @{ Context = "DirectoryDbContext"; Name = "directory"; Project = $apiProjectPath },

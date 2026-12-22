@@ -1,5 +1,6 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
+using Duende.IdentityServer.EntityFramework.Interfaces;
 using FieldSales.Identity.Services.AuditLogs;
 using FieldSales.Identity.Services.Clients;
 using FieldSales.Identity.Services.Users;
@@ -8,14 +9,14 @@ using Microsoft.EntityFrameworkCore;
 namespace FieldSales.Identity.Services.Grants;
 
 public sealed class GrantListService(
-    PersistedGrantDbContext persistedGrantDbContext,
+    IPersistedGrantDbContext persistedGrantDbContext,
     ConfigurationDbContext configurationDbContext,
     IAuditWriter auditWriter, TimeProvider? timeProvider = null) : IGrantListService
 {
     private readonly TimeProvider timeProvider = timeProvider ?? TimeProvider.System;
     private readonly CategoryAudit audit = AuditOperation.For(auditWriter, AuditCategory.Grant);
     private readonly ConfigurationDbContext configurationDbContext = configurationDbContext;
-    private readonly PersistedGrantDbContext persistedGrantDbContext = persistedGrantDbContext;
+    private readonly IPersistedGrantDbContext persistedGrantDbContext = persistedGrantDbContext;
 
     public async Task<ListResult<GrantListItem>> GetGrantsAsync(
         GrantFilter? filter = null,
@@ -50,6 +51,7 @@ public sealed class GrantListService(
 
         List<GrantListRow> grantsOnPage = await query
             .OrderByDescending(g => g.CreationTime)
+            .ThenByDescending(g => g.Id)
             .Skip(pagination.Skip)
             .Take(pagination.PageSize)
             .Select(g => new GrantListRow(

@@ -365,7 +365,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
             };
             await userManager.CreateAsync(user, "Password123!");
 
-            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            FieldSalesPersistedGrantDbContext grantDb = sp.GetRequiredService<FieldSalesPersistedGrantDbContext>();
             grantDb.PersistedGrants.Add(new PersistedGrant
             {
                 Key = $"{tag}-self-grant",
@@ -403,7 +403,7 @@ public class DestructiveHandlerCharacterisationTests : IDisposable
 
         await baseFactory.RunInScopeAsync(async sp =>
         {
-            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            FieldSalesPersistedGrantDbContext grantDb = sp.GetRequiredService<FieldSalesPersistedGrantDbContext>();
             bool stillExists = await grantDb.PersistedGrants.AnyAsync(g => g.SubjectId == selfUserId);
             Assert.True(stillExists);
         });

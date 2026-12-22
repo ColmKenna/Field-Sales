@@ -1,4 +1,3 @@
-using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using FieldSales.Identity.Admin.Tests.Infrastructure;
 using FieldSales.Identity.Data;
@@ -57,9 +56,9 @@ public class GrantAuditCoverageTests : IClassFixture<AdminWebFactory>
         string grantKey = $"{tag}-key";
         await _factory.RunInScopeAsync(async sp =>
         {
-            sp.GetRequiredService<PersistedGrantDbContext>().PersistedGrants
+            sp.GetRequiredService<FieldSalesPersistedGrantDbContext>().PersistedGrants
                 .Add(MakeGrant(grantKey, $"{tag}-client", $"{tag}-user"));
-            await sp.GetRequiredService<PersistedGrantDbContext>().SaveChangesAsync();
+            await sp.GetRequiredService<FieldSalesPersistedGrantDbContext>().SaveChangesAsync();
         });
 
         await _factory.RunInScopeAsync(async sp =>
@@ -102,7 +101,7 @@ public class GrantAuditCoverageTests : IClassFixture<AdminWebFactory>
 
         await _factory.RunInScopeAsync(async sp =>
         {
-            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            FieldSalesPersistedGrantDbContext grantDb = sp.GetRequiredService<FieldSalesPersistedGrantDbContext>();
             grantDb.PersistedGrants.AddRange(g1, g2);
             await grantDb.SaveChangesAsync();
         });
@@ -154,7 +153,7 @@ public class GrantAuditCoverageTests : IClassFixture<AdminWebFactory>
         await Assert.ThrowsAnyAsync<Exception>(() => _factory.RunInScopeAsync(async sp =>
         {
             IGrantListService service = sp.GetRequiredService<IGrantListService>();
-            await sp.GetRequiredService<PersistedGrantDbContext>().DisposeAsync();
+            await sp.GetRequiredService<FieldSalesPersistedGrantDbContext>().DisposeAsync();
             await service.RevokeGrantAsync(GrantKey.Create(key));
         }));
 
