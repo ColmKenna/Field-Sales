@@ -831,11 +831,15 @@
         </div>;
     }
 
-    private RenderFragment ProductPick(CallCompetitorNote note, int number, ProductSearchResult product) =>
-        @<button type="button" class="mark-option" @key="product.Id" disabled="@busy"
-                 aria-pressed="@((note.Products ?? []).Any(linked => linked.ProductId == product.Id) ? "true" : "false")"
-                 aria-label="@($"Link {product.Name} to note {number}")"
-                 @onclick="() => ChangeNote(note.Id, each => CompetitorNoteDrafts.Toggle(each, product))">@product.Name @Availability(product.Availability)</button>;
+    private RenderFragment ProductPick(CallCompetitorNote note, int number, ProductSearchResult product)
+    {
+        string? availability = AvailabilityText(product.Availability);
+        string label = availability is null ? $"Link {product.Name} to note {number}" : $"Link {product.Name} {availability} to note {number}";
+        return @<button type="button" class="mark-option" @key="product.Id" disabled="@busy"
+                        aria-pressed="@((note.Products ?? []).Any(linked => linked.ProductId == product.Id) ? "true" : "false")"
+                        aria-label="@label"
+                        @onclick="() => ChangeNote(note.Id, each => CompetitorNoteDrafts.Toggle(each, product))">@product.Name @Availability(product.Availability)</button>;
+    }
 
     /// <summary>D4: one category, found by any words of its breadcrumb.</summary>
     private RenderFragment CategoryPicker(CallCompetitorNote note, int number)
