@@ -13,7 +13,7 @@
 }
 else
 {
-    <ul class="tier-list" aria-label="Price tiers">
+    <ul class="tier-list link-list" aria-label="Price tiers">
         @foreach (var tier in Model.Tiers)
         {
             <li data-tier><a asp-page="Detail" asp-route-id="@tier.Id">@tier.Name</a> · @TierText.Default(tier.PercentOff) · @TierText.Named(tier.OverrideCount, tier.Shape)</li>

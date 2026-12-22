@@ -84,11 +84,30 @@ public sealed partial class ReflowAndTargetTests
     }
 
     [Theory]
+    [MemberData(nameof(Pages))]
+    public void Should_LabelEveryNavigationLandmark_When_APageRendersNav(string page)
+    {
+        foreach ((string line, int at) in Lines(page).Select((line, at) => (line, at)))
+        {
+            foreach (Match nav in NavStart().Matches(line))
+            {
+                bool hasLabel = nav.Value.Contains("aria-label=\"", StringComparison.Ordinal)
+                    || nav.Value.Contains("aria-labelledby=\"", StringComparison.Ordinal);
+                Assert.True(hasLabel, $"{page}:{at + 1}: <nav> must have an aria-label or aria-labelledby attribute");
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(".product-form .brand-choice input", "width")]
     [InlineData(".product-form .brand-choice input", "height")]
     [InlineData(".product-form .brand-choice input", "min-height")]
     [InlineData(".pagination a", "min-width")]
     [InlineData(".pagination a", "min-height")]
+    [InlineData(".link-list a", "min-width")]
+    [InlineData(".link-list a", "min-height")]
+    [InlineData(".breadcrumb a", "min-width")]
+    [InlineData(".breadcrumb a", "min-height")]
     [InlineData(".coverage-navigation a", "min-width")]
     [InlineData(".coverage-navigation a", "min-height")]
     public void Should_MakeSmallTargetsAtLeast24Pixels_When_TheyAreTappedOrClicked(string selector, string property) =>
@@ -96,9 +115,21 @@ public sealed partial class ReflowAndTargetTests
 
     [Theory]
     [InlineData(".pagination a")]
+    [InlineData(".link-list a")]
+    [InlineData(".breadcrumb a")]
     [InlineData(".coverage-navigation a")]
     public void Should_RenderAdjacentNavigationTargetsAsInlineFlex_When_StyledForTouchTargets(string selector) =>
         Assert.Equal("inline-flex", Site.Value(selector, "display"));
+
+    [Fact]
+    public void Should_SpaceStackedLinkListsAndWrapBreadcrumbs_When_StyledInSiteCss()
+    {
+        Assert.Equal("grid", Site.Value(".link-list", "display"));
+        Assert.True(Pixels(Site.Value(".link-list", "gap")) > 0);
+        Assert.Equal("flex", Site.Value(".breadcrumb", "display"));
+        Assert.Equal("wrap", Site.Value(".breadcrumb", "flex-wrap"));
+        Assert.False(string.IsNullOrWhiteSpace(Site.Value(".breadcrumb", "gap")));
+    }
 
     private static double Pixels(string value) =>
         value.EndsWith("rem", StringComparison.Ordinal) ? double.Parse(value[..^3], System.Globalization.CultureInfo.InvariantCulture) * 16
@@ -114,5 +145,6 @@ public sealed partial class ReflowAndTargetTests
     }
 
     [GeneratedRegex(@"<table\b")] private static partial Regex TableStart();
+    [GeneratedRegex(@"<nav\b[^>]*>")] private static partial Regex NavStart();
     [GeneratedRegex(@"<input[^>]*type=""radio""[^>]*asp-for=[^>]*>")] private static partial Regex Radio();
 }

@@ -29,7 +29,7 @@
     }
     else
     {
-        <ul>
+        <ul class="link-list">
         @foreach (var result in Model.Results)
         {
             <li><a asp-page="Detail" asp-route-id="@result.Id">@result.Path</a></li>
@@ -46,7 +46,7 @@ else
     }
     else
     {
-        <ul>
+        <ul class="link-list">
         @foreach (var category in Model.Roots)
         {
             <li><a asp-page="Detail" asp-route-id="@category.Id">@category.Name</a> <span>@category.Beneath products beneath · @category.Here here</span></li>
