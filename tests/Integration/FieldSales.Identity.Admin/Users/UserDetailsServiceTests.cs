@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using FieldSales.Identity.Admin.Tests.Infrastructure;
 using FieldSales.Identity.Data;
@@ -500,7 +499,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
             UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
             ApplicationUser user = await CreateUserAsync(userManager, tag, "sessions");
 
-            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            FieldSalesPersistedGrantDbContext grantDb = sp.GetRequiredService<FieldSalesPersistedGrantDbContext>();
             grantDb.PersistedGrants.Add(new PersistedGrant
             {
                 Key = $"{tag}-grant-1",
@@ -534,7 +533,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
             UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
             ApplicationUser user = await CreateUserAsync(userManager, tag, "self");
 
-            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            FieldSalesPersistedGrantDbContext grantDb = sp.GetRequiredService<FieldSalesPersistedGrantDbContext>();
             grantDb.PersistedGrants.Add(new PersistedGrant
             {
                 Key = $"{tag}-self-grant",
@@ -696,7 +695,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
             ApplicationUser user = await CreateUserAsync(userManager, tag, "deleted");
             userId = user.Id;
 
-            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            FieldSalesPersistedGrantDbContext grantDb = sp.GetRequiredService<FieldSalesPersistedGrantDbContext>();
             grantDb.PersistedGrants.Add(new PersistedGrant
             {
                 Key = $"{tag}-delete-grant",
@@ -720,7 +719,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
         await _factory.RunInScopeAsync(async sp =>
         {
             UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
-            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            FieldSalesPersistedGrantDbContext grantDb = sp.GetRequiredService<FieldSalesPersistedGrantDbContext>();
 
             Assert.Null(await userManager.FindByIdAsync(userId));
             Assert.Empty(grantDb.PersistedGrants.Where(grant => grant.SubjectId == userId));
@@ -739,7 +738,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
             ApplicationUser user = await CreateUserAsync(userManager, tag, "delete-cleanup-failure");
             userId = user.Id;
 
-            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            FieldSalesPersistedGrantDbContext grantDb = sp.GetRequiredService<FieldSalesPersistedGrantDbContext>();
             grantDb.PersistedGrants.Add(new PersistedGrant
             {
                 Key = $"{tag}-cleanup-failure-grant",
@@ -765,7 +764,7 @@ public class UserDetailsServiceTests : IClassFixture<AdminWebFactory>
         await _factory.RunInScopeAsync(async sp =>
         {
             UserManager<ApplicationUser> userManager = sp.GetRequiredService<UserManager<ApplicationUser>>();
-            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            FieldSalesPersistedGrantDbContext grantDb = sp.GetRequiredService<FieldSalesPersistedGrantDbContext>();
 
             Assert.Null(await userManager.FindByIdAsync(userId));
             Assert.Single(grantDb.PersistedGrants.Where(grant => grant.SubjectId == userId));

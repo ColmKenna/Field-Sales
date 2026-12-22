@@ -38,7 +38,7 @@ public sealed class TemplateAdoptionBaselineTests
             .Database.GetPendingMigrationsAsync());
         Assert.Empty(await scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>()
             .Database.GetPendingMigrationsAsync());
-        Assert.Empty(await scope.ServiceProvider.GetRequiredService<PersistedGrantDbContext>()
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<FieldSalesPersistedGrantDbContext>()
             .Database.GetPendingMigrationsAsync());
     }
 

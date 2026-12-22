@@ -139,7 +139,7 @@ public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAs
         if (!string.IsNullOrWhiteSpace(ConfigurationConnectionString))
             DeleteDatabase<ConfigurationDbContext>(ConfigurationConnectionString, new ConfigurationStoreOptions());
         if (!string.IsNullOrWhiteSpace(OperationalConnectionString))
-            DeleteDatabase<PersistedGrantDbContext>(OperationalConnectionString, new OperationalStoreOptions());
+            DeleteDatabase<FieldSalesPersistedGrantDbContext>(OperationalConnectionString, new OperationalStoreOptions());
         _databasesDeleted = true;
     }
 
@@ -172,8 +172,8 @@ public sealed class Task02SqlServerFactory : WebApplicationFactory<Program>, IAs
             await configurationDb.Database.MigrateAsync();
 
         await using ServiceProvider operationalProvider = StoreOptionsProvider(new OperationalStoreOptions());
-        await using var operationalDb = new PersistedGrantDbContext(
-            SqlOptions<PersistedGrantDbContext>(OperationalConnectionString, operationalProvider).Options);
+        await using var operationalDb = new FieldSalesPersistedGrantDbContext(
+            SqlOptions<FieldSalesPersistedGrantDbContext>(OperationalConnectionString, operationalProvider).Options);
         await operationalDb.Database.MigrateAsync();
     }
 

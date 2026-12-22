@@ -57,7 +57,7 @@ public sealed class Task02SqlServerIntegrationTests
             userId = user!.Id;
             originalStamp = user.SecurityStamp;
 
-            PersistedGrantDbContext grants = services.GetRequiredService<PersistedGrantDbContext>();
+            FieldSalesPersistedGrantDbContext grants = services.GetRequiredService<FieldSalesPersistedGrantDbContext>();
             grants.PersistedGrants.Add(NewGrant(grantKey, userId));
             await grants.SaveChangesAsync();
         });
@@ -79,7 +79,7 @@ public sealed class Task02SqlServerIntegrationTests
                 .SingleAsync(u => u.Id == userId);
             Assert.NotEqual(originalStamp, user.SecurityStamp);
 
-            bool grantExists = await services.GetRequiredService<PersistedGrantDbContext>()
+            bool grantExists = await services.GetRequiredService<FieldSalesPersistedGrantDbContext>()
                 .PersistedGrants.AsNoTracking().AnyAsync(g => g.Key == grantKey);
             Assert.False(grantExists);
         });
@@ -109,7 +109,7 @@ public sealed class Task02SqlServerIntegrationTests
             userId = user.Id;
             originalStamp = user.SecurityStamp;
 
-            PersistedGrantDbContext grants = services.GetRequiredService<PersistedGrantDbContext>();
+            FieldSalesPersistedGrantDbContext grants = services.GetRequiredService<FieldSalesPersistedGrantDbContext>();
             grants.PersistedGrants.Add(NewGrant(grantKey, user.Id));
             await grants.SaveChangesAsync();
         });
@@ -121,7 +121,7 @@ public sealed class Task02SqlServerIntegrationTests
             {
                 ApplicationUser user = await services.GetRequiredService<ApplicationDbContext>().Users
                     .AsNoTracking().SingleAsync(u => u.Id == userId);
-                bool grantExists = await services.GetRequiredService<PersistedGrantDbContext>()
+                bool grantExists = await services.GetRequiredService<FieldSalesPersistedGrantDbContext>()
                     .PersistedGrants.AsNoTracking().AnyAsync(g => g.Key == grantKey);
                 callbackObservedCommittedState = user.SecurityStamp != originalStamp && !grantExists;
             });
@@ -150,7 +150,7 @@ public sealed class Task02SqlServerIntegrationTests
             ApplicationUser user = await services.GetRequiredService<ApplicationDbContext>().Users
                 .AsNoTracking().SingleAsync(u => u.Id == userId);
             Assert.NotEqual(originalStamp, user.SecurityStamp);
-            Assert.False(await services.GetRequiredService<PersistedGrantDbContext>()
+            Assert.False(await services.GetRequiredService<FieldSalesPersistedGrantDbContext>()
                 .PersistedGrants.AsNoTracking().AnyAsync(g => g.Key == grantKey));
 
             List<AuditLogEntry> audits = await services.GetRequiredService<ApplicationDbContext>().AuditLogEntries

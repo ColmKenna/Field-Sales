@@ -33,7 +33,7 @@ public sealed partial class UserDetailsService
         if (rotation.Status == SecurityStampRotationStatus.SelfActionBlocked)
             return await DenyRevokeAccessSelfActionAsync(userId, targetName, cancellationToken);
 
-        var (clientIds, revokedCount) = await IdentityTransactions.RunAsync(persistedGrantDbContext, null, async transaction =>
+        var (clientIds, revokedCount) = await IdentityTransactions.RunAsync(PersistedGrantDb, null, async transaction =>
         {
             var clientIds = await persistedGrantDbContext.PersistedGrants
                 .Where(g => g.SubjectId == userId && g.ClientId != null && g.ClientId != "")

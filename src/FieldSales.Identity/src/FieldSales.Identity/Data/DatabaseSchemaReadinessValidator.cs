@@ -15,20 +15,20 @@ public interface IDatabaseSchemaReadinessValidator
 public sealed partial class DatabaseSchemaReadinessValidator(
     ApplicationDbContext applicationDb,
     ConfigurationDbContext configurationDb,
-    PersistedGrantDbContext operationalDb,
+    FieldSalesPersistedGrantDbContext operationalDb,
     ILogger<DatabaseSchemaReadinessValidator> logger) : IDatabaseSchemaReadinessValidator
 {
     private readonly ApplicationDbContext applicationDb = applicationDb;
     private readonly ConfigurationDbContext configurationDb = configurationDb;
     private readonly ILogger<DatabaseSchemaReadinessValidator> logger = logger;
-    private readonly PersistedGrantDbContext operationalDb = operationalDb;
+    private readonly FieldSalesPersistedGrantDbContext operationalDb = operationalDb;
 
     public async Task EnsureReadyAsync(CancellationToken cancellationToken = default)
     {
         await EnsureContextReadyAsync(applicationDb, nameof(ApplicationDbContext), "identity", cancellationToken);
         await EnsureContextReadyAsync(configurationDb, nameof(ConfigurationDbContext), "configuration",
             cancellationToken);
-        await EnsureContextReadyAsync(operationalDb, nameof(PersistedGrantDbContext), "operational",
+        await EnsureContextReadyAsync(operationalDb, nameof(FieldSalesPersistedGrantDbContext), "operational",
             cancellationToken);
     }
 

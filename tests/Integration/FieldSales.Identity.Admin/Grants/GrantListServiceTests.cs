@@ -1,6 +1,7 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using FieldSales.Identity.Admin.Tests.Infrastructure;
+using FieldSales.Identity.Data;
 using FieldSales.Identity.Services.Clients;
 using FieldSales.Identity.Services.Grants;
 using FieldSales.Identity.Services.Users;
@@ -37,7 +38,7 @@ public class GrantListServiceTests : IClassFixture<AdminWebFactory>
     {
         await _factory.RunInScopeAsync(async sp =>
         {
-            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            FieldSalesPersistedGrantDbContext grantDb = sp.GetRequiredService<FieldSalesPersistedGrantDbContext>();
             ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
 
             if (grants != null)
@@ -175,6 +176,45 @@ public class GrantListServiceTests : IClassFixture<AdminWebFactory>
         });
     }
 
+    [Fact]
+    public async Task Should_BreakCreationTimeTiesByIdDescending_When_GrantsShareCreationTime()
+    {
+        string tag = $"grant-tiebreak-{Guid.NewGuid():N}";
+        string subjectId = $"{tag}-subject";
+        string clientId = $"{tag}-client";
+        var sharedCreationTime = new DateTime(2026, 7, 21, 10, 0, 0, DateTimeKind.Utc);
+
+        PersistedGrant first = MakeGrant($"{tag}-key-1", clientId, subjectId, "refresh_token");
+        first.CreationTime = sharedCreationTime;
+        first.Data = new string('a', 65_536);
+
+        PersistedGrant second = MakeGrant($"{tag}-key-2", clientId, subjectId, "refresh_token");
+        second.CreationTime = sharedCreationTime;
+        second.Data = new string('b', 65_536);
+
+        PersistedGrant third = MakeGrant($"{tag}-key-3", clientId, subjectId, "refresh_token");
+        third.CreationTime = sharedCreationTime;
+        third.Data = new string('c', 65_536);
+
+        await SeedAsync(new[] { first, second, third });
+
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            IGrantListService service = sp.GetRequiredService<IGrantListService>();
+            ListResult<GrantListItem> page1 = await service.GetGrantsAsync(
+                new GrantFilter(SubjectId: UserId.Create(subjectId)),
+                Pagination.From(1, 2));
+            ListResult<GrantListItem> page2 = await service.GetGrantsAsync(
+                new GrantFilter(SubjectId: UserId.Create(subjectId)),
+                Pagination.From(2, 2));
+
+            Assert.Equal(3, page1.TotalCount);
+            Assert.Equal(3, page2.TotalCount);
+            Assert.Equal(new[] { third.Key, second.Key }, page1.Items.Select(i => i.Key.Value).ToArray());
+            Assert.Equal(new[] { first.Key }, page2.Items.Select(i => i.Key.Value).ToArray());
+        });
+    }
+
     [Theory]
     [InlineData(null, "Never")]
     [InlineData(-5, "Expired")]
@@ -209,7 +249,7 @@ public class GrantListServiceTests : IClassFixture<AdminWebFactory>
 
         await _factory.RunInScopeAsync(async sp =>
         {
-            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            FieldSalesPersistedGrantDbContext grantDb = sp.GetRequiredService<FieldSalesPersistedGrantDbContext>();
             PersistedGrant? existing = grantDb.PersistedGrants.FirstOrDefault(g => g.Key == grantKey);
             Assert.Null(existing);
         });
@@ -243,7 +283,7 @@ public class GrantListServiceTests : IClassFixture<AdminWebFactory>
 
         await _factory.RunInScopeAsync(async sp =>
         {
-            PersistedGrantDbContext grantDb = sp.GetRequiredService<PersistedGrantDbContext>();
+            FieldSalesPersistedGrantDbContext grantDb = sp.GetRequiredService<FieldSalesPersistedGrantDbContext>();
             var existing = grantDb.PersistedGrants.Where(g => g.SubjectId == subjectId).ToList();
             Assert.Empty(existing);
         });

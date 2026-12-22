@@ -1,7 +1,9 @@
 using Duende.IdentityServer.EntityFramework.DbContexts;
+using Duende.IdentityServer.EntityFramework.Interfaces;
 using Duende.IdentityServer.Models;
 using Duende.IdentityServer.Services;
 using FieldSales.Identity.Services.Users;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.Tokens;
 
@@ -10,7 +12,7 @@ namespace FieldSales.Identity.Services.Diagnostics;
 public sealed partial class DiagnosticsService(
     IIdentityDiagnosticsStore identityStore,
     ConfigurationDbContext configurationDbContext,
-    PersistedGrantDbContext persistedGrantDbContext,
+    IPersistedGrantDbContext persistedGrantDbContext,
     IKeyMaterialService keyMaterialService,
     ReservedClaimTypePolicy reservedClaimTypes,
     ILogger<DiagnosticsService> logger) : IDiagnosticsService
@@ -19,8 +21,11 @@ public sealed partial class DiagnosticsService(
     private readonly IIdentityDiagnosticsStore identityStore = identityStore;
     private readonly IKeyMaterialService keyMaterialService = keyMaterialService;
     private readonly ILogger<DiagnosticsService> logger = logger;
-    private readonly PersistedGrantDbContext persistedGrantDbContext = persistedGrantDbContext;
+    private readonly IPersistedGrantDbContext persistedGrantDbContext = persistedGrantDbContext;
     private readonly ReservedClaimTypePolicy reservedClaimTypes = reservedClaimTypes;
+
+    private DbContext PersistedGrantDb => persistedGrantDbContext as DbContext
+        ?? throw new InvalidOperationException("Operational store must inherit from DbContext.");
 
     public async Task<DiagnosticsModel> GetDiagnosticsAsync(CancellationToken cancellationToken = default)
     {
@@ -31,7 +36,7 @@ public sealed partial class DiagnosticsService(
                 await CheckStoreAsync("Identity Store", identityStore.CanConnectAsync, logger, cancellationToken),
                 await CheckStoreAsync("Configuration Store", configurationDbContext.Database.CanConnectAsync, logger,
                     cancellationToken),
-                await CheckStoreAsync("Operational Store", persistedGrantDbContext.Database.CanConnectAsync, logger,
+                await CheckStoreAsync("Operational Store", PersistedGrantDb.Database.CanConnectAsync, logger,
                     cancellationToken)
             }
         };

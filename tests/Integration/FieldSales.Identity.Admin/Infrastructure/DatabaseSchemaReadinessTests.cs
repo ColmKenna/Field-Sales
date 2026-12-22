@@ -76,7 +76,7 @@ public sealed class DatabaseSchemaReadinessTests
                 var validator = new DatabaseSchemaReadinessValidator(
                     pendingApplicationDb,
                     services.GetRequiredService<ConfigurationDbContext>(),
-                    services.GetRequiredService<PersistedGrantDbContext>(),
+                    services.GetRequiredService<FieldSalesPersistedGrantDbContext>(),
                     NullLogger<DatabaseSchemaReadinessValidator>.Instance);
 
                 InvalidOperationException error =

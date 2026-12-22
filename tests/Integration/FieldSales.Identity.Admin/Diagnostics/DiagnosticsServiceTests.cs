@@ -207,7 +207,7 @@ public class DiagnosticsServiceTests : IClassFixture<AdminWebFactory>
         new(
             identityStore ?? sp.GetRequiredService<IIdentityDiagnosticsStore>(),
             sp.GetRequiredService<ConfigurationDbContext>(),
-            sp.GetRequiredService<PersistedGrantDbContext>(),
+            sp.GetRequiredService<FieldSalesPersistedGrantDbContext>(),
             keyMaterialService ?? sp.GetRequiredService<IKeyMaterialService>(),
             sp.GetRequiredService<ReservedClaimTypePolicy>(),
             NullLogger<DiagnosticsService>.Instance);

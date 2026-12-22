@@ -120,7 +120,7 @@ public sealed class TabletClientRegistrationTests
         await SeedData.SeedAsync(
         services.GetRequiredService<ApplicationDbContext>(),
         services.GetRequiredService<ConfigurationDbContext>(),
-        services.GetRequiredService<PersistedGrantDbContext>(),
+        services.GetRequiredService<FieldSalesPersistedGrantDbContext>(),
         services.GetRequiredService<UserManager<ApplicationUser>>(),
         services.GetRequiredService<RoleManager<IdentityRole>>(),
         [new(Config.StaffWebClientId, "Field Sales Staff Website", AbsoluteHttpUri.Create("https://localhost:7203"), "secret")],

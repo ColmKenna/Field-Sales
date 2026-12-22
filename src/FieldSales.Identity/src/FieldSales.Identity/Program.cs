@@ -134,7 +134,7 @@ IIdentityServerBuilder isBuilder = builder.Services
                 .MigrationsAssembly(typeof(Program).Assembly.FullName)
                 .EnableRetryOnFailure());
     })
-    .AddOperationalStore(options =>
+    .AddOperationalStore<FieldSalesPersistedGrantDbContext>(options =>
     {
         options.ConfigureDbContext = db => db.UseSqlServer(
             builder.Configuration.GetConnectionString("IdentityOperationalDb") ??
@@ -171,7 +171,7 @@ else
 
 builder.Services.AddHealthChecks()
     .AddDbContextCheck<ConfigurationDbContext>("ConfigurationDb")
-    .AddDbContextCheck<PersistedGrantDbContext>("OperationalDb");
+    .AddDbContextCheck<FieldSalesPersistedGrantDbContext>("OperationalDb");
 
 builder.Services.AddAuthorization(options =>
 {
@@ -224,7 +224,7 @@ await using (AsyncServiceScope migrationScope = app.Services.CreateAsyncScope())
         app.Environment,
         migrationScope.ServiceProvider.GetRequiredService<ApplicationDbContext>(),
         migrationScope.ServiceProvider.GetRequiredService<ConfigurationDbContext>(),
-        migrationScope.ServiceProvider.GetRequiredService<PersistedGrantDbContext>());
+        migrationScope.ServiceProvider.GetRequiredService<FieldSalesPersistedGrantDbContext>());
 }
 
 await using (AsyncServiceScope scope = app.Services.CreateAsyncScope())
@@ -245,7 +245,7 @@ await DevelopmentSeeder.SeedIfDevelopmentAsync(app.Environment, async () =>
 
     ApplicationDbContext identityDb = services.GetRequiredService<ApplicationDbContext>();
     ConfigurationDbContext configDb = scope.ServiceProvider.GetRequiredService<ConfigurationDbContext>();
-    PersistedGrantDbContext operationalDb = scope.ServiceProvider.GetRequiredService<PersistedGrantDbContext>();
+    FieldSalesPersistedGrantDbContext operationalDb = scope.ServiceProvider.GetRequiredService<FieldSalesPersistedGrantDbContext>();
 
     UserManager<ApplicationUser> userManager = services.GetRequiredService<UserManager<ApplicationUser>>();
     RoleManager<IdentityRole> roleManager = services.GetRequiredService<RoleManager<IdentityRole>>();
