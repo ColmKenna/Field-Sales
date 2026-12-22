@@ -93,14 +93,7 @@ public sealed class OrderStore
 
     // A claim outranks everything: the server may hold that exact body.
     private static OrderStanding StandingOf(UnsentItem item, TabletOrder? order, bool claimed) =>
-        claimed ? OrderStanding.Sending
-        : item.Rejection is not null ? OrderStanding.NeedsAttention
-        : order?.State switch
-        {
-            OrderState.InProgress => OrderStanding.InProgress,
-            OrderState.ReadyToSend => OrderStanding.ReadyToSend,
-            _ => OrderStanding.Unreadable
-        };
+        OrderStandingRules.Resolve(sent: false, claimed, item.Rejection is not null, order?.State);
 
     /// <summary>Adds <paramref name="quantity"/> of a product to the order, starting the order at
     /// <paramref name="locationId"/> when it has no line yet. The shop must be assigned to the rep on the
@@ -176,41 +169,72 @@ public sealed class OrderStore
     // Called under the gate.
     private OrderResult AddLine(UnsentStore unsent, Guid orderId, Guid locationId, Guid productId, decimal quantity, Guid? callId)
     {
-        // A Sent order is read-only, and its id must never start a second order the server would treat as a re-send.
-        OrderStanding standing = Standing(unsent, orderId, out _, out TabletOrder? existing);
-        if (OrderTransitions.After(standing, OrderAction.AddLine) is null)
-            return OrderResult.Failure(OrderTransitions.Refusal(standing, OrderAction.AddLine));
-        if (existing is not null && (existing.LocationId != locationId)) return OrderResult.Failure(NotChangeable);
-
         SnapshotStore snapshot = new(workspace, clock);
-        if (snapshot.ReadLocation(locationId) is not { IsAssigned: true }) return OrderResult.Failure(NotAssigned);
+        if (ValidateAddTarget(unsent, snapshot, orderId, locationId, out TabletOrder? existing) is { } targetError)
+            return OrderResult.Failure(targetError);
+        if (ResolveOrderableProduct(snapshot, locationId, productId, out OrderableProduct? product, out LocationPrices? prices) is { } productError)
+            return OrderResult.Failure(productError);
+        OrderLine? current = existing?.Lines.FirstOrDefault(line => line.ProductId == productId);
+        if (ValidateAddQuantity(product!, current, quantity, out string unit, out decimal total) is { } quantityError)
+            return OrderResult.Failure(quantityError);
+        OrderResult assembled = AssembleOrderWithLine(orderId, locationId, productId, callId, existing, current, product!, prices!, unit, total);
+        if (assembled.Succeeded) Save(unsent, assembled.Order!);
+        return assembled;
+    }
 
-        OrderableProduct? product = snapshot.ReadOrderableProduct(productId, PriceToday());
-        if (product is null) return OrderResult.Failure(NotDownloaded);
+    private static string? ValidateAddTarget(
+        UnsentStore unsent, SnapshotStore snapshot, Guid orderId, Guid locationId, out TabletOrder? existing)
+    {
+        // A Sent order is read-only, and its id must never start a second order the server would treat as a re-send.
+        OrderStanding standing = Standing(unsent, orderId, out _, out existing);
+        if (OrderTransitions.After(standing, OrderAction.AddLine) is null)
+            return OrderTransitions.Refusal(standing, OrderAction.AddLine);
+        if (existing is not null && existing.LocationId != locationId) return NotChangeable;
+        if (snapshot.ReadLocation(locationId) is not { IsAssigned: true }) return NotAssigned;
+        return null;
+    }
+
+    private string? ResolveOrderableProduct(
+        SnapshotStore snapshot, Guid locationId, Guid productId, out OrderableProduct? product, out LocationPrices? prices)
+    {
+        prices = null;
+        DateOnly priceDay = PriceToday();
+        product = snapshot.ReadOrderableProduct(productId, priceDay);
+        if (product is null) return NotDownloaded;
         var availability = TabletAvailability.For(product.Product);
-        if (!availability.IsOrderable) return OrderResult.Failure(TabletAvailability.Label(availability)!);
+        if (!availability.IsOrderable) return TabletAvailability.Label(availability)!;
         // WI-064 D2: the shop's customer's tiers and the product's breaks, through the engine. Nothing prices it when there is no
         // list price today and no tier price.
-        LocationPrices prices = snapshot.ReadLocationPrices(locationId, PriceToday(), productId);
+        prices = snapshot.ReadLocationPrices(locationId, priceDay, productId);
         decimal smallest = product.Product.MinimumQuantity ?? 1m;
-        if (prices.Resolve(productId, product.Product.Unit, product.Price, smallest) is null) return OrderResult.Failure(NoPrice);
+        return prices.Resolve(productId, product.Product.Unit, product.Price, smallest) is null ? NoPrice : null;
+    }
 
+    private static string? ValidateAddQuantity(
+        OrderableProduct product, OrderLine? current, decimal quantity, out string unit, out decimal total)
+    {
+        unit = "";
+        total = 0m;
         if (!QuantityRules.TryCreate(product.Product.Unit, product.Product.QuantityStep, product.Product.MinimumQuantity,
                 out QuantityRules? rules, out _))
-            return OrderResult.Failure(RulesUnreadable);
-        string unit = rules.Unit.ToCode();
-        OrderLine? current = existing?.Lines.FirstOrDefault(line => line.ProductId == productId);
-        if (current is not null && current.Unit != unit) return OrderResult.Failure(UnitChanged);
+            return RulesUnreadable;
+        unit = rules.Unit.ToCode();
+        if (current is not null && current.Unit != unit) return UnitChanged;
         // A new line must meet the product's minimum and step. Adding to a line only needs whole steps,
         // and the new total is what must meet the rules.
         string? invalid = current is null
             ? rules.ValidateOrder(quantity).Error
             : rules.ValidateIncrement(quantity).Error;
-        if (invalid is not null) return OrderResult.Failure(invalid);
-        decimal total = (current?.Quantity ?? 0m) + quantity;
+        if (invalid is not null) return invalid;
+        total = (current?.Quantity ?? 0m) + quantity;
         QuantityValidationResult sum = rules.ValidateOrder(total);
-        if (!sum.IsValid) return OrderResult.Failure(sum.Error!);
+        return sum.IsValid ? null : sum.Error!;
+    }
 
+    private OrderResult AssembleOrderWithLine(
+        Guid orderId, Guid locationId, Guid productId, Guid? callId, TabletOrder? existing, OrderLine? current,
+        OrderableProduct product, LocationPrices prices, string unit, decimal total)
+    {
         OrderSnapshotRef source = new(product.Manifest.Version, product.Manifest.BuiltUtc);
         // A new line captures the engine's winner at its quantity (D5); adding to a line keeps the price it captured (D6).
         ResolvedPrice? resolved = current is null ? prices.Resolve(productId, product.Product.Unit, product.Price, total) : null;
@@ -223,7 +247,6 @@ public sealed class OrderStore
             ? new(OrderContract.Schema, OrderContract.CurrentVersion, orderId, OrderState.InProgress, locationId, locationId,
                 workspace.RepSubject, Today(), callId, source, lines)
             : existing with { Lines = lines, CallId = existing.CallId ?? callId };
-        Save(unsent, order);
         return new(order, null);
     }
 
