@@ -75,23 +75,33 @@ public static class CustomerTierEndpoints
             .Select(location => location.Id).ToArrayAsync(cancellationToken);
         if (locations.Length == 0 && !await directory.Customers.AnyAsync(customer => customer.Id == customerId, cancellationToken))
             return Results.NotFound();
-        FieldSales.Pricing.PriceTier[] tiers = await pricing.EngineTiersAsync([.. (tierId ?? []).Distinct()], cancellationToken);
-        DateOnly today = BusinessCalendar.Today(clock.GetUtcNow());
 
         Dictionary<Guid, int> orderCounts = await OrderCountsAsync(ordering, locations, cancellationToken);
         Guid[] counted = [.. orderCounts.Keys];
-        Guid[] mostOrdered = [.. (await catalogue.Products.AsNoTracking().Where(product => counted.Contains(product.Id))
-                .Select(product => new { product.Id, product.Name }).ToListAsync(cancellationToken))
-            .OrderByDescending(product => orderCounts[product.Id]).ThenBy(product => product.Name, StringComparer.CurrentCultureIgnoreCase)
-            .Take(SampleSize).Select(product => product.Id)];
+        Guid[] mostOrdered = counted.Length == 0
+            ? []
+            : [.. (await catalogue.Products.AsNoTracking().Where(product => counted.Contains(product.Id))
+                    .Select(product => new { product.Id, product.Name }).ToListAsync(cancellationToken))
+                .OrderByDescending(product => orderCounts[product.Id]).ThenBy(product => product.Name, StringComparer.CurrentCultureIgnoreCase)
+                .Take(SampleSize).Select(product => product.Id)];
         string search = find?.Trim() ?? string.Empty;
-        IQueryable<Product> matches = catalogue.Products.AsNoTracking()
-            .Where(product => search.Length > 0 && (product.Code.Contains(search) || product.Name.Contains(search)));
-        int foundCount = await matches.CountAsync(cancellationToken);
-        Guid[] found = await matches.OrderBy(product => product.Name).ThenBy(product => product.Code).Take(SampleSize)
-            .Select(product => product.Id).ToArrayAsync(cancellationToken);
+        int foundCount = 0;
+        Guid[] found = [];
+        if (search.Length > 0)
+        {
+            IQueryable<Product> matches = catalogue.Products.AsNoTracking()
+                .Where(product => product.Code.Contains(search) || product.Name.Contains(search));
+            foundCount = await matches.CountAsync(cancellationToken);
+            found = await matches.OrderBy(product => product.Name).ThenBy(product => product.Code).Take(SampleSize)
+                .Select(product => product.Id).ToArrayAsync(cancellationToken);
+        }
 
         Guid[] wanted = [.. mostOrdered.Union(found)];
+        if (wanted.Length == 0)
+            return Results.Ok(new CustomerPriceSample([], [], 0));
+
+        FieldSales.Pricing.PriceTier[] tiers = await pricing.EngineTiersAsync([.. (tierId ?? []).Distinct()], wanted, cancellationToken);
+        DateOnly today = BusinessCalendar.Today(clock.GetUtcNow());
         Dictionary<Guid, Product> products = await pricing.PricedProductsQuery().Where(product => wanted.Contains(product.Id))
             .ToDictionaryAsync(product => product.Id, cancellationToken);
         CustomerPriceSampleRow[] Rows(IEnumerable<Guid> ids) =>
