@@ -42,17 +42,8 @@ public sealed record ClientEndpoints
     /// </summary>
     public ClientEndpoints Normalize()
     {
-        var normalizedRedirects = (RedirectUris ?? [])
-            .Where(u => !string.IsNullOrWhiteSpace(u))
-            .Select(u => u.Trim())
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
-
-        var normalizedPostLogout = (PostLogoutRedirectUris ?? [])
-            .Where(u => !string.IsNullOrWhiteSpace(u))
-            .Select(u => u.Trim())
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
+        List<string> normalizedRedirects = ClientInputNormalizer.TrimmedDistinct(RedirectUris);
+        List<string> normalizedPostLogout = ClientInputNormalizer.TrimmedDistinct(PostLogoutRedirectUris);
 
         var normalizedCors = new List<string>();
         foreach (string origin in (AllowedCorsOrigins ?? []).Where(o => !string.IsNullOrWhiteSpace(o)))

@@ -89,8 +89,7 @@ public sealed class ClientAuthenticationService(
 
         AuthenticationLists lists = ReadAuthenticationLists(input, errors);
         if (errors.HasErrors)
-            return await ClientEntityHelper.DenyAsync(
-                audit,
+            return await audit.DeniedAsync(
                 AuditAction.UpdateAuthentication,
                 AuditReasonCode.ValidationFailed,
                 clientId,
@@ -147,8 +146,8 @@ public sealed class ClientAuthenticationService(
 
     private static PresetExpectation GetPresetExpectation(string preset) => preset switch
     {
-        "m2m" => new(false, true, [GrantTypeClientCredentials]),
-        "spa-nobff" => new(true, false, [GrantTypeAuthorizationCode]),
+        ClientPresetIds.MachineToMachine => new(false, true, [GrantTypeClientCredentials]),
+        ClientPresetIds.SpaBrowser => new(true, false, [GrantTypeAuthorizationCode]),
         _ => new(true, true, [GrantTypeAuthorizationCode])
     };
 
@@ -195,7 +194,9 @@ public sealed class ClientAuthenticationService(
             ValidationConstants.MaxClientPostLogoutRedirectUriLength, "Input.PostLogoutRedirectUris",
             "Each Post-Logout Redirect URI must be an absolute HTTP or HTTPS URL within the configured length limit.",
             errors);
-        List<string> corsOrigins = ReadCorsOrigins(input.CorsOrigins, errors);
+        if (!ClientInputNormalizer.TryNormalizeCorsOrigins(input.CorsOrigins, out List<string> corsOrigins, out _))
+            errors.AddError("Input.CorsOrigins",
+                "Each CORS Origin must contain only an HTTP or HTTPS scheme, host, and optional port.");
 
         ValidateOptionalLogoutUri(input.FrontChannelLogoutUri, "Input.FrontChannelLogoutUri",
             "Front-channel logout URI must be an absolute HTTP or HTTPS URL within the configured length limit.",
@@ -207,16 +208,9 @@ public sealed class ClientAuthenticationService(
         return new(grantTypes, redirectUris, postLogoutUris, corsOrigins);
     }
 
-    private static List<string> NormalizeDistinct(IEnumerable<string>? values) =>
-        values?
-            .Where(value => !string.IsNullOrWhiteSpace(value))
-            .Select(value => value.Trim())
-            .Distinct(StringComparer.Ordinal)
-            .ToList() ?? [];
-
     private static List<string> ReadGrantTypes(IEnumerable<string>? raw, ValidationErrorDictionary errors)
     {
-        List<string> grantTypes = NormalizeDistinct(raw);
+        List<string> grantTypes = ClientInputNormalizer.TrimmedDistinct(raw);
         if (grantTypes.Count == 0)
             errors.AddError("Input.GrantTypes", "At least one grant type must be selected.");
         else if (grantTypes.Any(grantType => grantType.Length > ValidationConstants.MaxGrantTypeLength))
@@ -228,34 +222,10 @@ public sealed class ClientAuthenticationService(
     private static List<string> ReadHttpUris(IEnumerable<string>? raw, int maxLength, string field, string message,
         ValidationErrorDictionary errors)
     {
-        List<string> uris = NormalizeDistinct(raw);
-        if (uris.Any(uri => !UriValidationHelper.IsValidHttpOrHttpsUri(uri, maxLength)))
+        List<string> uris = ClientInputNormalizer.TrimmedDistinct(raw);
+        if (ClientInputNormalizer.FirstInvalidHttpOrHttpsUri(uris, maxLength) is not null)
             errors.AddError(field, message);
         return uris;
-    }
-
-    private static List<string> ReadCorsOrigins(IEnumerable<string>? raw, ValidationErrorDictionary errors)
-    {
-        List<string> rawCorsOrigins = raw?
-            .Where(o => !string.IsNullOrWhiteSpace(o))
-            .Select(o => o.Trim())
-            .ToList() ?? [];
-        var corsOrigins = new List<string>();
-        foreach (string origin in rawCorsOrigins)
-        {
-            if (!UriValidationHelper.TryNormalizeCorsOrigin(origin, ValidationConstants.MaxClientCorsOriginLength,
-                    out string normalizedOrigin))
-            {
-                errors.AddError("Input.CorsOrigins",
-                    "Each CORS Origin must contain only an HTTP or HTTPS scheme, host, and optional port.");
-                break;
-            }
-
-            if (!corsOrigins.Contains(normalizedOrigin, StringComparer.OrdinalIgnoreCase))
-                corsOrigins.Add(normalizedOrigin);
-        }
-
-        return corsOrigins;
     }
 
     private static void ValidateOptionalLogoutUri(string? uri, string field, string message,

@@ -11,6 +11,7 @@ public sealed class IdentityResourceListService(
     IScopeUsageService scopeUsageService,
     IAuditWriter auditWriter) : IIdentityResourceListService
 {
+    private readonly CategoryAudit audit = AuditOperation.For(auditWriter, AuditCategory.IdentityResource);
     private readonly IAuditWriter auditWriter = auditWriter;
     private readonly ConfigurationDbContext configurationDbContext = configurationDbContext;
     private readonly IScopeUsageService scopeUsageService = scopeUsageService;
@@ -60,7 +61,9 @@ public sealed class IdentityResourceListService(
         CancellationToken cancellationToken = default)
     {
         if (BuiltInIdentityResourcePolicy.IsProtectedName(name))
-            return await DenyProtectedNameBlockedAsync(name, cancellationToken);
+            return await audit.DeniedAsync(AuditAction.Delete, AuditReasonCode.ProtectedResource,
+                name, name, $"'{name}' is a protected identity resource name.",
+                IdentityResourceDeleteResult.Blocked, cancellationToken);
 
         return await ScopeSerializableDeleteHelper.DeleteAsync(
             configurationDbContext,
@@ -84,14 +87,5 @@ public sealed class IdentityResourceListService(
             checkBlocked: resource => resource.NonEditable
                 ? new ScopeDeleteDenial(AuditReasonCode.ProtectedResource, $"Identity Resource '{name}' is not editable.")
                 : null);
-    }
-
-    private async Task<IdentityResourceDeleteResult> DenyProtectedNameBlockedAsync(string name, CancellationToken cancellationToken)
-    {
-        await auditWriter.WriteAsync(new AdminAuditEvent(
-            AuditCategory.IdentityResource, AuditAction.Delete, AuditOutcome.Denied,
-            AuditReasonCode.ProtectedResource,
-            name, name, Details: $"'{name}' is a protected identity resource name."), cancellationToken);
-        return IdentityResourceDeleteResult.Blocked;
     }
 }

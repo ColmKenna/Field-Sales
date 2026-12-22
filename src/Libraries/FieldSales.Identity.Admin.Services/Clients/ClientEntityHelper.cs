@@ -73,20 +73,6 @@ internal static class ClientEntityHelper
         foreach (TValue value in values) target.Add(create(value));
     }
 
-    public static async Task<TResult> DenyAsync<TResult>(
-        CategoryAudit audit,
-        AuditAction action,
-        AuditReasonCode reasonCode,
-        string targetId,
-        string targetName,
-        string details,
-        TResult result,
-        CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(action, reasonCode, targetId, targetName, details, cancellationToken);
-        return result;
-    }
-
     public static SerializableMutationOutcome<AdminMutationResult> DenyMutationOutcome(
         AdminMutationResult outcome,
         string fallbackDetails) =>
@@ -142,8 +128,7 @@ internal static class ClientEntityHelper
             cancellationToken);
 
         if (!outcome.Succeeded)
-            return await DenyAsync(
-                categoryAudit,
+            return await categoryAudit.DeniedAsync(
                 action,
                 outcome.DenialReason!.Value,
                 clientId,

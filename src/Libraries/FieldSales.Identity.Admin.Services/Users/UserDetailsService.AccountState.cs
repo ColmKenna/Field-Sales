@@ -20,7 +20,9 @@ public sealed partial class UserDetailsService
         AuditOperation audit, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(newPassword))
-            return await DenyPasswordRequiredAsync(userId, cancellationToken);
+            return await this.audit.DeniedAsync(AuditAction.ResetPassword, AuditReasonCode.ValidationFailed,
+                userId, userId, "Password is required.", PasswordResetResult.Failed("Password is required."),
+                cancellationToken);
 
         PasswordResetOutcome outcome = await store.ResetPasswordAsync(userId, newPassword, cancellationToken);
         audit.TargetName = outcome.TargetName;
@@ -42,13 +44,6 @@ public sealed partial class UserDetailsService
             "Password was reset by administrator", cancellationToken);
 
         return PasswordResetResult.Succeeded();
-    }
-
-    private async Task<PasswordResetResult> DenyPasswordRequiredAsync(UserId userId, CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.ResetPassword, AuditReasonCode.ValidationFailed, userId, userId,
-            "Password is required.", cancellationToken);
-        return PasswordResetResult.Failed("Password is required.");
     }
 
     public Task<UserSuspendResult> SuspendUserAsync(UserActionContext context,

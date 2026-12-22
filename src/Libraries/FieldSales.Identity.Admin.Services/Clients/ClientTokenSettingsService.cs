@@ -71,8 +71,7 @@ public sealed class ClientTokenSettingsService(
             ValidateTokenSettings(input, errors);
 
         if (errors.HasErrors)
-            return await ClientEntityHelper.DenyAsync(
-                audit,
+            return await audit.DeniedAsync(
                 AuditAction.UpdateTokenSettings,
                 AuditReasonCode.ValidationFailed,
                 clientId,
@@ -84,8 +83,7 @@ public sealed class ClientTokenSettingsService(
         Client? client = await ClientEntityHelper.LoadCompleteClientAsync(
             configurationDbContext, clientId, true, cancellationToken);
         if (client is null)
-            return await ClientEntityHelper.DenyAsync(
-                audit,
+            return await audit.DeniedAsync(
                 AuditAction.UpdateTokenSettings,
                 AuditReasonCode.NotFound,
                 clientId,
@@ -104,8 +102,7 @@ public sealed class ClientTokenSettingsService(
         string? validationError = await ClientEntityHelper.ValidateClientAsync(
             clientConfigurationValidator, proposed, cancellationToken);
         if (validationError is not null)
-            return await ClientEntityHelper.DenyAsync(
-                audit,
+            return await audit.DeniedAsync(
                 AuditAction.UpdateTokenSettings,
                 AuditReasonCode.ValidationFailed,
                 clientId,

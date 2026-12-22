@@ -98,7 +98,9 @@ public sealed partial class ApiResourceEditorService
         ApiResource? entity = await LoadResourceAsync(name, false, cancellationToken);
         ApiResourceSecret? secret = entity?.Secrets.FirstOrDefault(s => s.Id == secretId);
         if (entity is null || secret is null)
-            return await DenyRevokeSecretNotFoundAsync(name, secretId, cancellationToken);
+            return await this.audit.DeniedAsync(AuditAction.RevokeSecret, AuditReasonCode.NotFound, name, name,
+                $"API Resource '{name}' or secret {secretId} was not found.", AdminMutationResult.NotFoundResult(),
+                cancellationToken);
 
         audit.TargetName = name;
 
@@ -109,12 +111,5 @@ public sealed partial class ApiResourceEditorService
             "Revoked secret from API Resource", cancellationToken);
 
         return AdminMutationResult.Success();
-    }
-
-    private async Task<AdminMutationResult> DenyRevokeSecretNotFoundAsync(string name, int secretId, CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.RevokeSecret, AuditReasonCode.NotFound, name, name,
-            $"API Resource '{name}' or secret {secretId} was not found.", cancellationToken);
-        return AdminMutationResult.NotFoundResult();
     }
 }

@@ -78,8 +78,7 @@ public sealed class ClientPermissionsService(
     {
         clientId = clientId?.Trim() ?? string.Empty;
         if (clientId.Length == 0)
-            return await ClientEntityHelper.DenyAsync(
-                audit,
+            return await audit.DeniedAsync(
                 AuditAction.UpdatePermissions,
                 AuditReasonCode.ValidationFailed,
                 clientId,
@@ -90,8 +89,7 @@ public sealed class ClientPermissionsService(
 
         IReadOnlyList<string> requestedScopes = allowedScopes.ToValues();
         if (requestedScopes.Any(scope => scope.Length > ValidationConstants.MaxScopeNameLength))
-            return await ClientEntityHelper.DenyAsync(
-                audit,
+            return await audit.DeniedAsync(
                 AuditAction.UpdatePermissions,
                 AuditReasonCode.ValidationFailed,
                 clientId,
