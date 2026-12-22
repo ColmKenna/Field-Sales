@@ -130,6 +130,29 @@ public sealed class ProductAvailabilityPageTests
         Assert.Contains("value=\"2026-09-30\"", page); // What was typed stays.
     }
 
+    [Fact]
+    public async Task Should_LinkStateRadiosToInlineErrorSpan_When_StateValidationFails()
+    {
+        using AvailabilityReplyHandler api = new() { Refusal = ("State", "Choose a valid availability state.") };
+        await using StaffWebsiteFactory website = new(api);
+        using HttpClient browser = await SignedInAsync(website);
+        string html = await PageAsync(browser, api.PanelPath);
+
+        using HttpResponseMessage refused = await PostAsync(browser, api.PanelPath, html,
+            new() { ["State"] = "Active" });
+
+        Assert.Equal(HttpStatusCode.OK, refused.StatusCode);
+        string page = WebUtility.HtmlDecode(await refused.Content.ReadAsStringAsync());
+        Assert.Contains("id=\"State-error\"", page);
+        Assert.Contains("Choose a valid availability state.", page);
+        foreach (string radioId in new[] { "state-active", "state-temporarily", "state-unavailable" })
+        {
+            Assert.Matches($"id=\"{radioId}\"[^>]*aria-invalid=\"true\"", page);
+            Assert.Matches($"id=\"{radioId}\"[^>]*aria-describedby=\"State-error\"", page);
+        }
+        Assert.DoesNotContain("id=\"ExpectedBack\" aria-invalid=\"true\"", page);
+    }
+
     private static readonly ProductAvailabilityItem TemporarilyUnavailable = new(ProductAvailabilityState.TemporarilyUnavailable,
         new DateOnly(2026, 10, 25), false, "Back in stock around 25 October", new DateTimeOffset(2026, 9, 2, 9, 0, 0, TimeSpan.Zero), "Niamh Byrne");
 

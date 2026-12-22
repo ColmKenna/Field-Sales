@@ -33,7 +33,9 @@ else
             <option value="">Choose a rep</option>
             @foreach (var rep in Model.Reps) { <option value="@rep.Subject">@rep.Name</option> }
         </select>
+        <span asp-validation-for="RepSubject"></span>
         <label asp-for="Reason">Reason (optional)</label><input asp-for="Reason" maxlength="1000" />
+        <span asp-validation-for="Reason"></span>
         <button class="button" type="submit">@(Model.Entry.IsTransfer ? "Review transfer" : "Preview assignment")</button>
         <a asp-page="@Model.ReturnPage" asp-route-id="@Model.ReturnLocationId">Cancel</a>
     </form>

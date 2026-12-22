@@ -81,13 +81,15 @@ else
                                 @if (group.CanGrant || group.CanRemove)
                                 {
                                     var change = group.CanGrant ? RestrictionPermissionChangeKind.Granted : RestrictionPermissionChangeKind.Removed;
+                                    bool rowActive = Model.SubmittedGroupId == group.RestrictionGroupId;
                                     <form method="post" asp-page-handler="Change" class="permission-change">
                                         <input type="hidden" name="RepSubject" value="@permissions.Rep.Subject" />
                                         <input type="hidden" name="GroupId" value="@group.RestrictionGroupId" />
                                         <input type="hidden" name="Change" value="@change" />
                                         <input type="hidden" name="ExpectedLastChangeId" value="@group.LastChange?.Id" />
                                         <label for="reason-@group.RestrictionGroupId">Reason (optional)</label>
-                                        <input id="reason-@group.RestrictionGroupId" name="Reason" maxlength="1000" />
+                                        <input id="reason-@group.RestrictionGroupId" name="Reason" value="@(rowActive ? Model.SubmittedReason : null)" maxlength="1000" asp-error-for="Reason" asp-error-active="@rowActive" asp-error-id="reason-@group.RestrictionGroupId-error" />
+                                        <span asp-error-for="Reason" asp-error-active="@rowActive" id="reason-@group.RestrictionGroupId-error"></span>
                                         <button type="submit" class="button@(group.CanRemove ? " secondary" : "")">@(group.CanGrant ? "Grant" : "Remove") @group.Name</button>
                                     </form>
                                 }

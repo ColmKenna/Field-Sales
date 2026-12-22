@@ -64,13 +64,18 @@ else
             <partial name="_ReferenceRetirement" model="@(new FieldSales.Web.ReferenceData.ReferenceRetirementModel(
                 new ReferenceListItem(item.Id, item.Name, item.IsArchived, item.Usage!),
                 Url.Page("Index", "Confirm", new { id = item.Id, Model.RegionId, Model.CountyId, Model.ShowArchived })!))" />
-            <details class="geography-rename" open="@(Model.RenameId == item.Id && !ViewData.ModelState.IsValid ? "open" : null)">
+            @{
+                bool renameActive = Model.RenameId == item.Id && !ViewData.ModelState.IsValid;
+                bool coordinatesActive = Model.CoordinatesId == item.Id && !ViewData.ModelState.IsValid;
+            }
+            <details class="geography-rename" open="@(renameActive ? "open" : null)">
                 <summary>Rename @item.Name</summary>
                 <form class="product-form geography-form" method="post" asp-page-handler="Rename" asp-route-regionId="@Model.RegionId" asp-route-countyId="@Model.CountyId" asp-route-showArchived="@Model.ShowArchived">
                     <input type="hidden" name="RenameId" value="@item.Id" />
-                    <input type="hidden" name="Version" value="@(Model.RenameId == item.Id && !ViewData.ModelState.IsValid ? Model.Version : item.Version)" />
+                    <input type="hidden" name="Version" value="@(renameActive ? Model.Version : item.Version)" />
                     <label for="rename-@item.Id">@Model.Singular name</label>
-                    <input id="rename-@item.Id" name="RenameName" maxlength="200" value="@(Model.RenameId == item.Id && !ViewData.ModelState.IsValid ? Model.RenameName : item.Name)" />
+                    <input id="rename-@item.Id" name="RenameName" maxlength="200" value="@(renameActive ? Model.RenameName : item.Name)" asp-error-for="RenameName" asp-error-active="@renameActive" asp-error-id="rename-@item.Id-error" />
+                    <span asp-error-for="RenameName" asp-error-active="@renameActive" id="rename-@item.Id-error"></span>
                     <button class="button" type="submit">Save name</button>
                 </form>
             </details>
@@ -79,16 +84,18 @@ else
                 <p class="town-position">@(item.Latitude is not null
                     ? $"Town position: {item.Latitude.Value.ToString(CultureInfo.InvariantCulture)}, {item.Longitude!.Value.ToString(CultureInfo.InvariantCulture)}"
                     : "Town position needed")</p>
-                <details class="geography-coordinates" open="@(Model.CoordinatesId == item.Id && !ViewData.ModelState.IsValid ? "open" : null)">
+                <details class="geography-coordinates" open="@(coordinatesActive ? "open" : null)">
                     <summary>Edit coordinates for @item.Name</summary>
                     <p>Use the Town's default map position. Leave both values blank to clear it. Existing Location positions are kept.</p>
                     <form class="product-form geography-form" method="post" asp-page-handler="Coordinates" asp-route-regionId="@Model.RegionId" asp-route-countyId="@Model.CountyId" asp-route-showArchived="@Model.ShowArchived">
                         <input type="hidden" name="CoordinatesId" value="@item.Id" />
-                        <input type="hidden" name="Version" value="@(Model.CoordinatesId == item.Id && !ViewData.ModelState.IsValid ? Model.Version : item.Version)" />
+                        <input type="hidden" name="Version" value="@(coordinatesActive ? Model.Version : item.Version)" />
                         <label for="latitude-@item.Id">Latitude</label>
-                        <input id="latitude-@item.Id" name="Latitude" inputmode="decimal" value="@(Model.CoordinatesId == item.Id && !ViewData.ModelState.IsValid ? Model.Latitude : item.Latitude?.ToString(CultureInfo.InvariantCulture))" />
+                        <input id="latitude-@item.Id" name="Latitude" inputmode="decimal" value="@(coordinatesActive ? Model.Latitude : item.Latitude?.ToString(CultureInfo.InvariantCulture))" asp-error-for="Latitude" asp-error-active="@coordinatesActive" asp-error-id="latitude-@item.Id-error" />
+                        <span asp-error-for="Latitude" asp-error-active="@coordinatesActive" id="latitude-@item.Id-error"></span>
                         <label for="longitude-@item.Id">Longitude</label>
-                        <input id="longitude-@item.Id" name="Longitude" inputmode="decimal" value="@(Model.CoordinatesId == item.Id && !ViewData.ModelState.IsValid ? Model.Longitude : item.Longitude?.ToString(CultureInfo.InvariantCulture))" />
+                        <input id="longitude-@item.Id" name="Longitude" inputmode="decimal" value="@(coordinatesActive ? Model.Longitude : item.Longitude?.ToString(CultureInfo.InvariantCulture))" asp-error-for="Longitude" asp-error-active="@coordinatesActive" asp-error-id="longitude-@item.Id-error" />
+                        <span asp-error-for="Longitude" asp-error-active="@coordinatesActive" id="longitude-@item.Id-error"></span>
                         <button class="button" type="submit">Save coordinates</button>
                     </form>
                 </details>
@@ -108,9 +115,11 @@ else
     {
         <p>Coordinates are optional. Enter both values using a decimal dot, or leave both blank.</p>
         <label asp-for="Latitude">Latitude</label>
-        <input asp-for="Latitude" inputmode="decimal" value="@(Model.CoordinatesId is null ? Model.Latitude : null)" />
+        <input asp-for="Latitude" inputmode="decimal" value="@(Model.CoordinatesId is null ? Model.Latitude : null)" asp-error-active="@(Model.CoordinatesId is null)" />
+        <span asp-validation-for="Latitude" asp-error-active="@(Model.CoordinatesId is null)"></span>
         <label asp-for="Longitude">Longitude</label>
-        <input asp-for="Longitude" inputmode="decimal" value="@(Model.CoordinatesId is null ? Model.Longitude : null)" />
+        <input asp-for="Longitude" inputmode="decimal" value="@(Model.CoordinatesId is null ? Model.Longitude : null)" asp-error-active="@(Model.CoordinatesId is null)" />
+        <span asp-validation-for="Longitude" asp-error-active="@(Model.CoordinatesId is null)"></span>
     }
     <button class="button" type="submit">Add @Model.Singular.ToLowerInvariant()</button>
 </form>

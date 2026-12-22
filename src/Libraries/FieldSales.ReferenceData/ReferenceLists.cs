@@ -98,4 +98,4 @@ public sealed record ReferenceListItem(Guid Id, string Name, bool IsArchived, Re
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Version = null);
 public sealed record ReferenceListViewModel(ReferenceListDefinition SelectedList,
     IReadOnlyList<ReferenceListDefinition> AvailableLists, IReadOnlyList<ReferenceListItem> Items,
-    int ArchivedCount, bool ShowArchived);
+    int ArchivedCount, bool ShowArchived, Guid? ActiveItemId = null);

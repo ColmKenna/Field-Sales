@@ -27,4 +27,9 @@ public static class FieldErrors
 
     public static bool Has(ViewContext viewContext, string fullName) =>
         viewContext.ViewData.ModelState.TryGetValue(fullName, out var entry) && entry.Errors.Count > 0;
+
+    public static string? FirstMessage(ViewContext viewContext, string fullName) =>
+        viewContext.ViewData.ModelState.TryGetValue(fullName, out var entry)
+            ? entry.Errors.Select(error => error.ErrorMessage).FirstOrDefault(message => !string.IsNullOrWhiteSpace(message))
+            : null;
 }
