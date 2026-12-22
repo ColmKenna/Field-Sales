@@ -48,6 +48,7 @@ public sealed class TabletWorkReceiver(OrderingDbContext db, TimeProvider clock,
             DateTimeOffset? due = acceptance.Value.Enabled ? cutOffs.NextAfter(now) : null;
             ReceivedOrder received = ReceivedOrder.Pending(order, now, due);
             db.Orders.Add(received);
+            db.OrderProductUnits.AddRange(OrderProductUnit.From(order));
             db.OrderLifecycleEvents.Add(OrderLifecycleEvent.Received(received));
             if (verdict.Outcome == CapturedWorkOutcome.Held)
             {

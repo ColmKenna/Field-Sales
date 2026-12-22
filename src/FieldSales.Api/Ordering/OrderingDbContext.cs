@@ -25,6 +25,7 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
 
     public DbSet<ReceivedWork> ReceivedWork => Set<ReceivedWork>();
     public DbSet<ReceivedOrder> Orders => Set<ReceivedOrder>();
+    public DbSet<OrderProductUnit> OrderProductUnits => Set<OrderProductUnit>();
     public DbSet<OrderLifecycleEvent> OrderLifecycleEvents => Set<OrderLifecycleEvent>();
     public DbSet<OrderReleaseRequest> ReleaseRequests => Set<OrderReleaseRequest>();
     public DbSet<OrderReleaseLogEntry> ReleaseLog => Set<OrderReleaseLogEntry>();
@@ -102,6 +103,16 @@ public sealed class OrderingDbContext(DbContextOptions<OrderingDbContext> option
             .IncludeProperties(item => new { item.LocationId, item.Status, item.RejectionReason, item.TakenOn });
         // Last-call gap resolution checks any order at a Location taken on or after the Call's date regardless of status (T-5.1.5).
         orders.HasIndex(item => new { item.LocationId, item.TakenOn });
+
+        // Append-only product-unit index per received order: lets ProductOrderUnits.CountAsync seek (ProductId, Unit) without
+        // scanning ReceivedWork.Body with OPENJSON.
+        var orderProductUnits = modelBuilder.Entity<OrderProductUnit>();
+        orderProductUnits.ToTable("OrderProductUnits", table => table.HasCheckConstraint("CK_OrderProductUnits_Entry",
+            "[OrderId] <> '00000000-0000-0000-0000-000000000000' AND [ProductId] <> '00000000-0000-0000-0000-000000000000' AND LEN([Unit]) > 0"));
+        orderProductUnits.HasKey(item => new { item.OrderId, item.ProductId, item.Unit });
+        orderProductUnits.Property(item => item.Unit).HasMaxLength(20).IsUnicode(false);
+        orderProductUnits.HasOne<ReceivedOrder>().WithMany().HasForeignKey(item => item.OrderId).OnDelete(DeleteBehavior.Restrict);
+        orderProductUnits.HasIndex(item => new { item.ProductId, item.Unit });
 
         // T-7.1.1: each order's lifecycle steps, append-only. The first step has no earlier status; every later one has.
         var lifecycle = modelBuilder.Entity<OrderLifecycleEvent>();

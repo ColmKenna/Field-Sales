@@ -170,6 +170,30 @@ public sealed class ReceivedOrder
         string.IsNullOrWhiteSpace(by) ? throw new ArgumentException("Say who made the decision.", nameof(by)) : by;
 }
 
+/// <summary>One distinct (ProductId, Unit) pair present on a received order, stored append-only beside the order so
+/// <c>ProductOrderUnits</c> can count orders per unit via a covering index seek without scanning <see cref="ReceivedWork.Body"/>.</summary>
+public sealed class OrderProductUnit
+{
+    private OrderProductUnit() { }
+
+    internal OrderProductUnit(Guid orderId, Guid productId, string unit)
+    {
+        OrderId = orderId;
+        ProductId = productId;
+        Unit = unit;
+    }
+
+    public Guid OrderId { get; private set; }
+    public Guid ProductId { get; private set; }
+    public string Unit { get; private set; } = "";
+
+    public static IEnumerable<OrderProductUnit> From(TabletOrder order) =>
+        order.Lines
+            .Select(line => (line.ProductId, line.Unit))
+            .Distinct()
+            .Select(pair => new OrderProductUnit(order.Id, pair.ProductId, pair.Unit));
+}
+
 /// <summary>A Call received from a tablet (T-5.3.1). Its full record stays in the received body; this row and its stock
 /// entries hold what the next Morning Snapshot needs to find a Location's last Stock Check (T-5.4.1).</summary>
 public sealed class ReceivedCall

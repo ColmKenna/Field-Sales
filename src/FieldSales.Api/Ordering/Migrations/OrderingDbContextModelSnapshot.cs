@@ -170,6 +170,29 @@ namespace FieldSales.Api.Ordering.Migrations
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
+            modelBuilder.Entity("FieldSales.Api.Ordering.OrderProductUnit", b =>
+                {
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Unit")
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.HasKey("OrderId", "ProductId", "Unit");
+
+                    b.HasIndex("ProductId", "Unit");
+
+                    b.ToTable("OrderProductUnits", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_OrderProductUnits_Entry", "[OrderId] <> '00000000-0000-0000-0000-000000000000' AND [ProductId] <> '00000000-0000-0000-0000-000000000000' AND LEN([Unit]) > 0");
+                        });
+                });
+
             modelBuilder.Entity("FieldSales.Api.Ordering.OrderReleaseLogEntry", b =>
                 {
                     b.Property<long>("Id")
@@ -648,6 +671,15 @@ namespace FieldSales.Api.Ordering.Migrations
                 });
 
             modelBuilder.Entity("FieldSales.Api.Ordering.OrderLifecycleEvent", b =>
+                {
+                    b.HasOne("FieldSales.Api.Ordering.ReceivedOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FieldSales.Api.Ordering.OrderProductUnit", b =>
                 {
                     b.HasOne("FieldSales.Api.Ordering.ReceivedOrder", null)
                         .WithMany()
