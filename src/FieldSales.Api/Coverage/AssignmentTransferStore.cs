@@ -19,20 +19,21 @@ public sealed class AssignmentTransferStore(DirectoryDbContext db, CoverageReadS
         {
             await access.RequireRepAccessAsync(actor, source, ct);
             StaffChoice Person(string subject) => new(subject, CoverageStaffProvider.Find(identities, subject).DisplayName);
-            var inputs = await AssignmentImpactInputs.ReadAsync(db, ownership, ct);
-            var withLine = inputs.ReportingLines.Select(row => row.RepSubject).ToHashSet(StringComparer.Ordinal);
-            string? manager = actor.GetStaffSubject();
-            var team = inputs.ReportingLines.Where(row => row.ManagerSubject == manager).Select(row => row.RepSubject)
-                .ToHashSet(StringComparer.Ordinal);
             bool headOffice = actor.IsInRole(BusinessRoles.HeadOfficeUser);
+            string? manager = headOffice ? null : actor.GetStaffSubject();
+            string[] eligibleCandidates = headOffice
+                ? identities.Values.Where(row => row.Subject != source && CoverageRules.IsActiveRep(row))
+                    .Select(row => row.Subject).ToArray()
+                : [];
+            var review = await AssignmentImpactInputs.ReadTransferReviewAsync(db, ownership, source, eligibleCandidates, manager, ct);
+            var withLine = review.ReportingLines.Select(row => row.RepSubject).ToHashSet(StringComparer.Ordinal);
             var recipients = identities.Values.Where(row => row.Subject != source && CoverageRules.IsActiveRep(row)
-                    && withLine.Contains(row.Subject) && (headOffice || team.Contains(row.Subject)))
+                    && withLine.Contains(row.Subject))
                 .Select(row => Person(row.Subject)).OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase).ToArray();
-            var units = inputs.Units();
-            var unitsByTarget = units.ToDictionary(row => row.Target);
-            var children = units.Where(row => row.Parent is not null).ToLookup(row => row.Parent!);
-            var held = inputs.Assignments.ToDictionary(row => row.Target);
-            var counts = LocationCounts(inputs.Locations);
+            var unitsByTarget = review.Units.ToDictionary(row => row.Target);
+            var children = review.Units.Where(row => row.Parent is not null).ToLookup(row => row.Parent!);
+            var held = review.Assignments.ToDictionary(row => row.Target);
+            var counts = review.LocationCounts;
             TransferScope Scope(TerritoryAssignment assignment, TransferUnit unit, bool root)
             {
                 var holder = root ? null : held.GetValueOrDefault(unit.Target);
@@ -44,7 +45,7 @@ public sealed class AssignmentTransferStore(DirectoryDbContext db, CoverageReadS
                 return new(new(assignment.Id, unit.Target), unit.Name, unit.Archived, counts.GetValueOrDefault(unit.Target),
                     holder is null ? null : Person(holder.RepSubject), scopes, string.Join(" · ", names));
             }
-            return new TransferReview(Person(source), recipients, inputs.Assignments.Where(row => row.RepSubject == source)
+            return new TransferReview(Person(source), recipients, review.SourceAssignments
                 .Select(row => Scope(row, unitsByTarget[row.Target], true))
                 .OrderBy(row => row.Selection.Target.Level).ThenBy(row => row.Name, StringComparer.OrdinalIgnoreCase).ToArray());
         }, ct);
@@ -74,13 +75,18 @@ public sealed class AssignmentTransferStore(DirectoryDbContext db, CoverageReadS
             await access.RequireRepAccessAsync(actor, source, ct); await access.RequireRepAccessAsync(actor, recipient, ct);
             if (!await db.RepReportingLines.AnyAsync(row => row.RepSubject == recipient, ct))
                 throw new CoverageValidationException("ReceivingRepSubject", "Set this rep's reporting line before transferring assignments.");
-            var inputs = await AssignmentImpactInputs.ReadAsync(db, ownership, ct);
+            Guid[] selectedIds = selections.Select(row => row.AssignmentId).Distinct().ToArray();
+            var selectedAssignments = selectedIds.Length == 1
+                ? await db.TerritoryAssignments.AsNoTracking().Where(row => row.Id == selectedIds[0]).ToArrayAsync(ct)
+                : await db.TerritoryAssignments.AsNoTracking().Where(row => selectedIds.Contains(row.Id)).ToArrayAsync(ct);
+            var inputs = await AssignmentImpactInputs.ReadForTargetsAsync(db, ownership, selectedAssignments, source, [source, recipient], ct);
             var units = inputs.Units();
             var unitsByTarget = units.ToDictionary(row => row.Target);
             var plan = AssignmentTransferPlanner.Calculate(units, inputs.Assignments, source, recipient, selections,
                 CoverageStaffProvider.Find(identities, recipient).DisplayName);
             var changes = AssignmentImpactPreview.Calculate(inputs.Locations, inputs.Assignments, plan.Assignments);
-            string fingerprint = inputs.Fingerprint(identities, CoverageRules.ActingRole(actor));
+            var scopedStaff = ScopedStaff(identities, actor.GetStaffSubject()!, source, recipient, inputs.Assignments);
+            string fingerprint = inputs.Fingerprint(scopedStaff, CoverageRules.ActingRole(actor));
             var current = inputs.Assignments.ToDictionary(row => row.Id);
             var transferred = plan.Assignments.Where(row => !current.TryGetValue(row.Id, out var old) || old.RepSubject != row.RepSubject)
                 .ToArray();
@@ -119,13 +125,17 @@ public sealed class AssignmentTransferStore(DirectoryDbContext db, CoverageReadS
         await db.SaveChangesAsync(ct);
     }
 
-    private static Dictionary<TerritoryTarget, int> LocationCounts(IEnumerable<LocationOwnershipPath> locations)
+    private static Dictionary<string, StaffDirectoryEntry> ScopedStaff(
+        IReadOnlyDictionary<string, StaffDirectoryEntry> identities,
+        string actor,
+        string source,
+        string recipient,
+        IEnumerable<TerritoryAssignment> assignments)
     {
-        Dictionary<TerritoryTarget, int> counts = [];
-        foreach (var path in locations)
-            foreach (var target in new TerritoryTarget[] { new(TerritoryLevel.Region, path.RegionId), new(TerritoryLevel.County, path.CountyId),
-                new(TerritoryLevel.Town, path.TownId), new(TerritoryLevel.Location, path.LocationId) })
-                counts[target] = counts.GetValueOrDefault(target) + 1;
-        return counts;
+        Dictionary<string, StaffDirectoryEntry> scoped = new(StringComparer.Ordinal);
+        foreach (string subject in assignments.Select(row => row.RepSubject).Append(actor).Append(source).Append(recipient))
+            if (identities.TryGetValue(subject, out var entry))
+                scoped[subject] = entry;
+        return scoped;
     }
 }

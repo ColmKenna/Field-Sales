@@ -58,6 +58,71 @@ public sealed class CoverageOwnershipReader(DirectoryDbContext db)
             || row.LocationId != null && locations.Contains(row.LocationId.Value));
     }
 
+    /// <summary>Every assignment on the specified unit IDs, seeking each level's filtered unique index separately.</summary>
+    public async Task<TerritoryAssignment[]> ReadAssignmentsOnAsync(
+        IReadOnlyCollection<Guid> regionIds,
+        IReadOnlyCollection<Guid> countyIds,
+        IReadOnlyCollection<Guid> townIds,
+        IReadOnlyCollection<Guid> locationIds,
+        CancellationToken ct)
+    {
+        List<TerritoryAssignment> results = [];
+
+        if (regionIds.Count == 1)
+        {
+            Guid regionId = regionIds.First();
+            results.AddRange(await db.TerritoryAssignments.AsNoTracking()
+                .Where(row => row.RegionId != null && row.RegionId == regionId).ToArrayAsync(ct));
+        }
+        else if (regionIds.Count > 1)
+        {
+            Guid[] ids = regionIds as Guid[] ?? regionIds.ToArray();
+            results.AddRange(await db.TerritoryAssignments.AsNoTracking()
+                .Where(row => row.RegionId != null && ids.Contains(row.RegionId.Value)).ToArrayAsync(ct));
+        }
+
+        if (countyIds.Count == 1)
+        {
+            Guid countyId = countyIds.First();
+            results.AddRange(await db.TerritoryAssignments.AsNoTracking()
+                .Where(row => row.CountyId != null && row.CountyId == countyId).ToArrayAsync(ct));
+        }
+        else if (countyIds.Count > 1)
+        {
+            Guid[] ids = countyIds as Guid[] ?? countyIds.ToArray();
+            results.AddRange(await db.TerritoryAssignments.AsNoTracking()
+                .Where(row => row.CountyId != null && ids.Contains(row.CountyId.Value)).ToArrayAsync(ct));
+        }
+
+        if (townIds.Count == 1)
+        {
+            Guid townId = townIds.First();
+            results.AddRange(await db.TerritoryAssignments.AsNoTracking()
+                .Where(row => row.TownId != null && row.TownId == townId).ToArrayAsync(ct));
+        }
+        else if (townIds.Count > 1)
+        {
+            Guid[] ids = townIds as Guid[] ?? townIds.ToArray();
+            results.AddRange(await db.TerritoryAssignments.AsNoTracking()
+                .Where(row => row.TownId != null && ids.Contains(row.TownId.Value)).ToArrayAsync(ct));
+        }
+
+        if (locationIds.Count == 1)
+        {
+            Guid locationId = locationIds.First();
+            results.AddRange(await db.TerritoryAssignments.AsNoTracking()
+                .Where(row => row.LocationId != null && row.LocationId == locationId).ToArrayAsync(ct));
+        }
+        else if (locationIds.Count > 1)
+        {
+            Guid[] ids = locationIds as Guid[] ?? locationIds.ToArray();
+            results.AddRange(await db.TerritoryAssignments.AsNoTracking()
+                .Where(row => row.LocationId != null && ids.Contains(row.LocationId.Value)).ToArrayAsync(ct));
+        }
+
+        return results.DistinctBy(row => row.Id).OrderBy(row => row.Id).ToArray();
+    }
+
     public async Task<OwnershipSnapshot> ReadAllAsync(CancellationToken ct)
     {
         var paths = await Paths().ToArrayAsync(ct);
