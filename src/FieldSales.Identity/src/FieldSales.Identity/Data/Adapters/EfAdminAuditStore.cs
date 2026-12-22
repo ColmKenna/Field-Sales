@@ -11,6 +11,9 @@ namespace FieldSales.Identity.Data.Adapters;
 /// </summary>
 public sealed class EfAdminAuditStore(ApplicationDbContext dbContext) : IAdminAuditStore
 {
+    private const char LikeEscapeChar = '\\';
+    private const string LikeEscapeString = "\\";
+
     private readonly ApplicationDbContext dbContext = dbContext;
 
     public async Task WriteAsync(AuditLogRecord record, CancellationToken cancellationToken = default)
@@ -66,14 +69,14 @@ public sealed class EfAdminAuditStore(ApplicationDbContext dbContext) : IAdminAu
 
         if (!string.IsNullOrWhiteSpace(filter.ActorSubjectId))
         {
-            string? actorSubjectId = LikeExtensions.EscapeLikePattern(filter.ActorSubjectId.Trim());
-            query = query.Where(e => EF.Functions.Like(e.ActorSubjectId, $"%{actorSubjectId}%"));
+            string? actorSubjectId = LikeExtensions.EscapeLikePattern(filter.ActorSubjectId.Trim(), LikeEscapeChar);
+            query = query.Where(e => EF.Functions.Like(e.ActorSubjectId, $"{actorSubjectId}%", LikeEscapeString));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.TargetId))
         {
-            string? targetId = LikeExtensions.EscapeLikePattern(filter.TargetId.Trim());
-            query = query.Where(e => e.TargetId != null && EF.Functions.Like(e.TargetId, $"%{targetId}%"));
+            string? targetId = LikeExtensions.EscapeLikePattern(filter.TargetId.Trim(), LikeEscapeChar);
+            query = query.Where(e => EF.Functions.Like(e.TargetId, $"{targetId}%", LikeEscapeString));
         }
 
         if (filter.Category.HasValue && !filter.Category.Value.IsEmpty)

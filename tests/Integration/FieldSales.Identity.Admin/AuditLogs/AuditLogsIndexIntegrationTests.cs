@@ -142,12 +142,22 @@ public class AuditLogsIndexIntegrationTests : IDisposable
         IDocument document = await context.OpenAsync(req => req.Content(content));
 
         Assert.NotNull(document.QuerySelector("ck-responsive-table"));
-        Assert.NotNull(document.QuerySelector("input[name='Filter.ActorSubjectId']"));
-        Assert.NotNull(document.QuerySelector("input[name='Filter.TargetId']"));
-        Assert.NotNull(document.QuerySelector("input[name='Filter.Category']"));
-        Assert.NotNull(document.QuerySelector("input[name='Filter.Action']"));
+        IElement? actorInput = document.QuerySelector("input[name='Filter.ActorSubjectId']");
+        IElement? targetInput = document.QuerySelector("input[name='Filter.TargetId']");
+        IElement? categoryInput = document.QuerySelector("input[name='Filter.Category']");
+        IElement? actionInput = document.QuerySelector("input[name='Filter.Action']");
+        IElement? correlationInput = document.QuerySelector("input[name='Filter.CorrelationId']");
+        Assert.NotNull(actorInput);
+        Assert.NotNull(targetInput);
+        Assert.NotNull(categoryInput);
+        Assert.NotNull(actionInput);
         Assert.NotNull(document.QuerySelector("select[name='Filter.Outcome']"));
-        Assert.NotNull(document.QuerySelector("input[name='Filter.CorrelationId']"));
+        Assert.NotNull(correlationInput);
+        Assert.Equal("Starts with…", actorInput.GetAttribute("placeholder"));
+        Assert.Equal("Starts with…", targetInput.GetAttribute("placeholder"));
+        Assert.Equal("Exact match", categoryInput.GetAttribute("placeholder"));
+        Assert.Equal("Exact match", actionInput.GetAttribute("placeholder"));
+        Assert.Equal("Exact match", correlationInput.GetAttribute("placeholder"));
         Assert.NotNull(document.QuerySelector("form[method=get]"));
     }
 
