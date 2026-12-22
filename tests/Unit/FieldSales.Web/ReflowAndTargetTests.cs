@@ -100,6 +100,30 @@ public sealed partial class ReflowAndTargetTests
     public void Should_RenderAdjacentNavigationTargetsAsInlineFlex_When_StyledForTouchTargets(string selector) =>
         Assert.Equal("inline-flex", Site.Value(selector, "display"));
 
+    [Fact]
+    public void Should_WrapProductHeadingAndAvailabilityState_When_ViewportIsNarrow()
+    {
+        Assert.Equal("wrap", Site.Value(".product-heading", "flex-wrap"));
+        Assert.Equal("anywhere", Site.Value(".product-heading", "overflow-wrap"));
+        Assert.Equal("100%", Site.Value(".availability-state", "max-width"));
+        Assert.Equal(["nowrap", "normal"], Site.DeclaredAll(".availability-state", "white-space"));
+    }
+
+    [Fact]
+    public void Should_ReflowOrderTotalsIntoFlexibleAndStackedTracks_When_ViewportIsNarrow()
+    {
+        Assert.Equal(["minmax(0, auto) minmax(0, auto)", "minmax(0, 1fr)"], Site.DeclaredAll(".order-totals", "grid-template-columns"));
+        Assert.Equal("anywhere", Site.Value(".order-totals", "overflow-wrap"));
+        Assert.Equal(["end", "start"], Site.DeclaredAll(".order-totals dd", "text-align"));
+    }
+
+    [Fact]
+    public void Should_PreventProductFormFieldsetsFromOverflowing_When_ViewportIsNarrow()
+    {
+        Assert.Equal("0", Site.Value(".product-form fieldset", "min-width"));
+        Assert.Equal("100%", Site.Value(".product-form fieldset legend", "max-width"));
+    }
+
     private static double Pixels(string value) =>
         value.EndsWith("rem", StringComparison.Ordinal) ? double.Parse(value[..^3], System.Globalization.CultureInfo.InvariantCulture) * 16
         : double.Parse(value.Replace("px", ""), System.Globalization.CultureInfo.InvariantCulture);
