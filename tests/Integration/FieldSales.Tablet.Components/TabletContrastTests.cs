@@ -104,3 +104,39 @@ public sealed class TabletFocusClearanceTests
         Contrast.AtLeast(Contrast.Text, App.Value(".skip-link", "color"), App.Value(".skip-link", "background"), "Skip link");
     }
 }
+
+/// <summary>Location search rows scale and wrap cleanly at 200% text resize (WCAG 2.2 SC 1.4.4, Failure F69, G142, C28).</summary>
+public sealed class TabletLocationSearchStyleTests
+{
+    private static readonly Stylesheet App = Stylesheet.Load("src/FieldSales.Tablet/wwwroot/app.css");
+
+    [Fact]
+    public void Should_RenderSearchResultsAsUnstyledListWithFluidTouchTargetRows_When_Resized()
+    {
+        Assert.Equal("none", App.Value(".search-results", "list-style"));
+        Assert.Equal("0", App.Value(".search-results", "padding"));
+
+        string? height = App.Find(".shop-result", "height");
+        Assert.True(height is null || height == "auto", $".shop-result must not set a fixed height, found '{height}'");
+
+        string minHeight = App.Value(".shop-result", "min-height");
+        double rootPx = double.Parse(App.Value("html", "font-size").TrimEnd('p', 'x'), System.Globalization.CultureInfo.InvariantCulture);
+        double minHeightPx = minHeight.EndsWith("rem", StringComparison.Ordinal)
+            ? double.Parse(minHeight[..^3], System.Globalization.CultureInfo.InvariantCulture) * rootPx
+            : minHeight.EndsWith("px", StringComparison.Ordinal)
+                ? double.Parse(minHeight[..^2], System.Globalization.CultureInfo.InvariantCulture)
+                : throw new FormatException($"Unexpected min-height unit '{minHeight}'");
+        Assert.True(minHeightPx >= 80, $".shop-result min-height '{minHeight}' ({minHeightPx}px) must be at least 80px");
+    }
+
+    [Theory]
+    [InlineData(".shop-result strong")]
+    [InlineData(".shop-result span")]
+    public void Should_WrapShopResultTextWithoutClipping_When_NamesAreLongOrZoomed(string selector)
+    {
+        Assert.NotEqual("nowrap", App.Find(selector, "white-space"));
+        Assert.NotEqual("hidden", App.Find(selector, "overflow"));
+        Assert.NotEqual("ellipsis", App.Find(selector, "text-overflow"));
+        Assert.Equal("anywhere", App.Value(selector, "overflow-wrap"));
+    }
+}

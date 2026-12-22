@@ -1,7 +1,7 @@
 @page "/locations/search"
 @inherits OfflineCataloguePage
 @using System.Diagnostics
-@using Microsoft.AspNetCore.Components.Web.Virtualization
+@using FieldSales.Tablet.Components.Shared
 @using Microsoft.JSInterop
 @inject IJSRuntime JS
 <PageTitle>Find a shop · Field Sales</PageTitle>
@@ -26,26 +26,44 @@
             }
             else { <p>@results.Count matching shops</p> }
         </div>
-        <div class="search-results" role="list" @key="revision">
-            <Virtualize TItem="HomeLocation" Items="results" ItemSize="80" OverscanCount="4">
-                <ItemContent Context="location">
-                    <div role="listitem"><a class="shop-result" href="@($"/locations/{location.Id}")"><strong>@location.Name</strong><span>@location.TownName</span></a></div>
-                </ItemContent>
-            </Virtualize>
-        </div>
+        @if (results.Count > 0)
+        {
+            <ul class="search-results">
+                @foreach (HomeLocation location in PageResults)
+                {
+                    <li @key="location.Id"><a class="shop-result" href="@($"/locations/{location.Id}")"><strong>@location.Name</strong><span>@location.TownName</span></a></li>
+                }
+            </ul>
+            @if (results.Count > PageSize)
+            {
+                <nav aria-label="Search result pages" class="product-pages">
+                    <button type="button" class="secondary" disabled="@(page == 0)" @onclick="PreviousPage">Previous</button>
+                    <LiveStatusRegion Inline="true">Page @(page + 1) of @PageCount</LiveStatusRegion>
+                    <button type="button" class="secondary" disabled="@(!HasNextPage)" @onclick="NextPage">Next</button>
+                </nav>
+            }
+        }
     }
 </section>
 
 @code {
+    private const int PageSize = ProductSearchIndex.MaximumResults;
     private string query = "";
     private LocationSearchIndex? index;
     private List<HomeLocation> results = [];
+    private int page;
     private int revision;
     private long? pending;
     private bool searching;
 
+    private int PageCount => (results.Count + PageSize - 1) / PageSize;
+    private bool HasNextPage => (page + 1) * PageSize < results.Count;
+    private IEnumerable<HomeLocation> PageResults => results.Skip(page * PageSize).Take(PageSize);
+
     protected override void Clear() { index = null; ClearQuery(); }
-    private void ClearQuery() { ++revision; query = ""; results = []; pending = null; searching = false; }
+    private void ClearQuery() { ++revision; query = ""; results = []; page = 0; pending = null; searching = false; }
+    private void PreviousPage() { if (page > 0) page--; }
+    private void NextPage() { if (HasNextPage) page++; }
 
     protected override async Task ReadAsync(string rep, Func<bool> isCurrent)
     {
@@ -62,6 +80,7 @@
         int current = ++revision;
         query = args.Value?.ToString() ?? "";
         results = [];
+        page = 0;
         pending = null;
         searching = false;
         if (!Ready || index is null || string.IsNullOrWhiteSpace(query)) return;
@@ -72,6 +91,7 @@
         if (current != revision) return;
         searching = false;
         results = matches;
+        page = 0;
         pending = started;
     }
 
