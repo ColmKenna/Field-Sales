@@ -14,26 +14,18 @@ public static class ProductOrderUnits
         return Results.Ok(await CountAsync(ordering, id, cancellationToken));
     }
 
-    /// <summary>Most orders first. An order's lines stay in its received body as the tablet sent them (WI-039 D6), each with its
-    /// own unit, so the count reads them there in the database rather than loading every order.</summary>
+    /// <summary>Most orders first. Distinct (OrderId, ProductId, Unit) rows are maintained append-only in
+    /// <see cref="OrderingDbContext.OrderProductUnits"/> when orders are received, so this count seeks the covering
+    /// (ProductId, Unit) index without scanning <see cref="ReceivedWork.Body"/>.</summary>
     public static async Task<ProductOrderUnit[]> CountAsync(OrderingDbContext ordering, Guid productId, CancellationToken cancellationToken)
     {
-        UnitCount[] counts = await ordering.Database.SqlQuery<UnitCount>($"""
-            SELECT [line].[Unit], COUNT(DISTINCT [o].[Id]) AS [Orders]
-            FROM [Orders] AS [o]
-            INNER JOIN [ReceivedWork] AS [w] ON [w].[Id] = [o].[Id]
-            CROSS APPLY OPENJSON([w].[Body], '$.lines')
-                WITH ([ProductId] uniqueidentifier '$.productId', [Unit] nvarchar(20) '$.unit') AS [line]
-            WHERE [line].[ProductId] = {productId} AND [line].[Unit] IS NOT NULL
-            GROUP BY [line].[Unit]
-            """).ToArrayAsync(cancellationToken);
+        var counts = await ordering.OrderProductUnits
+            .AsNoTracking()
+            .Where(item => item.ProductId == productId)
+            .GroupBy(item => item.Unit)
+            .Select(group => new { Unit = group.Key, Orders = group.Count() })
+            .ToArrayAsync(cancellationToken);
         return [.. counts.OrderByDescending(count => count.Orders).ThenBy(count => count.Unit, StringComparer.Ordinal)
             .Select(count => new ProductOrderUnit(count.Unit, count.Orders))];
-    }
-
-    private sealed class UnitCount
-    {
-        public string Unit { get; init; } = "";
-        public int Orders { get; init; }
     }
 }
