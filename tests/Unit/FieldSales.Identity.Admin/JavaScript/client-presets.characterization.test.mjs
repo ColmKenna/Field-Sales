@@ -88,6 +88,65 @@ test('removeUriRow removes the closest URI row when one exists', async () => {
     assert.equal(row.removed, true);
 });
 
+test('addUriRow uses the supplied ariaLabel for both input and remove button', async () => {
+    const {containers, context} = await loadClientUriRowsScript();
+    const rows = [];
+    containers.set('postlogout-uris-container', {appendChild: row => rows.push(row)});
+
+    context.addUriRow(
+        'postlogout-uris-container',
+        'Input.PostLogoutRedirectUris',
+        'https://example.test/signout',
+        'Post-logout redirect URI');
+
+    assert.match(rows[0].innerHTML, /aria-label="Post-logout redirect URI"/);
+    assert.match(rows[0].innerHTML, /aria-label="Remove post-logout redirect uri"/);
+});
+
+test('removeUriRow moves focus to next row, previous row, or section add button before removal', async () => {
+    const script = await readFile(new URL('wwwroot/js/client-uri-rows.js', projectRoot), 'utf8');
+    const dom = new JSDOM(`<!doctype html><html><body>
+        <fieldset>
+            <div id="redirect-uris-container">
+                <div class="uri-input-row">
+                    <input type="url" id="uri-1" />
+                    <button type="button" id="remove-1" onclick="removeUriRow(this)">&times;</button>
+                </div>
+                <div class="uri-input-row">
+                    <input type="url" id="uri-2" />
+                    <button type="button" id="remove-2" onclick="removeUriRow(this)">&times;</button>
+                </div>
+                <div class="uri-input-row">
+                    <input type="url" id="uri-3" />
+                    <button type="button" id="remove-3" onclick="removeUriRow(this)">&times;</button>
+                </div>
+            </div>
+            <button type="button" class="uri-add-btn" id="add-uri-btn">+ Add Redirect URI</button>
+        </fieldset>
+    </body></html>`, {runScripts: 'outside-only'});
+
+    dom.window.eval(script);
+    const {document} = dom.window;
+
+    // Removing middle row moves focus to next row control (#uri-3)
+    document.getElementById('remove-2').focus();
+    dom.window.removeUriRow(document.getElementById('remove-2'));
+    assert.equal(document.getElementById('uri-2'), null);
+    assert.equal(document.activeElement, document.getElementById('uri-3'));
+
+    // Removing last remaining sibling moves focus to previous row control (#uri-1)
+    document.getElementById('remove-3').focus();
+    dom.window.removeUriRow(document.getElementById('remove-3'));
+    assert.equal(document.getElementById('uri-3'), null);
+    assert.equal(document.activeElement, document.getElementById('uri-1'));
+
+    // Removing final row moves focus to the section add button instead of document.body
+    document.getElementById('remove-1').focus();
+    dom.window.removeUriRow(document.getElementById('remove-1'));
+    assert.equal(document.getElementById('uri-1'), null);
+    assert.equal(document.activeElement, document.getElementById('add-uri-btn'));
+});
+
 test('selectPreset reads available presets from application/json script element', async () => {
     const script = await readFile(new URL('wwwroot/js/client-presets.js', projectRoot), 'utf8');
     const dom = new JSDOM(`<!doctype html><html><body>

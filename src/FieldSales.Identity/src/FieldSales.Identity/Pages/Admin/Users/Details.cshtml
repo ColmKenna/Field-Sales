@@ -72,7 +72,7 @@
                                   asp-route-role="@role">
                                 <input type="hidden" name="role" value="@role"/>
                                 <button type="submit" class="btn-sm btn-secondary" data-action="remove-role"
-                                        data-role="@role" disabled="@lockedRole">
+                                        data-role="@role" aria-label="Remove role @role" disabled="@lockedRole">
                                     Remove
                                 </button>
                                 @if (lockedRole)
@@ -87,7 +87,7 @@
 
             <h3 class="user-detail-subheading">Assign Role</h3>
             <form method="post" asp-page-handler="AddRole" asp-route-id="@Model.Id" class="role-assignment-form">
-                <select name="role" class="form-control form-control-grow" aria-label="Select a role to assign">
+                <select asp-for="Role" class="form-control form-control-grow" aria-label="Select a role to assign">
                     <option value="">-- Select a role --</option>
                     @foreach (var role in Model.UnassignedRoles)
                     {
@@ -95,6 +95,7 @@
                     }
                 </select>
                 <button type="submit" class="btn-primary">Add</button>
+                <span asp-validation-for="Role" class="field-validation-error"></span>
             </form>
         </div>
     </ck-tab>
@@ -122,7 +123,8 @@
                                   class="claim-row-action">
                                 <input type="hidden" name="claimType" value="@claim.Type"/>
                                 <input type="hidden" name="claimValue" value="@claim.Value"/>
-                                <button type="submit" class="btn-sm btn-secondary" data-action="remove-claim">Remove
+                                <button type="submit" class="btn-sm btn-secondary" data-action="remove-claim"
+                                        aria-label="Remove claim @claim.Type">Remove
                                 </button>
                             </form>
                         </li>
@@ -131,10 +133,19 @@
             }
 
             <form method="post" asp-page-handler="AddClaim" asp-route-id="@Model.Id" class="claim-entry-form">
-                <input type="text" name="claimType" class="form-control form-control-xs" placeholder="Claim type" aria-label="Claim type"
-                       maxlength="@ValidationConstants.MaxClaimTypeLength" required/>
-                <input type="text" name="claimValue" class="form-control form-control-xs" placeholder="Claim value" aria-label="Claim value"
-                       maxlength="@ValidationConstants.MaxClaimValueLength" required/>
+                <div class="claim-entry-field">
+                    <label asp-for="ClaimType" class="form-label">Claim type</label>
+                    <input type="text" asp-for="ClaimType" class="form-control form-control-xs" placeholder="Claim type"
+                           aria-describedby="claim-type-help"
+                           maxlength="@ValidationConstants.MaxClaimTypeLength" required/>
+                    <span asp-validation-for="ClaimType" class="field-validation-error"></span>
+                </div>
+                <div class="claim-entry-field">
+                    <label asp-for="ClaimValue" class="form-label">Claim value</label>
+                    <input type="text" asp-for="ClaimValue" class="form-control form-control-xs" placeholder="Claim value"
+                           maxlength="@ValidationConstants.MaxClaimValueLength" required/>
+                    <span asp-validation-for="ClaimValue" class="field-validation-error"></span>
+                </div>
                 <button type="submit" class="btn-primary btn-sm">Add Claim</button>
             </form>
             <p class="text-muted user-detail-help" id="claim-type-help">
@@ -193,13 +204,14 @@
             <div>
                 <h3 class="danger-action-heading">Delete User</h3>
                 <p class="text-muted user-detail-description" id="delete-user-desc">Once you delete a user, there is
-                    no going back. Please be certain.</p>
+                    no going back. Please be certain. Type <code>DELETE</code> below to confirm permanent deletion.</p>
                 <form method="post" asp-page-handler="Delete" asp-route-id="@Model.Id"
                       onsubmit="return confirmDelete(this);">
                     <div class="delete-confirmation-row">
-                        <label for="deleteConfirmInput" class="visually-hidden">Type DELETE to confirm user deletion</label>
+                        <label for="deleteConfirmInput" class="form-label">Type DELETE to confirm user deletion</label>
                         <input type="text" id="deleteConfirmInput" asp-for="DeleteConfirmation" class="form-control form-control-grow"
-                               placeholder="Type DELETE to confirm" aria-describedby="delete-user-desc" required/>
+                               placeholder="DELETE" aria-describedby="delete-user-desc" required/>
+                        <span asp-validation-for="DeleteConfirmation" class="field-validation-error" role="alert"></span>
                     </div>
                     <button type="submit" class="btn-danger" disabled="@Model.Account.IsCurrentUser">
                         Delete User

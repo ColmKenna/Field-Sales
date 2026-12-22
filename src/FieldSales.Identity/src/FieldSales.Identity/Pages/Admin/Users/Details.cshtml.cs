@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FieldSales.Identity.Presentation;
 using FieldSales.Identity.Services.Validation;
 using System.Security.Claims;
@@ -29,6 +30,14 @@ public sealed class DetailsModel(IUserDetailsService userDetailsService) : PageM
 
     [TempData] public string? WarningMessage { get; set; }
 
+    [TempData] public string? FieldValidationErrors { get; set; }
+
+    public string? Role { get; set; }
+
+    public string? ClaimType { get; set; }
+
+    public string? ClaimValue { get; set; }
+
     [BindProperty] public string? DeleteConfirmation { get; set; }
 
     private string? CurrentUserId => HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
@@ -55,6 +64,7 @@ public sealed class DetailsModel(IUserDetailsService userDetailsService) : PageM
 
         Account = user;
         UnassignedRoles = user.AllRoles.Except(user.AssignedRoles).ToList();
+        RestoreFieldValidationErrors();
         return Page();
     }
 
@@ -91,6 +101,7 @@ public sealed class DetailsModel(IUserDetailsService userDetailsService) : PageM
                 return NotFound();
 
             ErrorMessage = result.ErrorMessage;
+            SetFieldErrors((nameof(Role), result.ErrorMessage ?? "Unable to assign the selected role."));
         }
         else
             StatusMessage = $"Role '{role}' added.";
@@ -132,6 +143,13 @@ public sealed class DetailsModel(IUserDetailsService userDetailsService) : PageM
                 return NotFound();
 
             ErrorMessage = result.ErrorMessage;
+            string claimError = result.ErrorMessage ?? "Unable to add the claim.";
+            if (string.IsNullOrWhiteSpace(claimType) && string.IsNullOrWhiteSpace(claimValue))
+                SetFieldErrors((nameof(ClaimType), claimError), (nameof(ClaimValue), claimError));
+            else if (string.IsNullOrWhiteSpace(claimValue))
+                SetFieldErrors((nameof(ClaimValue), claimError));
+            else
+                SetFieldErrors((nameof(ClaimType), claimError));
         }
         else
             StatusMessage = "Claim added.";
@@ -209,7 +227,9 @@ public sealed class DetailsModel(IUserDetailsService userDetailsService) : PageM
 
         if (!FormPresentation.MatchesConfirmation(DeleteConfirmation, "DELETE"))
         {
-            ErrorMessage = "Type DELETE exactly to confirm permanent deletion.";
+            const string confirmationError = "Type DELETE exactly to confirm permanent deletion.";
+            ErrorMessage = confirmationError;
+            SetFieldErrors((nameof(DeleteConfirmation), confirmationError));
             return RedirectToUserTab("danger");
         }
 
@@ -224,6 +244,28 @@ public sealed class DetailsModel(IUserDetailsService userDetailsService) : PageM
 
         StatusMessage = "User account was successfully deleted.";
         return RedirectToPage("./Index");
+    }
+
+    private void SetFieldErrors(params (string Key, string Message)[] errors)
+    {
+        Dictionary<string, string> map = new(StringComparer.Ordinal);
+        foreach ((string key, string message) in errors)
+            map[key] = message;
+
+        FieldValidationErrors = JsonSerializer.Serialize(map);
+    }
+
+    private void RestoreFieldValidationErrors()
+    {
+        if (string.IsNullOrEmpty(FieldValidationErrors))
+            return;
+
+        Dictionary<string, string>? errors = JsonSerializer.Deserialize<Dictionary<string, string>>(FieldValidationErrors);
+        if (errors is null)
+            return;
+
+        foreach ((string key, string message) in errors)
+            ModelState.AddModelError(key, message);
     }
 
     private RedirectToPageResult RedirectToUserTab(string tab) =>

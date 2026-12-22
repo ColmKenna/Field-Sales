@@ -207,6 +207,47 @@ test('user details tabs update browser history and follow popstate navigation', 
     assert.equal(activatedTabIndex, 1);
 });
 
+test('user details confirmDelete shows inline error and focuses input without calling alert', async () => {
+    const script = await readProjectFile('wwwroot/js/user-details.js');
+    const dom = createDom(`
+        <p id="delete-user-desc">Type DELETE to confirm.</p>
+        <form id="delete-user-form">
+            <label for="deleteConfirmInput">Type DELETE to confirm user deletion</label>
+            <input id="deleteConfirmInput" name="DeleteConfirmation" aria-describedby="delete-user-desc" value="wrong" />
+            <span id="DeleteConfirmation-error" class="field-validation-valid"></span>
+            <button type="submit" id="delete-submit">Delete User</button>
+        </form>
+    `);
+
+    let alertCalled = false;
+    dom.window.alert = () => {
+        alertCalled = true;
+    };
+
+    dom.window.eval(script);
+    const {document} = dom.window;
+    const form = document.getElementById('delete-user-form');
+    const input = document.getElementById('deleteConfirmInput');
+    const errorEl = document.getElementById('DeleteConfirmation-error');
+
+    const rejected = dom.window.confirmDelete(form);
+
+    assert.equal(rejected, false);
+    assert.equal(alertCalled, false);
+    assert.equal(input.getAttribute('aria-invalid'), 'true');
+    assert.equal(input.getAttribute('aria-describedby'), 'delete-user-desc DeleteConfirmation-error');
+    assert.match(errorEl.textContent, /DELETE/);
+    assert.equal(document.activeElement, input);
+
+    input.value = 'DELETE';
+    const accepted = dom.window.confirmDelete(form);
+
+    assert.equal(accepted, true);
+    assert.equal(input.getAttribute('aria-invalid'), null);
+    assert.equal(input.getAttribute('aria-describedby'), 'delete-user-desc');
+    assert.equal(errorEl.textContent, '');
+});
+
 test('API editor modal carries the selected secret id and enforces exact confirmation', async () => {
     const tabQueryScript = await readProjectFile('wwwroot/js/tab-query-sync.js');
     const script = await readProjectFile('wwwroot/js/api-resource-editor.js');

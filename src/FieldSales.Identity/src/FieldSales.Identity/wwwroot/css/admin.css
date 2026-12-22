@@ -2191,9 +2191,15 @@ ck-responsive-col.actions-cell {
 
 .claim-entry-form {
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     flex-wrap: wrap;
     gap: 10px;
+}
+
+.claim-entry-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
 }
 
 .user-detail-help {
@@ -2223,8 +2229,9 @@ ck-responsive-col.actions-cell {
 
 .delete-confirmation-row {
     display: flex;
-    align-items: center;
-    gap: 10px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
     max-width: 400px;
     margin-bottom: 12px;
 }

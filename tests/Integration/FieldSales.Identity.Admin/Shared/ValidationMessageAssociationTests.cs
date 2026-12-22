@@ -200,4 +200,51 @@ public class ValidationMessageAssociationTests : IDisposable
         Assert.Equal("role-name-error",
             postDocument.QuerySelector("input[name='Input.Name']")!.GetAttribute("aria-describedby"));
     }
+
+    [Fact]
+    public async Task ClientsCreate_InvalidPost_RendersAriaInvalidAndMatchingErrorLinks()
+    {
+        HttpClient client = CreateFactory().CreateClient();
+
+        HttpResponseMessage getResponse = await client.GetAsync("/Admin/Clients/Create");
+        Assert.Equal(HttpStatusCode.OK, getResponse.StatusCode);
+        IDocument getDocument = await GetDocumentAsync(getResponse);
+
+        string token = getDocument.QuerySelector("input[name='__RequestVerificationToken']")!
+            .GetAttribute("value")!;
+        string cookie = getResponse.Headers.GetValues("Set-Cookie")
+            .First(value => value.StartsWith(".AspNetCore.Antiforgery"))
+            .Split(';')[0];
+
+        var post = new HttpRequestMessage(HttpMethod.Post, "/Admin/Clients/Create")
+        {
+            Content = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["Input.ClientId"] = string.Empty,
+                ["Input.ClientName"] = string.Empty,
+                ["__RequestVerificationToken"] = token
+            })
+        };
+        post.Headers.Add("Cookie", cookie);
+
+        HttpResponseMessage postResponse = await client.SendAsync(post);
+        Assert.Equal(HttpStatusCode.OK, postResponse.StatusCode);
+
+        IDocument postDocument = await GetDocumentAsync(postResponse);
+        AssertAssociationsResolve(postDocument, "/Admin/Clients/Create (invalid POST)", 5);
+
+        IElement clientIdInput = postDocument.QuerySelector("input[name='Input.ClientId']")!;
+        Assert.Equal("true", clientIdInput.GetAttribute("aria-invalid"));
+        Assert.Equal("client-id-help Input_ClientId-error", clientIdInput.GetAttribute("aria-describedby"));
+        IElement? clientIdError = postDocument.GetElementById("Input_ClientId-error");
+        Assert.NotNull(clientIdError);
+        Assert.False(string.IsNullOrWhiteSpace(clientIdError!.TextContent));
+
+        IElement clientNameInput = postDocument.QuerySelector("input[name='Input.ClientName']")!;
+        Assert.Equal("true", clientNameInput.GetAttribute("aria-invalid"));
+        Assert.Equal("Input_ClientName-error", clientNameInput.GetAttribute("aria-describedby"));
+        IElement? clientNameError = postDocument.GetElementById("Input_ClientName-error");
+        Assert.NotNull(clientNameError);
+        Assert.False(string.IsNullOrWhiteSpace(clientNameError!.TextContent));
+    }
 }
