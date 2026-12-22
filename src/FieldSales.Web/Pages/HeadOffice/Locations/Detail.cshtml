@@ -49,7 +49,7 @@ else
     <p><a asp-page="Detail" asp-route-id="@Model.Location.Id" asp-route-ShowInactive="@(!Model.ShowInactive)">@(Model.ShowInactive ? "Hide inactive" : $"Show inactive ({Model.Contacts.InactiveCount})")</a></p>
 }
 @if (Model.Contacts.Contacts.Count == 0) { <p>No active contacts linked yet.</p> }
-<ul>
+<ul class="link-list">
     @foreach (var link in Model.Contacts.Contacts)
     {
         <li data-contact-id="@link.Contact.Id">

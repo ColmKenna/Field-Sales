@@ -10,7 +10,7 @@
     <dt>Email</dt><dd>@(Model.Contact.Email ?? "None entered")</dd>
 </dl>
 <h2>Linked locations</h2>
-<ul>
+<ul class="link-list">
     @foreach (var location in Model.Contact.Locations)
     {
         <li data-location-id="@location.LocationId"><a asp-page="/HeadOffice/Locations/Detail" asp-route-id="@location.LocationId">@location.Name — @location.CustomerName, @location.Town.Label</a> @(location.IsMain ? "(Main)" : "")
