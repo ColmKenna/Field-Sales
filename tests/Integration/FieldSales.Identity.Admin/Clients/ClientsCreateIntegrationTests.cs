@@ -127,9 +127,25 @@ public class ClientsCreateIntegrationTests : IDisposable
         Assert.NotNull(title);
         Assert.Contains("Register New Client", title.TextContent);
 
-        // Verify preset cards exist
+        // Verify shared polite live region exists in admin layout
+        IElement? liveStatus = doc.QuerySelector("#admin-live-status");
+        Assert.NotNull(liveStatus);
+        Assert.Equal("status", liveStatus.GetAttribute("role"));
+        Assert.Equal("true", liveStatus.GetAttribute("aria-atomic"));
+        Assert.Contains("visually-hidden", liveStatus.ClassList);
+
+        // Verify preset cards exist with toggle semantics and hidden decorative icons
         IHtmlCollection<IElement> presetCards = doc.QuerySelectorAll(".preset-card");
         Assert.Equal(4, presetCards.Length);
+        Assert.Single(presetCards, card => card.GetAttribute("aria-pressed") == "true" && card.ClassList.Contains("active"));
+        Assert.All(presetCards, card =>
+        {
+            string expectedPressed = card.ClassList.Contains("active") ? "true" : "false";
+            Assert.Equal(expectedPressed, card.GetAttribute("aria-pressed"));
+            IElement? icon = card.QuerySelector(".preset-icon");
+            Assert.NotNull(icon);
+            Assert.Equal("true", icon.GetAttribute("aria-hidden"));
+        });
 
         // Verify required form elements
         IElement? clientIdInput = doc.QuerySelector("input[name='Input.ClientId']");
@@ -194,6 +210,13 @@ public class ClientsCreateIntegrationTests : IDisposable
         var secretInput = doc.QuerySelector("#generated-secret-input") as IHtmlInputElement;
         Assert.NotNull(secretInput);
         Assert.False(string.IsNullOrWhiteSpace(secretInput.Value));
+
+        IElement? copyBtn = secretBanner.QuerySelector("#copy-secret-btn");
+        Assert.NotNull(copyBtn);
+        Assert.Equal("generated-secret-input", copyBtn.GetAttribute("data-copy-target"));
+        Assert.False(copyBtn.HasAttribute("onclick"));
+        Assert.Equal("true", secretBanner.QuerySelector(".secret-reveal-title [aria-hidden]")?.GetAttribute("aria-hidden"));
+        Assert.Equal("true", secretBanner.QuerySelector(".secret-reveal-warning [aria-hidden]")?.GetAttribute("aria-hidden"));
 
         // Verify saved client in database
         await _factory.RunInScopeAsync(async sp =>

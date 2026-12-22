@@ -97,6 +97,45 @@ public class IdentityResourcesEditIntegrationTests : IDisposable
     }
 
     [Fact]
+    public async Task OnGet_OpenIdResource_Should_ExposeLockedClaimReasonToScreenReaders()
+    {
+        await _factory.RunInScopeAsync(async sp =>
+        {
+            ConfigurationDbContext configDb = sp.GetRequiredService<ConfigurationDbContext>();
+            if (!await configDb.IdentityResources.AnyAsync(r => r.Name == "openid"))
+            {
+                configDb.IdentityResources.Add(new IdentityResource
+                {
+                    Name = "openid",
+                    DisplayName = "Your user identifier",
+                    Enabled = true,
+                    UserClaims = new List<IdentityResourceClaim>
+                    {
+                        new() { Type = "sub" }
+                    }
+                });
+                await configDb.SaveChangesAsync();
+            }
+        });
+
+        HttpResponseMessage response = await _client.GetAsync("/Admin/IdentityResources/Edit?name=openid");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        IDocument doc = await GetDocumentAsync(response);
+        IElement? lockedChip = doc.QuerySelector(".scope-chip-container[data-claim-locked='true']");
+        Assert.NotNull(lockedChip);
+
+        IElement? hiddenEmoji = lockedChip.QuerySelector(".action-link [aria-hidden='true']");
+        Assert.NotNull(hiddenEmoji);
+        Assert.Contains("🔒", hiddenEmoji.TextContent);
+
+        IElement? srReason = lockedChip.QuerySelector(".action-link .visually-hidden");
+        Assert.NotNull(srReason);
+        Assert.False(string.IsNullOrWhiteSpace(srReason.TextContent));
+        Assert.Equal(lockedChip.QuerySelector(".action-link")?.GetAttribute("title"), srReason.TextContent);
+    }
+
+    [Fact]
     public async Task OnPost_Should_UpdateBasics_WhenFormIsValid()
     {
         // Pre-create a test resource

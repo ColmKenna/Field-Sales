@@ -321,6 +321,21 @@ public class ClientsDetailsIntegrationTests : IDisposable
 
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal("/Admin/Clients/Details/coop.market.razor", response.Headers.Location?.OriginalString);
+
+        var getRequest = new HttpRequestMessage(HttpMethod.Get, response.Headers.Location);
+        if (response.Headers.TryGetValues("Set-Cookie", out IEnumerable<string>? responseCookies))
+        {
+            getRequest.Headers.Add("Cookie", string.Join("; ", responseCookies.Select(c => c.Split(';')[0])));
+        }
+
+        HttpResponseMessage detailsResponse = await client.SendAsync(getRequest);
+        Assert.Equal(HttpStatusCode.OK, detailsResponse.StatusCode);
+
+        IDocument detailsDoc = await GetDocumentAsync(detailsResponse);
+        IElement? blockedBanner = detailsDoc.QuerySelector(".deactivate-blocked-message");
+        Assert.NotNull(blockedBanner);
+        Assert.Equal("alert", blockedBanner.GetAttribute("role"));
+        Assert.Contains(blockReason, blockedBanner.TextContent);
     }
 
     [Fact]

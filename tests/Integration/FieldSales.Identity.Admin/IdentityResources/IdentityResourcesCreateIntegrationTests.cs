@@ -68,9 +68,16 @@ public class IdentityResourcesCreateIntegrationTests : IDisposable
         Assert.NotNull(title);
         Assert.Contains("Create Identity Resource", title.TextContent);
 
-        // Verify template buttons exist
+        // Verify template buttons exist with toggle semantics and hidden decorative icons
         IHtmlCollection<IElement> templateCards = doc.QuerySelectorAll(".preset-card");
         Assert.True(templateCards.Length >= 4); // profile, email, address, phone
+        Assert.All(templateCards, card =>
+        {
+            Assert.Equal("false", card.GetAttribute("aria-pressed"));
+            IElement? icon = card.QuerySelector(".preset-icon");
+            Assert.NotNull(icon);
+            Assert.Equal("true", icon.GetAttribute("aria-hidden"));
+        });
 
         // Verify required form elements
         IElement? nameInput = doc.QuerySelector("input[name='Input.Name']");

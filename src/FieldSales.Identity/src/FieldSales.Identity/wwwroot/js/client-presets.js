@@ -18,11 +18,9 @@ function selectPreset(presetKey) {
     document.getElementById('selected-preset-input').value = presetKey;
 
     document.querySelectorAll('.preset-card').forEach(c => {
-        if (c.dataset.preset === presetKey) {
-            c.classList.add('active');
-        } else {
-            c.classList.remove('active');
-        }
+        const isSelected = c.dataset.preset === presetKey;
+        c.classList.toggle('active', isSelected);
+        c.setAttribute('aria-pressed', String(isSelected));
     });
 
     const preset = getAvailablePresets().find(p => p.id === presetKey);
@@ -58,23 +56,6 @@ function checkDefaultScopes() {
     document.querySelectorAll('.scope-checkbox').forEach(cb => {
         if (cb.value === 'openid' || cb.value === 'profile') {
             cb.checked = true;
-        }
-    });
-}
-
-function copySecretToClipboard() {
-    const input = document.getElementById('generated-secret-input');
-    if (!input) return;
-
-    input.select();
-    navigator.clipboard.writeText(input.value).then(() => {
-        const btn = document.getElementById('copy-secret-btn');
-        if (btn) {
-            const origText = btn.textContent;
-            btn.textContent = '✓ Copied!';
-            setTimeout(() => {
-                btn.textContent = origText;
-            }, 2000);
         }
     });
 }
