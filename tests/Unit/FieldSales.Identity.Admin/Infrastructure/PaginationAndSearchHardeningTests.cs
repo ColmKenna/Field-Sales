@@ -38,4 +38,14 @@ public class PaginationAndSearchHardeningTests
     [InlineData("[type]", "[[]type[]]")]
     public void EscapeLikePattern_ProducesLiteralSqlServerPattern(string input, string expected) =>
         Assert.Equal(expected, LikeExtensions.EscapeLikePattern(input));
+
+    [Theory]
+    [InlineData("100%", @"100\%")]
+    [InlineData("user_name", @"user\_name")]
+    [InlineData("[type]", @"\[type\]")]
+    [InlineData(@"a\b%c_d", @"a\\b\%c\_d")]
+    [InlineData("", "")]
+    [InlineData(null, null)]
+    public void EscapeLikePattern_WithEscapeChar_ProducesPortableLiteralPattern(string? input, string? expected) =>
+        Assert.Equal(expected, LikeExtensions.EscapeLikePattern(input, '\\'));
 }
