@@ -2,7 +2,6 @@ using Duende.IdentityServer.EntityFramework.DbContexts;
 using Duende.IdentityServer.EntityFramework.Entities;
 using FieldSales.Identity.Services.AuditLogs;
 using FieldSales.Identity.Services.Secrets;
-using FieldSales.Identity.Services.Validation;
 using Microsoft.EntityFrameworkCore;
 
 namespace FieldSales.Identity.Services.Apis;
@@ -69,12 +68,5 @@ public sealed partial class ApiResourceEditorService : IApiResourceEditorService
             Scopes = entity.Scopes.Select(s => s.Scope).OrderBy(s => s).ToList(),
             Claims = entity.UserClaims.Select(c => c.Type).OrderBy(c => c).ToList()
         };
-    }
-
-    private async Task<AdminMutationResult> DenyResourceNotFoundAsync(AuditAction action, string name, CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(action, AuditReasonCode.NotFound, name, name,
-            $"API Resource '{name}' was not found.", cancellationToken);
-        return AdminMutationResult.NotFoundResult();
     }
 }

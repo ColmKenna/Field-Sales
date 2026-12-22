@@ -14,6 +14,7 @@ public sealed partial class SecretRevealService : ISecretRevealService
     private const int CleanupBatchSize = 100;
     private const int HandleGenerationAttempts = 3;
     internal static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
+    private readonly CategoryAudit audit;
     private readonly IAuditWriter auditWriter;
     private readonly IHttpContextAccessor httpContextAccessor;
     private readonly ILogger<SecretRevealService> logger;
@@ -35,6 +36,7 @@ public sealed partial class SecretRevealService : ISecretRevealService
         this.httpContextAccessor = httpContextAccessor;
         this.timeProvider = timeProvider;
         this.auditWriter = auditWriter;
+        audit = AuditOperation.For(auditWriter, AuditCategory.SecretReveal);
         this.logger = logger;
     }
 
@@ -152,12 +154,15 @@ public sealed partial class SecretRevealService : ISecretRevealService
         SecretRevealPurpose purpose = target.Purpose;
         string targetId = target.TargetId;
         string normalizedTarget = NormalizeTarget(targetId);
+        string? auditTarget = string.IsNullOrWhiteSpace(normalizedTarget) ? null : normalizedTarget;
         UserId actorSubjectId = ResolveActorSubjectId();
         if (!Enum.IsDefined(purpose)
             || normalizedTarget.Length == 0
             || actorSubjectId.IsEmpty
             || !TryDigestHandle(handle.Value, out byte[] digest))
-            return await DenyConsumeUnavailableAsync(normalizedTarget, cancellationToken);
+            return await audit.DeniedAsync(AuditAction.Consume, AuditReasonCode.WrongContext,
+                auditTarget, auditTarget, "Secret reveal is unavailable.",
+                SecretRevealConsumeResult.Unavailable(), cancellationToken);
 
         var securityContext = SecretSecurityContext.Create(actorSubjectId, purpose, normalizedTarget);
         SecretRevealLookup lookup;
@@ -174,7 +179,17 @@ public sealed partial class SecretRevealService : ISecretRevealService
         }
 
         if (lookup.Status != SecretRevealLookupStatus.Revealed)
-            return await DenyLookupUnavailableAsync(lookup, normalizedTarget, cancellationToken);
+        {
+            AuditReasonCode unavailableReason = lookup.Status switch
+            {
+                SecretRevealLookupStatus.WrongContext => AuditReasonCode.WrongContext,
+                SecretRevealLookupStatus.Expired => AuditReasonCode.Expired,
+                _ => AuditReasonCode.NotFound
+            };
+            return await audit.DeniedAsync(AuditAction.Consume, unavailableReason,
+                auditTarget, auditTarget, "Secret reveal is unavailable.",
+                SecretRevealConsumeResult.Unavailable(), cancellationToken);
+        }
 
         try
         {
@@ -191,27 +206,6 @@ public sealed partial class SecretRevealService : ISecretRevealService
                 normalizedTarget, "Consumed secret reveal payload could not be unprotected.", cancellationToken);
             return SecretRevealConsumeResult.Unavailable();
         }
-    }
-
-    private async Task<SecretRevealConsumeResult> DenyConsumeUnavailableAsync(string normalizedTarget, CancellationToken cancellationToken)
-    {
-        await AuditAsync(AuditAction.Consume, AuditOutcome.Denied, AuditReasonCode.WrongContext,
-            normalizedTarget, "Secret reveal is unavailable.", cancellationToken);
-        return SecretRevealConsumeResult.Unavailable();
-    }
-
-    private async Task<SecretRevealConsumeResult> DenyLookupUnavailableAsync(
-        SecretRevealLookup lookup, string normalizedTarget, CancellationToken cancellationToken)
-    {
-        AuditReasonCode unavailableReason = lookup.Status switch
-        {
-            SecretRevealLookupStatus.WrongContext => AuditReasonCode.WrongContext,
-            SecretRevealLookupStatus.Expired => AuditReasonCode.Expired,
-            _ => AuditReasonCode.NotFound
-        };
-        await AuditAsync(AuditAction.Consume, AuditOutcome.Denied, unavailableReason,
-            normalizedTarget, "Secret reveal is unavailable.", cancellationToken);
-        return SecretRevealConsumeResult.Unavailable();
     }
 
     private async Task TryCleanupExpiredAsync(DateTimeOffset now, CancellationToken cancellationToken)

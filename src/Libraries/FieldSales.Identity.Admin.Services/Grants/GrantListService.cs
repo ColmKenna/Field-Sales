@@ -161,10 +161,10 @@ public sealed class GrantListService(
             AuditAction.BulkRevoke,
             subjectId.Value ?? string.Empty,
             subjectId.Value ?? string.Empty,
-            audit => RevokeGrantsBySubjectCoreAsync(subjectId, audit, cancellationToken),
+            _ => RevokeGrantsBySubjectCoreAsync(subjectId, cancellationToken),
             cancellationToken);
 
-    private async Task<int> RevokeGrantsBySubjectCoreAsync(UserId subjectId, AuditOperation audit,
+    private async Task<int> RevokeGrantsBySubjectCoreAsync(UserId subjectId,
         CancellationToken cancellationToken = default)
     {
         string subjectIdStr = subjectId.Value ?? string.Empty;

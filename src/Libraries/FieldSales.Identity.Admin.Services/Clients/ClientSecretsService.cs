@@ -73,8 +73,7 @@ public sealed class ClientSecretsService(
         DateTime? expiration, AuditOperation operation, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(clientId))
-            return await ClientEntityHelper.DenyAsync(
-                audit,
+            return await audit.DeniedAsync(
                 AuditAction.GenerateSecret,
                 AuditReasonCode.NotFound,
                 clientId,
@@ -89,8 +88,7 @@ public sealed class ClientSecretsService(
         {
             string message =
                 $"Secret description cannot exceed {ValidationConstants.MaxClientSecretDescriptionLength} characters.";
-            return await ClientEntityHelper.DenyAsync(
-                audit,
+            return await audit.DeniedAsync(
                 AuditAction.GenerateSecret,
                 AuditReasonCode.ValidationFailed,
                 clientId,
@@ -103,8 +101,7 @@ public sealed class ClientSecretsService(
         if (expiration.HasValue && expiration.Value.ToUniversalTime() <= timeProvider.GetUtcNow().UtcDateTime)
         {
             const string message = "Expiration date must be in the future.";
-            return await ClientEntityHelper.DenyAsync(
-                audit,
+            return await audit.DeniedAsync(
                 AuditAction.GenerateSecret,
                 AuditReasonCode.ValidationFailed,
                 clientId,
@@ -143,8 +140,7 @@ public sealed class ClientSecretsService(
         AuditOperation operation, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(clientId))
-            return await ClientEntityHelper.DenyAsync(
-                audit,
+            return await audit.DeniedAsync(
                 AuditAction.RevokeSecret,
                 AuditReasonCode.NotFound,
                 clientId,

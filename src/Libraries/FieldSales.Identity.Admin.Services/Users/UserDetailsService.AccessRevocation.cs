@@ -17,7 +17,9 @@ public sealed partial class UserDetailsService
     {
         UserId userId = context.Target;
         if (string.IsNullOrWhiteSpace(userId))
-            return await DenyRevokeAccessUserNotFoundAsync(userId, cancellationToken);
+            return await this.audit.DeniedAsync(AuditAction.RevokeUserAccess, AuditReasonCode.NotFound, userId, userId,
+                "User not found.", UserAccessRevokeResult.Failed("User not found.", AdminMutationStatus.NotFound),
+                cancellationToken);
 
         string targetName = userId.Value;
 
@@ -28,10 +30,17 @@ public sealed partial class UserDetailsService
         audit.TargetName = targetName;
 
         if (rotation.Status == SecurityStampRotationStatus.UserNotFound)
-            return await DenyRevokeAccessUserNotFoundAsync(userId, cancellationToken);
+            return await this.audit.DeniedAsync(AuditAction.RevokeUserAccess, AuditReasonCode.NotFound, userId, userId,
+                "User not found.", UserAccessRevokeResult.Failed("User not found.", AdminMutationStatus.NotFound),
+                cancellationToken);
 
         if (rotation.Status == SecurityStampRotationStatus.SelfActionBlocked)
-            return await DenyRevokeAccessSelfActionAsync(userId, targetName, cancellationToken);
+        {
+            const string message =
+                "You cannot revoke your own access from this page. Ask another administrator to do this if needed.";
+            return await this.audit.DeniedAsync(AuditAction.RevokeUserAccess, AuditReasonCode.SelfAction, userId,
+                targetName, message, UserAccessRevokeResult.Failed(message), cancellationToken);
+        }
 
         var (clientIds, revokedCount) = await IdentityTransactions.RunAsync(persistedGrantDbContext, null, async transaction =>
         {
@@ -73,21 +82,5 @@ public sealed partial class UserDetailsService
         }
 
         return UserAccessRevokeResult.Succeeded(revokedCount, warningMessage);
-    }
-
-    private async Task<UserAccessRevokeResult> DenyRevokeAccessUserNotFoundAsync(UserId userId, CancellationToken cancellationToken)
-    {
-        await audit.DeniedAsync(AuditAction.RevokeUserAccess, AuditReasonCode.NotFound, userId, userId,
-            "User not found.", cancellationToken);
-        return UserAccessRevokeResult.Failed("User not found.", AdminMutationStatus.NotFound);
-    }
-
-    private async Task<UserAccessRevokeResult> DenyRevokeAccessSelfActionAsync(UserId userId, string targetName, CancellationToken cancellationToken)
-    {
-        string message =
-            "You cannot revoke your own access from this page. Ask another administrator to do this if needed.";
-        await audit.DeniedAsync(AuditAction.RevokeUserAccess, AuditReasonCode.SelfAction, userId, targetName,
-            message, cancellationToken);
-        return UserAccessRevokeResult.Failed(message);
     }
 }

@@ -138,8 +138,7 @@ public sealed class ClientOverviewService(
         CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(clientId))
-            return await ClientEntityHelper.DenyAsync(
-                audit,
+            return await audit.DeniedAsync(
                 AuditAction.Delete,
                 AuditReasonCode.NotFound,
                 clientId,
@@ -195,14 +194,14 @@ public sealed class ClientOverviewService(
 
         ValidationErrorDictionary errors = ValidateBasicsInput(clientId, trimmedName, trimmedDescription);
         if (errors.HasErrors)
-            return await ClientEntityHelper.DenyAsync(audit, AuditAction.UpdateBasics, AuditReasonCode.ValidationFailed,
+            return await audit.DeniedAsync(AuditAction.UpdateBasics, AuditReasonCode.ValidationFailed,
                 clientId, trimmedName, "Client basics validation failed.", AdminMutationResult.ValidationFailure(errors),
                 cancellationToken);
 
         Client? client = await ClientEntityHelper.LoadCompleteClientAsync(
             configurationDbContext, clientId, true, cancellationToken);
         if (client is null)
-            return await ClientEntityHelper.DenyAsync(audit, AuditAction.UpdateBasics, AuditReasonCode.NotFound,
+            return await audit.DeniedAsync(AuditAction.UpdateBasics, AuditReasonCode.NotFound,
                 clientId, trimmedName, $"Client '{clientId}' was not found.", AdminMutationResult.NotFoundResult(),
                 cancellationToken);
 
@@ -213,7 +212,7 @@ public sealed class ClientOverviewService(
         string? validationError = await ClientEntityHelper.ValidateClientAsync(
             clientConfigurationValidator, proposed, cancellationToken);
         if (validationError is not null)
-            return await ClientEntityHelper.DenyAsync(audit, AuditAction.UpdateBasics, AuditReasonCode.ValidationFailed,
+            return await audit.DeniedAsync(AuditAction.UpdateBasics, AuditReasonCode.ValidationFailed,
                 clientId, trimmedName, "Client basics validation failed.",
                 AdminMutationResult.ValidationFailure("Input.ClientName", validationError), cancellationToken);
 
