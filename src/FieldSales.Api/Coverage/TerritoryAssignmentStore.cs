@@ -16,7 +16,7 @@ public sealed class TerritoryAssignmentStore(DirectoryDbContext db, CoverageRead
         return await GeographyTransactions.RunAsync(db, async () =>
         {
             await ValidateAddAsync(actor, candidate, ct);
-            var inputs = await AssignmentImpactInputs.ReadAsync(db, ownership, ct);
+            var inputs = await AssignmentImpactInputs.ReadForTargetAsync(db, ownership, candidate.Target, candidate.RepSubject, ct);
             return await PreviewAsync(actor, inputs, identities, candidate, true, AddCommand(request), ct);
         }, ct);
     }
@@ -31,7 +31,7 @@ public sealed class TerritoryAssignmentStore(DirectoryDbContext db, CoverageRead
             if (assignment is null) return null;
             await access.RequireRepAccessAsync(actor, assignment.RepSubject, ct);
             if (!assignment.Version.SequenceEqual(CoverageRules.ParseVersion(request.Version))) throw new DbUpdateConcurrencyException();
-            var inputs = await AssignmentImpactInputs.ReadAsync(db, ownership, ct);
+            var inputs = await AssignmentImpactInputs.ReadForTargetAsync(db, ownership, assignment.Target, assignment.RepSubject, ct);
             return await PreviewAsync(actor, inputs, prepared, assignment, false, RemoveCommand(id, request.Version, request.Reason), ct);
         }, ct);
     }
@@ -43,7 +43,7 @@ public sealed class TerritoryAssignmentStore(DirectoryDbContext db, CoverageRead
         return await GeographyTransactions.RunAsync(db, async () =>
         {
             await ValidateAddAsync(actor, candidate, ct);
-            var inputs = await AssignmentImpactInputs.ReadAsync(db, ownership, ct);
+            var inputs = await AssignmentImpactInputs.ReadForTargetAsync(db, ownership, candidate.Target, candidate.RepSubject, ct);
             string command = AddCommand(request);
             if (!proofs.Matches(request.PreviewProof, request.Confirmed, actor.GetStaffSubject()!, command, Fingerprint(inputs, identities, actor)))
                 throw new CoveragePreviewChangedException(await PreviewAsync(actor, inputs, identities, candidate, true, command, ct));
@@ -72,7 +72,7 @@ public sealed class TerritoryAssignmentStore(DirectoryDbContext db, CoverageRead
             // Preserve malformed/stale rowversion denial; a valid reviewed stale
             // removal can instead return its refreshed version and impact.
             if (!assignment.Version.SequenceEqual(version) && request.PreviewProof is null) throw new DbUpdateConcurrencyException();
-            var inputs = await AssignmentImpactInputs.ReadAsync(db, ownership, ct);
+            var inputs = await AssignmentImpactInputs.ReadForTargetAsync(db, ownership, assignment.Target, assignment.RepSubject, ct);
             if (!proofs.Matches(request.PreviewProof, request.Confirmed, actor.GetStaffSubject()!, RemoveCommand(id, request.Version, request.Reason),
                 Fingerprint(inputs, identities, actor)))
                 throw new CoveragePreviewChangedException(await PreviewAsync(actor, inputs, identities, assignment, false,
