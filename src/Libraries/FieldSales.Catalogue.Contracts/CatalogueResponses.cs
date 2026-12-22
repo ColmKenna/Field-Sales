@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace FieldSales.Catalogue.Contracts;
 
 public sealed record CategoryItem(Guid Id, Guid? ParentId, string Name, int Here = 0, int Beneath = 0);
@@ -13,6 +15,8 @@ public sealed record ProductOrderUnit(string Unit, int Orders);
 public sealed record ProductItem(Guid Id, string Code, string Name, Guid CategoryId, string Unit,
     decimal? QuantityStep = null, decimal? MinimumQuantity = null);
 public sealed record ProductPriceItem(DateOnly EffectiveFrom, decimal Amount);
+[SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix",
+    Justification = "Domain contract representing a catalogue product attribute, not a System.Attribute.")]
 public sealed record ProductAttribute(string Name, string Value, bool IsArchived = false);
 public sealed record ProductBrandItem(Guid Id, string Name, bool IsArchived, bool IsPrimary,
     bool IsAlternative = false);

@@ -17,23 +17,23 @@ public class DirectoryTypeListStore<T>(DirectoryDbContext db, ReferenceListDefin
     Func<string, string?, T> create) : IDirectoryTypeListStore where T : DirectoryType
 {
     public ReferenceListDefinition Definition => definition;
-    public async Task<IReadOnlyList<ReferenceStoredItem>> ListAsync(CancellationToken ct, bool includeArchived = true) =>
+    public async Task<IReadOnlyList<ReferenceStoredItem>> ListAsync(CancellationToken cancellationToken, bool includeArchived = true) =>
         await db.Set<T>().AsNoTracking().Where(type => includeArchived || !type.IsArchived)
             .OrderBy(type => type.Name).ThenBy(type => type.Id)
             .Select(type => new ReferenceStoredItem(type.Id, type.Name, type.IsArchived, type.Description,
-                Convert.ToBase64String(type.Version))).ToArrayAsync(ct);
-    public Task<ReferenceStoredItem?> FindAsync(Guid id, CancellationToken ct) => db.Set<T>().AsNoTracking()
+                Convert.ToBase64String(type.Version))).ToArrayAsync(cancellationToken);
+    public Task<ReferenceStoredItem?> FindAsync(Guid id, CancellationToken cancellationToken) => db.Set<T>().AsNoTracking()
         .Where(type => type.Id == id).Select(type => new ReferenceStoredItem(type.Id, type.Name, type.IsArchived,
-            type.Description, Convert.ToBase64String(type.Version))).SingleOrDefaultAsync(ct);
+            type.Description, Convert.ToBase64String(type.Version))).SingleOrDefaultAsync(cancellationToken);
     public Task<DirectoryTypeChoice?> ReferenceAsync(Guid id, CancellationToken ct) => db.Set<T>().AsNoTracking()
         .Where(type => type.Id == id).Select(type => new DirectoryTypeChoice(type.Id, type.Name, type.Description, type.IsArchived))
         .SingleOrDefaultAsync(ct);
 
-    public async Task<ReferenceStoredItem?> SaveAsync(Guid? id, string name, CancellationToken ct)
+    public async Task<ReferenceStoredItem?> SaveAsync(Guid? id, string name, CancellationToken cancellationToken)
     {
-        var current = id is Guid value ? await FindAsync(value, ct) : null;
+        var current = id is Guid value ? await FindAsync(value, cancellationToken) : null;
         if (id is not null && current is null) return null;
-        return await SaveDetailsAsync(id, new(name, current?.Description, current?.Version), ct);
+        return await SaveDetailsAsync(id, new(name, current?.Description, current?.Version), cancellationToken);
     }
     public Task<ReferenceStoredItem?> SaveDetailsAsync(Guid? id, SaveDirectoryTypeRequest request, CancellationToken ct) =>
         GeographyTransactions.RunAsync(db, async () =>
@@ -53,10 +53,10 @@ public class DirectoryTypeListStore<T>(DirectoryDbContext db, ReferenceListDefin
             return new ReferenceStoredItem(type.Id, type.Name, type.IsArchived, type.Description, Convert.ToBase64String(type.Version));
         }, ct);
 
-    public async Task<ReferenceMutationStatus> RetireAsync(Guid id, ReferenceAction action, IReferenceUsageReader usage, CancellationToken ct)
+    public async Task<ReferenceMutationStatus> RetireAsync(Guid id, ReferenceAction action, IReferenceUsageReader usage, CancellationToken cancellationToken)
     {
-        var current = await FindAsync(id, ct);
-        return current is null ? ReferenceMutationStatus.Missing : await RetireVersionedAsync(id, new(action, current.Version), usage, ct);
+        var current = await FindAsync(id, cancellationToken);
+        return current is null ? ReferenceMutationStatus.Missing : await RetireVersionedAsync(id, new(action, current.Version), usage, cancellationToken);
     }
     public Task<ReferenceMutationStatus> RetireVersionedAsync(Guid id, RetireDirectoryTypeRequest request,
         IReferenceUsageReader usage, CancellationToken ct) => GeographyTransactions.RunAsync(db, async () =>

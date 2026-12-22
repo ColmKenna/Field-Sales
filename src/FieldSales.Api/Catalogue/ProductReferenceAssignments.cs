@@ -146,7 +146,7 @@ public sealed class ProductReferenceAssignments(CatalogueDbContext db)
     }
 
     private static void ValidateBrand(string field, Guid id, IReadOnlyDictionary<Guid, Brand> brands,
-        IReadOnlySet<Guid> previous, Dictionary<string, List<string>> errors)
+        HashSet<Guid> previous, Dictionary<string, List<string>> errors)
     {
         if (!brands.TryGetValue(id, out var brand))
             AddError(errors, field, "The selected brand no longer exists. Choose another.");
@@ -161,7 +161,7 @@ public sealed class ProductReferenceAssignments(CatalogueDbContext db)
         if (!messages.Contains(message)) messages.Add(message);
     }
 
-    private static IReadOnlyDictionary<string, string[]> ToResult(Dictionary<string, List<string>> errors) =>
+    private static Dictionary<string, string[]> ToResult(Dictionary<string, List<string>> errors) =>
         errors.ToDictionary(pair => pair.Key, pair => pair.Value.ToArray());
 
     public Task SetClassificationAsync(Guid productId, Guid? profileId, Guid? supplierId,

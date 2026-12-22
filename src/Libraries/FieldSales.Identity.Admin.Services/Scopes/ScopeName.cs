@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FieldSales.Identity.Services.Validation;
@@ -8,6 +9,8 @@ namespace FieldSales.Identity.Services.Scopes;
 ///     Strongly typed domain identifier for an OAuth/OIDC scope (API scope or Identity resource).
 /// </summary>
 [JsonConverter(typeof(ScopeNameJsonConverter))]
+[SuppressMessage("Design", "CA1036:Override methods on comparable types",
+    Justification = "IComparable is implemented for deterministic sorting only; relational operators are intentionally omitted on opaque identifier value objects.")]
 public readonly record struct ScopeName(string Value) : IComparable<ScopeName>, IEquatable<ScopeName>
 {
     public static readonly ScopeName Empty = new(string.Empty);

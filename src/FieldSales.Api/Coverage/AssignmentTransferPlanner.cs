@@ -47,8 +47,8 @@ public static class AssignmentTransferPlanner
     }
 
     private static HashSet<TransferSelection> ValidateSelections(string source, IReadOnlyList<TransferSelection> selections,
-        IReadOnlyDictionary<Guid, TerritoryAssignment> byId, IReadOnlyDictionary<TerritoryTarget, TransferUnit> units,
-        IReadOnlyDictionary<TerritoryTarget, TerritoryAssignment> byTarget)
+        Dictionary<Guid, TerritoryAssignment> byId, Dictionary<TerritoryTarget, TransferUnit> units,
+        Dictionary<TerritoryTarget, TerritoryAssignment> byTarget)
     {
         var selected = new HashSet<TransferSelection>();
         foreach (var selection in selections)

@@ -1,3 +1,4 @@
+using System.Globalization;
 using FieldSales.Ordering.Contracts;
 using FieldSales.Web.Catalogue;
 using Microsoft.AspNetCore.Mvc;
@@ -49,10 +50,10 @@ public sealed class IndexModel(CatalogueApiClient api) : PageModel
     public Dictionary<string, string> RouteFor(int page) => new()
     {
         ["status"] = List.Status,
-        ["date"] = List.Date.ToString("yyyy-MM-dd"),
+        ["date"] = List.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         ["location"] = Location?.ToString() ?? "",
         ["rep"] = Rep ?? "",
         ["q"] = Q ?? "",
-        ["p"] = page.ToString()
+        ["p"] = page.ToString(CultureInfo.InvariantCulture)
     };
 }

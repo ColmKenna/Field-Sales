@@ -3,8 +3,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
-    <WarningsAsErrors>$(WarningsAsErrors);IDE0005</WarningsAsErrors>
+    <WarningsAsErrors>$(WarningsAsErrors);IDE0005;CA1848;CA2208</WarningsAsErrors>
   </PropertyGroup>
 </Project>

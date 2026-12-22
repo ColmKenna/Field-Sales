@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using FieldSales.Calls.Contracts;
 using FieldSales.Ordering.Contracts;
 using FieldSales.Pricing;
@@ -54,6 +55,8 @@ public sealed partial class TabletApp : IDisposable
     public void NotifyResumed() { monitor.Start(); priceDay.Start(); Resumed?.Invoke(); }
     public void NotifyStopped() { monitor.Stop(); priceDay.Stop(); }
 
+    [SuppressMessage("Performance", "CA1822:Mark members as static",
+        Justification = "Instance property mirrors TabletAppAdapter and Razor page bindings.")]
     public bool Connected => Connectivity.Current.NetworkAccess == NetworkAccess.Internet;
 
     /// <summary>What the Sync screen last told the rep, kept for the session so a rebuilt page shows the same.</summary>
@@ -109,6 +112,8 @@ public sealed partial class TabletApp : IDisposable
 
     /// <summary>Sends the rep's finished work, then downloads their day; copies retired by the switch are deleted afterwards
     /// in the background (D2-B). <paramref name="progress"/> hears "Sending 2 of 3" as each item goes.</summary>
+    [SuppressMessage("Design", "CA1068:CancellationToken parameters must come last",
+        Justification = "Preserves existing signature used by Sync.razor and TabletAppAdapter.")]
     public async Task<SyncOutcome> SyncAsync(string rep, CancellationToken ct = default, IProgress<UploadProgress>? progress = null)
     {
         TabletTiming.RepActed();
@@ -200,7 +205,7 @@ public sealed partial class TabletApp : IDisposable
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         catch (Exception error)
         {
-            logger.LogError(error, "Could not clean up retired tablet snapshots.");
+            LogCleanupFailed(logger, error);
         }
     }
 
@@ -376,4 +381,7 @@ public sealed partial class TabletApp : IDisposable
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Could not check the tablet session.")]
     private static partial void LogSessionCheckFailed(ILogger logger, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Could not clean up retired tablet snapshots.")]
+    private static partial void LogCleanupFailed(ILogger logger, Exception error);
 }

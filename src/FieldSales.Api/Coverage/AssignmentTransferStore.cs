@@ -107,7 +107,7 @@ public sealed class AssignmentTransferStore(DirectoryDbContext db, CoverageReadS
     }
 
     private async Task SaveAssignmentsAsync(TerritoryAssignment[] transferred,
-        IReadOnlyDictionary<Guid, TerritoryAssignment> current, CancellationToken ct)
+        Dictionary<Guid, TerritoryAssignment> current, CancellationToken ct)
     {
         // Track only the assignments that change hands; new carve-outs are added.
         Guid[] moving = transferred.Where(row => current.ContainsKey(row.Id)).Select(row => row.Id).ToArray();

@@ -173,7 +173,7 @@ public sealed partial class DetailModel(CatalogueApiClient catalogue) : PageMode
         return Page();
     }
 
-    private static IReadOnlyList<ProductReferenceItem> Choices(IReadOnlyList<ProductReferenceItem>? active,
+    private static ProductReferenceItem[] Choices(IReadOnlyList<ProductReferenceItem>? active,
         IEnumerable<ProductReferenceItem> saved, IEnumerable<Guid?> selected)
     {
         var choices = (active ?? []).Concat(saved).DistinctBy(item => item.Id).ToList();

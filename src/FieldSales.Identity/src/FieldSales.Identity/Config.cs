@@ -52,6 +52,8 @@ public static class Config
     // library's self-demotion/last-administrator guards can never drift onto different role names.
     public const string SysAdminRole = ProtectedAdminRoles.SysAdmin;
 
+    private static readonly string[] RoleClaimTypes = ["role"];
+
     public static IEnumerable<IdentityResource> IdentityResources =>
         new[]
         {
@@ -61,7 +63,7 @@ public static class Config
             new IdentityResource(
                 "roles",
                 "Roles",
-                new[] { "role" })
+                RoleClaimTypes)
         };
 
     public static IEnumerable<ApiScope> ApiScopes =>

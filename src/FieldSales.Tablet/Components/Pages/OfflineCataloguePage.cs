@@ -48,5 +48,5 @@ public abstract class OfflineCataloguePage : ComponentBase, IDisposable
     protected abstract void Clear();
     protected abstract Task ReadAsync(string rep, Func<bool> isCurrent);
     private void OnResumed() => _ = InvokeAsync(async () => { await RefreshAsync(); StateHasChanged(); });
-    public void Dispose() { ++load; Tablet.Resumed -= OnResumed; Tablet.PriceDayChanged -= OnResumed; }
+    public void Dispose() { ++load; Tablet.Resumed -= OnResumed; Tablet.PriceDayChanged -= OnResumed; GC.SuppressFinalize(this); }
 }

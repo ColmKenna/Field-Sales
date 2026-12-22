@@ -52,7 +52,7 @@ public sealed partial class UnsentStore
     // Shop names are looked up in one batch under the snapshot store's gate: taken once here, or already held by the caller.
     public IReadOnlyList<UnsentView> ReadViews() => ReadViews(gateHeld: false);
 
-    private IReadOnlyList<UnsentView> ReadViews(bool gateHeld)
+    private UnsentView[] ReadViews(bool gateHeld)
     {
         if (!File.Exists(workspace.UnsentPath)) return [];
         SnapshotStore? snapshot = File.Exists(workspace.SnapshotPath) ? new(workspace) : null;

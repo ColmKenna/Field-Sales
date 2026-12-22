@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FieldSales.Identity.Services.Validation;
@@ -8,6 +9,8 @@ namespace FieldSales.Identity.Services.Clients;
 ///     Strongly typed domain identifier for an IdentityServer client.
 /// </summary>
 [JsonConverter(typeof(ClientIdJsonConverter))]
+[SuppressMessage("Design", "CA1036:Override methods on comparable types",
+    Justification = "IComparable is implemented for deterministic sorting only; relational operators are intentionally omitted on opaque identifier value objects.")]
 public readonly record struct ClientId(string Value) : IComparable<ClientId>, IEquatable<ClientId>
 {
     public static readonly ClientId Empty = new(string.Empty);

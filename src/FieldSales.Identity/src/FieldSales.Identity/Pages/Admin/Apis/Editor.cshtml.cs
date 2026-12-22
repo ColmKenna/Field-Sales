@@ -233,7 +233,7 @@ public sealed class EditorModel : PageModel
         return RedirectToPage("./Index");
     }
 
-    private IActionResult InitializeApiResourceEditor()
+    private PageResult InitializeApiResourceEditor()
     {
         Editor = ApiResourceEditorModel.Empty();
         Tab = EditorTab.Basics;
@@ -264,7 +264,7 @@ public sealed class EditorModel : PageModel
         ModelState.AddErrors(errors);
     }
 
-    private IActionResult RedirectToTabWithError(string tab, string message)
+    private RedirectToPageResult RedirectToTabWithError(string tab, string message)
     {
         ErrorMessage = message;
         return RedirectToEditorTab(tab);

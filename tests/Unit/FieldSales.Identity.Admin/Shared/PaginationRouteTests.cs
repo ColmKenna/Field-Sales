@@ -1,3 +1,4 @@
+using System.Globalization;
 using FieldSales.Identity.Pages.Shared;
 using Microsoft.AspNetCore.Http;
 
@@ -122,5 +123,23 @@ public class PaginationRouteTests
         IDictionary<string, string?> next = Model().NextPageRoute(null)!;
 
         Assert.Equal("3", Assert.Single(next).Value);
+    }
+
+    [Fact]
+    public void PageNumberRoute_UsesInvariantCultureRegardlessOfThreadCulture()
+    {
+        CultureInfo previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("ar-SA");
+
+            PaginationModel model = Model(pageNumber: 2, totalPages: 10);
+            Assert.Equal("1", model.PreviousPageRoute(null)!["PageNumber"]);
+            Assert.Equal("3", model.NextPageRoute(null)!["PageNumber"]);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 }

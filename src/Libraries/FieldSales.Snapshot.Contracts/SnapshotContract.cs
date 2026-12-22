@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using FieldSales.Catalogue.Contracts;
@@ -128,6 +129,8 @@ public sealed record SnapshotBasePrice(Guid ProductId, DateOnly EffectiveFrom, d
 /// <summary>A product's ordered name/value row, added in 1.1. Only included products have rows.</summary>
 /// <remarks>Separate rows keep import bounded per attribute, even when a product has many attributes.
 /// A 1.0 snapshot has no attribute family; names and values retain their saved text.</remarks>
+[SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix",
+    Justification = "Domain snapshot contract representing a product attribute, not a System.Attribute.")]
 public sealed record SnapshotProductAttribute(Guid ProductId, int Position, string Name, string Value, bool IsArchived);
 
 /// <summary>A product on a Location's last Stock Check, counted or Not checked, added in 1.3 (T-5.4.1). The last Stock
