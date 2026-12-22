@@ -100,6 +100,8 @@ public sealed class LocationPrices
 
     /// <summary>The index with each product's price for this shop at its smallest orderable quantity (D3), keeping its list price.
     /// A product nothing prices has no price, so it can't be ordered.</summary>
-    public ProductSearchIndex Apply(ProductSearchIndex index) => index.WithPrices(product =>
-        product with { ListPrice = product.ListPrice ?? product.Price, Price = Resolve(product, Smallest(product))?.Winner.Amount });
+    public ProductSearchIndex Apply(ProductSearchIndex index) => index.WithDeferredPrices(Price);
+
+    private ProductSearchResult Price(ProductSearchResult product) =>
+        product with { ListPrice = product.ListPrice ?? product.Price, Price = Resolve(product, Smallest(product))?.Winner.Amount };
 }

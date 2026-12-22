@@ -64,14 +64,16 @@ public sealed partial class SnapshotStore
 
         command.CommandText = "SELECT product_id, from_quantity, price FROM quantity_breaks WHERE generation=$g"
             + (productId is null ? "" : " AND product_id=$product");
-        Dictionary<Guid, List<QuantityBreak>> breaks = [];
+        Dictionary<Guid, IReadOnlyList<QuantityBreak>> breaks = [];
         using (SqliteDataReader reader = command.ExecuteReader())
             while (reader.Read())
             {
                 Guid product = Guid.Parse(reader.GetString(0));
-                if (!breaks.TryGetValue(product, out List<QuantityBreak>? list)) breaks[product] = list = [];
-                list.Add(new(decimal.Parse(reader.GetString(1), CultureInfo.InvariantCulture), decimal.Parse(reader.GetString(2), CultureInfo.InvariantCulture)));
+                if (!breaks.TryGetValue(product, out IReadOnlyList<QuantityBreak>? existing))
+                    breaks[product] = existing = new List<QuantityBreak>();
+                ((List<QuantityBreak>)existing).Add(new(decimal.Parse(reader.GetString(1), CultureInfo.InvariantCulture),
+                    decimal.Parse(reader.GetString(2), CultureInfo.InvariantCulture)));
             }
-        return new(day, tiers, breaks.ToDictionary(entry => entry.Key, entry => (IReadOnlyList<QuantityBreak>)entry.Value));
+        return new(day, tiers, breaks);
     }
 }
