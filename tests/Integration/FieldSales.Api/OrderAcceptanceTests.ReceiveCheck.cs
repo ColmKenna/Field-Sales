@@ -1,6 +1,7 @@
 using FieldSales.Api.Ordering;
 using FieldSales.Api.TabletSync;
 using FieldSales.Calls.Contracts;
+using FieldSales.Catalogue.Contracts;
 using FieldSales.Ordering.Contracts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
@@ -98,5 +99,35 @@ public sealed partial class OrderAcceptanceTests
         Assert.Equal(new OrderAcceptanceRun(0, 1, 0, 0), run);
         Assert.Empty(check.Orders);
         Assert.Equal(Utc("2026-12-10T12:00:00Z"), (await db.Orders.AsNoTracking().SingleAsync()).ReceiveCheckedUtc);
+    }
+
+    [Fact]
+    public async Task Should_HoldUncheckedOrderAndFailCheckedOrder_When_AvailabilityReadFails()
+    {
+        await using OrderingDbContext db = await OrderingTestSupport.MigratedAsync(sql, Owner);
+        FakeTimeProvider clock = new(Utc("2026-12-10T12:00:00Z"));
+        Guid uncheckedId = Guid.NewGuid(), checkedId = Guid.NewGuid();
+        await OrderingTestSupport.ReceiveAsync(db, uncheckedId, clock, acceptance: true);
+        await OrderingTestSupport.ReceiveAsync(db, checkedId, clock, acceptance: true);
+        await db.Orders.Where(order => order.Id == uncheckedId)
+            .ExecuteUpdateAsync(set => set.SetProperty(order => order.ReceiveCheckedUtc, (DateTimeOffset?)null));
+        clock.SetUtcNow(Utc("2026-12-10T16:00:00Z"));
+
+        OrderAcceptanceRun run = await OrderingTestSupport.AcceptDueAsync(db, clock,
+            availability: new FailingAvailability(new InvalidOperationException("Catalogue offline.")),
+            check: new ScriptedCheck(CapturedWorkVerdict.Held("Price not in snapshot.")));
+
+        Assert.Equal(new OrderAcceptanceRun(0, 0, 0, 1, Held: 1), run);
+        Dictionary<Guid, OrderLifecycleStatus> statuses = await db.Orders.AsNoTracking()
+            .ToDictionaryAsync(order => order.Id, order => order.Status);
+        Assert.Equal(OrderLifecycleStatus.Held, statuses[uncheckedId]);
+        Assert.Equal(OrderLifecycleStatus.Pending, statuses[checkedId]);
+    }
+
+    private sealed class FailingAvailability(Exception error) : IOrderProductAvailability
+    {
+        public Task<IReadOnlyDictionary<Guid, ProductAvailabilityFacts>> ReadAsync(IReadOnlyCollection<Guid> products,
+            CancellationToken ct) =>
+            Task.FromException<IReadOnlyDictionary<Guid, ProductAvailabilityFacts>>(error);
     }
 }
