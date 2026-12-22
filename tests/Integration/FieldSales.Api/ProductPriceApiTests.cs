@@ -182,6 +182,66 @@ public sealed class ProductPriceApiTests(ProductApiFixture fixture) : IClassFixt
     }
 
     [Fact]
+    public async Task Should_ValidateBasePriceOnCreate_When_BasePriceIsMissingOrInvalid()
+    {
+        await _app.SeedAsync(new DateOnly(2026, 9, 1));
+        Guid categoryId;
+        await using (AsyncServiceScope scope = _app.Api.Services.CreateAsyncScope())
+            categoryId = await scope.ServiceProvider.GetRequiredService<CatalogueDbContext>().Categories
+                .Select(category => category.Id).FirstAsync();
+
+        using HttpClient client = _app.CreateClient();
+        using HttpResponseMessage missingPrice = await client.PostAsJsonAsync("/catalogue/products",
+            new CreateProductRequest("NEW-01", "New Product", categoryId, "Each", null));
+        Assert.Equal(HttpStatusCode.BadRequest, missingPrice.StatusCode);
+        Assert.Contains("Enter a base price.", await missingPrice.Content.ReadAsStringAsync());
+
+        foreach (decimal invalidPrice in new[] { -1m, 12.501m, ProductBasePrice.MaximumAmount + 0.01m })
+        {
+            using HttpResponseMessage invalid = await client.PostAsJsonAsync("/catalogue/products",
+                new CreateProductRequest("NEW-02", "New Product", categoryId, "Each", invalidPrice));
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            Assert.Contains(ProductBasePrice.InvalidAmountMessage, await invalid.Content.ReadAsStringAsync());
+        }
+    }
+
+    [Fact]
+    public async Task Should_ReturnConflict_When_UnitOrQuantityBreaksChangeConcurrently()
+    {
+        Guid unitProductId = await _app.SeedAsync(new DateOnly(2026, 9, 1));
+        using HttpClient client = _app.CreateClient();
+
+        _app.BeforeSave.Once((context, cancellationToken) => context.Database.ExecuteSqlInterpolatedAsync(
+            $"DELETE FROM Products WHERE Id = {unitProductId}", cancellationToken));
+        using HttpResponseMessage unitConflict = await client.PutAsJsonAsync($"/catalogue/products/{unitProductId}/unit",
+            new SetProductUnitRequest("kg", 0.5m, 1m));
+        Assert.Equal(HttpStatusCode.Conflict, unitConflict.StatusCode);
+        ProductSaveError unitError = (await unitConflict.Content.ReadFromJsonAsync<ProductSaveError>())!;
+        Assert.Equal(string.Empty, unitError.Field);
+        Assert.Equal("This product changed while you were saving. Reload it and try again.", unitError.Error);
+
+        Guid breaksProductId = await _app.SeedAsync(new DateOnly(2026, 9, 1));
+        using HttpResponseMessage nullBreaks = await client.PutAsJsonAsync($"/catalogue/products/{breaksProductId}/quantity-breaks",
+            new { Breaks = (object[]?)null });
+        Assert.Equal(HttpStatusCode.BadRequest, nullBreaks.StatusCode);
+        Assert.Contains("Send the product's breaks.", await nullBreaks.Content.ReadAsStringAsync());
+
+        using HttpResponseMessage nullBreaksMissing = await client.PutAsJsonAsync($"/catalogue/products/{Guid.NewGuid()}/quantity-breaks",
+            new { Breaks = (object[]?)null });
+        Assert.Equal(HttpStatusCode.NotFound, nullBreaksMissing.StatusCode);
+
+        _app.BeforeSave.Once((context, cancellationToken) => context.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT INTO ProductQuantityBreaks (ProductId, FromQuantity, Price) VALUES ({breaksProductId}, {10m}, {11.00m})",
+            cancellationToken));
+        using HttpResponseMessage breaksConflict = await client.PutAsJsonAsync($"/catalogue/products/{breaksProductId}/quantity-breaks",
+            new SetProductQuantityBreaksRequest([new QuantityBreakRequestItem(10m, 10.50m)]));
+        Assert.Equal(HttpStatusCode.Conflict, breaksConflict.StatusCode);
+        ProductSaveError breaksError = (await breaksConflict.Content.ReadFromJsonAsync<ProductSaveError>())!;
+        Assert.Equal(string.Empty, breaksError.Field);
+        Assert.Equal("These breaks changed while you were saving. Reload them and try again.", breaksError.Error);
+    }
+
+    [Fact]
     public async Task Should_DenyPriceWrite_When_RoleIsMissingOrTokenExpires()
     {
         Guid id = await _app.SeedAsync(new DateOnly(2026, 9, 1));
