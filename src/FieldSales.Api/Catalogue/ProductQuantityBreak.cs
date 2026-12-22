@@ -22,11 +22,6 @@ public sealed class ProductQuantityBreak
 
     internal void Reprice(decimal price) => Price = price;
 
-    /// <summary>Whether a break at a smaller quantity is cheaper, so this one never applies: the engine gives a line the lowest-priced
-    /// break it reaches (WI-062 D4). Equal prices don't count.</summary>
-    public bool IsAboveCheaperBreak(IEnumerable<ProductQuantityBreak> breaks) =>
-        breaks.Any(other => other.FromQuantity < FromQuantity && other.Price < Price);
-
     /// <summary>Whether this break is above <paramref name="basePrice"/> (today's), so the base price always beats it (WI-062 D4).
     /// False when there is no base price to compare with, or when the two are equal.</summary>
     public bool IsAboveBase(decimal? basePrice) => basePrice is decimal price && Price > price;
