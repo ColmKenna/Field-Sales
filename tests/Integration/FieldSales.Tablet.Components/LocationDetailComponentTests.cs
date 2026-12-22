@@ -33,6 +33,7 @@ public sealed class LocationDetailComponentTests
         Assert.Equal(new[] { "Record Call", "New Order" }, screen.Renderer.Buttons(screen.Id));
         Assert.Equal(2, screen.Renderer.AttributeValues(screen.Id, "class").Count(value => value == "primary"));
         Assert.Contains("shop-actions", screen.Renderer.AttributeValues(screen.Id, "class"));
+        Assert.Contains("<div class=\"shop-actions\" role=\"group\" aria-label=\"Start work at this shop\">", screen.Renderer.Markup(screen.Id));
     }
 
     [Fact]

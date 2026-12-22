@@ -1,6 +1,7 @@
 @page "/locations/search"
 @inherits OfflineCataloguePage
 @using System.Diagnostics
+@using FieldSales.Tablet.Components.Shared
 @using Microsoft.AspNetCore.Components.Web.Virtualization
 @using Microsoft.JSInterop
 @inject IJSRuntime JS
@@ -14,10 +15,10 @@
         <input id="shop-query" type="search" value="@query" @oninput="SearchAsync" disabled="@(!Ready)" autocomplete="off" />
         <button class="secondary" @onclick="ClearQuery" disabled="@(!Ready || query.Length == 0)">Clear</button>
     </div>
-    @if (!Ready) { <p role="status">Opening shops…</p> }
-    else if (!string.IsNullOrWhiteSpace(query))
-    {
-        <div role="status" aria-live="polite">
+    <LiveStatusRegion>
+        @if (!Ready) { <p>Opening shops…</p> }
+        else if (!string.IsNullOrWhiteSpace(query))
+        {
             @if (searching) { <p>Searching…</p> }
             else if (results.Count == 0)
             {
@@ -25,7 +26,10 @@
                 <p>Only locations assigned to you can be searched on the tablet.</p>
             }
             else { <p>@results.Count matching shops</p> }
-        </div>
+        }
+    </LiveStatusRegion>
+    @if (Ready && !string.IsNullOrWhiteSpace(query))
+    {
         <div class="search-results" role="list" @key="revision">
             <Virtualize TItem="HomeLocation" Items="results" ItemSize="80" OverscanCount="4">
                 <ItemContent Context="location">

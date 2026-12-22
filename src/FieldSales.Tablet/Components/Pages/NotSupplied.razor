@@ -1,6 +1,10 @@
 @page "/not-supplied"
 @inherits OfflineCataloguePage
 @using FieldSales.Ordering.Contracts
+@using FieldSales.Tablet.Components.Shared
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.JSInterop
+@inject IServiceProvider Services
 <PageTitle>Not supplied · Field Sales</PageTitle>
 
 @* T-8.5.1 (REP-US-003 S9, S12, S13; uxdocs T2.5, T2.6): the orders with lines the rep hasn't told the shop about, opened from Home's
@@ -8,7 +12,8 @@
    the rep leaves the list (WI-081 D9). A refresh after the app resumes reads the list again without them. *@
 <section class="not-supplied">
     <nav class="shop-back" aria-label="Not supplied navigation"><a href="/home">Home</a></nav>
-    <h1>@(Ready && problem is null ? $"Not supplied ({cards.Count(card => card.Told is null)})" : "Not supplied")</h1>
+    <h1 id="@HeadingId" tabindex="-1">@(Ready && problem is null ? $"Not supplied ({cards.Count(card => card.Told is null)})" : "Not supplied")</h1>
+    <LiveStatusRegion VisuallyHidden="true">@statusAnnouncement</LiveStatusRegion>
     @if (!Ready) { <p role="status">Opening the list…</p> }
     else if (problem is not null) { <p class="problem" role="alert">@problem</p> }
     else if (cards.Count == 0) { <p>Every shop has been told about the lines that couldn't be supplied.</p> }
@@ -18,8 +23,8 @@
         @foreach (Card card in cards)
         {
             <article class="@(card.Told is null ? "not-supplied-order" : "not-supplied-order is-told")" @key="card.Order.OrderId"
-                     data-order="@card.Order.OrderId">
-                <h2>
+                     aria-labelledby="@CardHeadingId(card)" data-order="@card.Order.OrderId">
+                <h2 id="@CardHeadingId(card)">
                     @if (card.Order.Href is { } href) { <a href="@href">@card.Order.Title</a> }
                     else { @card.Order.Title }
                 </h2>
@@ -32,12 +37,14 @@
                 <div class="not-supplied-actions">
                     @if (card.Told is { } told)
                     {
-                        <span role="status">@Tablet.ToldText(told)</span>
-                        <button type="button" class="secondary" disabled="@changing" @onclick="() => UndoAsync(card)">Undo</button>
+                        <span>@Tablet.ToldText(told)</span>
+                        <button type="button" id="@UndoButtonId(card)" class="secondary" aria-label="@($"Undo told them for {card.Order.Title}")"
+                                disabled="@changing" @onclick="() => UndoAsync(card)">Undo</button>
                     }
                     else
                     {
-                        <button type="button" class="primary" disabled="@changing" @onclick="() => TellAsync(card)">Told them</button>
+                        <button type="button" id="@TellButtonId(card)" class="primary" aria-label="@($"Told them for {card.Order.Title}")"
+                                disabled="@changing" @onclick="() => TellAsync(card)">Told them</button>
                     }
                 </div>
             </article>
@@ -46,12 +53,21 @@
 </section>
 
 @code {
+    private const string HeadingId = "not-supplied-heading";
     private const string NotSaved = "That couldn't be saved. Try again.";
     private List<Card> cards = [];
     private string? rep;
     private string? problem;
     private string? actionProblem;
+    private string? statusAnnouncement;
+    private string? focusAfterRender;
+    private string? focusFallbackAfterRender;
     private bool changing;
+
+    private static string CardHeadingId(Card card) => $"not-supplied-order-{card.Order.OrderId:N}";
+    private static string TellButtonId(Card card) => $"not-supplied-tell-{card.Order.OrderId:N}";
+    private static string UndoButtonId(Card card) => $"not-supplied-undo-{card.Order.OrderId:N}";
+    private static string ActionButtonId(Card card) => card.Told is null ? TellButtonId(card) : UndoButtonId(card);
 
     private sealed class Card(NotSuppliedOrder order)
     {
@@ -59,7 +75,22 @@
         public TabletTold? Told { get; set; }
     }
 
-    protected override void Clear() { cards = []; rep = null; problem = null; actionProblem = null; }
+    protected override void Clear()
+    {
+        cards = []; rep = null; problem = null; actionProblem = null; statusAnnouncement = null;
+        focusAfterRender = null; focusFallbackAfterRender = null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusAfterRender is not { } target) return;
+        string? fallback = focusFallbackAfterRender;
+        focusAfterRender = null;
+        focusFallbackAfterRender = null;
+        if (Services.GetService<IJSRuntime>() is not { } js) return;
+        if (fallback is null) await js.InvokeVoidAsync("tabletFocus.to", target);
+        else await js.InvokeVoidAsync("tabletFocus.to", target, fallback);
+    }
 
     protected override async Task ReadAsync(string repSubject, Func<bool> isCurrent)
     {
@@ -82,15 +113,42 @@
         TabletTold? told = null;
         if (!await SaveAsync(repSubject => told = Tablet.TellShop(repSubject, card.Order.OrderId))) return;
         // Nothing left to tell means a Call at the shop has just told them, so the order no longer belongs in the list.
-        if (told is null) cards.Remove(card);
-        else card.Told = told;
+        if (told is null)
+        {
+            int index = cards.IndexOf(card);
+            if (index >= 0) cards.RemoveAt(index);
+            if (index >= 0 && index < cards.Count)
+            {
+                focusAfterRender = ActionButtonId(cards[index]);
+                focusFallbackAfterRender = HeadingId;
+            }
+            else
+            {
+                focusAfterRender = HeadingId;
+                focusFallbackAfterRender = null;
+            }
+            statusAnnouncement = "Already told. Removed from the list.";
+        }
+        else
+        {
+            card.Told = told;
+            focusAfterRender = UndoButtonId(card);
+            focusFallbackAfterRender = HeadingId;
+            statusAnnouncement = $"{Tablet.ToldText(told)} for {card.Order.Title}.";
+        }
     }
 
     private async Task UndoAsync(Card card)
     {
         if (card.Told is not { } told) return;
         bool undone = false;
-        if (await SaveAsync(repSubject => undone = Tablet.UndoTold(repSubject, told)) && undone) card.Told = null;
+        if (await SaveAsync(repSubject => undone = Tablet.UndoTold(repSubject, told)) && undone)
+        {
+            card.Told = null;
+            focusAfterRender = TellButtonId(card);
+            focusFallbackAfterRender = HeadingId;
+            statusAnnouncement = $"Undone for {card.Order.Title}.";
+        }
     }
 
     // Storage runs off the render thread; the cards change only after it returns.

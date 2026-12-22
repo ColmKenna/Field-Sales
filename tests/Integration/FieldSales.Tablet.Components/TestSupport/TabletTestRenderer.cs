@@ -26,6 +26,8 @@ internal sealed class DialogJsRuntime : IJSRuntime
     public List<string> Calls { get; } = [];
     /// <summary>The element ids tablet-focus.js was asked to focus, in order.</summary>
     public List<string> Focused { get; } = [];
+    /// <summary>Each tabletFocus.to(target, fallback) call in order.</summary>
+    public List<(string Target, string? Fallback)> FocusCalls { get; } = [];
     public bool IsOpen => open.Count > 0;
     public IReadOnlyCollection<string> OpenIds => open;
 
@@ -35,9 +37,14 @@ internal sealed class DialogJsRuntime : IJSRuntime
     {
         Calls.Add(identifier);
         string id = args?.FirstOrDefault()?.ToString() ?? "";
+        string? fallback = args is { Length: > 1 } ? args[1]?.ToString() : null;
         if (identifier == "tabletDialog.open") open.Add(id);
         else if (identifier == "tabletDialog.close") open.Remove(id);
-        else if (identifier == "tabletFocus.to") Focused.Add(id);
+        else if (identifier == "tabletFocus.to")
+        {
+            Focused.Add(id);
+            FocusCalls.Add((id, fallback));
+        }
         return ValueTask.FromResult(default(TValue)!);
     }
 }

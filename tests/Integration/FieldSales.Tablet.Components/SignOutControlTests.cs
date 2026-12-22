@@ -124,7 +124,9 @@ public sealed class SignOutControlTests
     {
         await using var screen = new Screen { Read = () => throw new IOException("Test read failure") };
         await screen.Open();
+        Assert.Contains("<div role=\"alert\" aria-live=\"assertive\" aria-atomic=\"true\"></div>", screen.Renderer.Markup(screen.Id));
         await screen.Click("Sign out");
+        Assert.Contains("<div class=\"problem\" role=\"alert\" aria-live=\"assertive\" aria-atomic=\"true\">Couldn't sign out. Your saved work stays on this tablet. Try again.</div>", screen.Renderer.Markup(screen.Id));
         Assert.Contains("Couldn't sign out.", screen.Renderer.Text(screen.Id));
         Assert.Equal(0, screen.SignOuts);
         Assert.Empty(screen.JS.Calls);

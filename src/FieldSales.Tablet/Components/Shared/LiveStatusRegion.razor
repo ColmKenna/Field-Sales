@@ -4,20 +4,24 @@
    Keep this component mounted in the DOM and update its child content so TalkBack and WebView announce changes without shifting focus. *@
 @if (Inline)
 {
-    <span id="@Id" class="@Class" role="@Role" aria-live="@Politeness" aria-atomic="true">@ChildContent</span>
+    <span id="@Id" class="@ResolvedClass" role="@Role" aria-live="@Politeness" aria-atomic="true">@ChildContent</span>
 }
 else
 {
-    <div id="@Id" class="@Class" role="@Role" aria-live="@Politeness" aria-atomic="true">@ChildContent</div>
+    <div id="@Id" class="@ResolvedClass" role="@Role" aria-live="@Politeness" aria-atomic="true">@ChildContent</div>
 }
 
 @code {
     [Parameter] public bool Alert { get; set; }
     [Parameter] public bool Inline { get; set; }
+    [Parameter] public bool VisuallyHidden { get; set; }
     [Parameter] public string? Id { get; set; }
     [Parameter] public string? Class { get; set; }
     [Parameter] public RenderFragment? ChildContent { get; set; }
 
     private string Role => Alert ? "alert" : "status";
     private string Politeness => Alert ? "assertive" : "polite";
+    private string? ResolvedClass => VisuallyHidden
+        ? (string.IsNullOrWhiteSpace(Class) ? "sr-only" : $"{Class} sr-only")
+        : Class;
 }

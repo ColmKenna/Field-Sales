@@ -33,7 +33,7 @@
         </header>
         @if (detail.IsAssigned)
         {
-            <div class="shop-actions" aria-label="Start work at this shop">
+            <div class="shop-actions" role="group" aria-label="Start work at this shop">
                 <button class="primary" @onclick="RecordCall">Record Call</button>
                 <button class="primary" @onclick="NewOrder">New Order</button>
             </div>

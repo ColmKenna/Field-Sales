@@ -6,10 +6,7 @@
 @inject ILogger<SignOutControl> Logger
 
 <button class="secondary sign-out-trigger" disabled="@busy" @ref="trigger" @onclick="BeginAsync">Sign out</button>
-@if (problem is not null)
-{
-    <p class="problem" role="status">@problem</p>
-}
+<LiveStatusRegion Alert="true" Class="@(problem is null ? null : "problem")">@problem</LiveStatusRegion>
 @if (summary is not null)
 {
     <TabletDialog Class="sign-out-warning" LabelledBy="@titleId" DescribedBy="@descriptionId" ReturnFocus="trigger" @ref="dialog">

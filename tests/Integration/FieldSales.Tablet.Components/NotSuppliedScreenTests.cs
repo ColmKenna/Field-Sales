@@ -2,6 +2,7 @@ using FieldSales.Tablet.Core;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.JSInterop;
 using NotSuppliedPage = FieldSales.Tablet.Components.Pages.NotSupplied;
 
 namespace FieldSales.Tablet.Components.Tests;
@@ -95,11 +96,63 @@ public sealed class NotSuppliedScreenTests
         Assert.Empty(screen.Renderer.Buttons(screen.Id));
     }
 
+    [Fact]
+    public async Task Should_LabelCardsAndButtonsAnnounceStatusAndRestoreFocus_When_ToldAndUndone()
+    {
+        await using Screen screen = await Screen.OpenAsync(CareysOrder, QuinnsOrder);
+        string initialMarkup = screen.Renderer.Markup(screen.Id);
+
+        Assert.Contains("<h1 id=\"not-supplied-heading\" tabindex=\"-1\">Not supplied (2)</h1>", initialMarkup);
+        Assert.Contains("<div class=\"sr-only\" role=\"status\" aria-live=\"polite\" aria-atomic=\"true\"></div>", initialMarkup);
+        Assert.Contains($"aria-labelledby=\"not-supplied-order-{CareysOrder.OrderId:N}\"", initialMarkup);
+        Assert.Contains($"<h2 id=\"not-supplied-order-{CareysOrder.OrderId:N}\">", initialMarkup);
+        Assert.Contains($"aria-labelledby=\"not-supplied-order-{QuinnsOrder.OrderId:N}\"", initialMarkup);
+        Assert.Contains($"<h2 id=\"not-supplied-order-{QuinnsOrder.OrderId:N}\">", initialMarkup);
+        Assert.Contains($"Told them for {CareysOrder.Title}", screen.Renderer.AttributeValues(screen.Id, "aria-label"));
+        Assert.Contains($"Told them for {QuinnsOrder.Title}", screen.Renderer.AttributeValues(screen.Id, "aria-label"));
+
+        await screen.Click("Told them", occurrence: 1);
+
+        string toldMarkup = screen.Renderer.Markup(screen.Id);
+        Assert.Contains($"Undo told them for {QuinnsOrder.Title}", screen.Renderer.AttributeValues(screen.Id, "aria-label"));
+        Assert.Contains($"<div class=\"sr-only\" role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">Told 14:20 for {QuinnsOrder.Title}.</div>", toldMarkup);
+        Assert.Equal([($"not-supplied-undo-{QuinnsOrder.OrderId:N}", "not-supplied-heading")], screen.JS.FocusCalls);
+
+        await screen.Click("Undo");
+
+        string undoneMarkup = screen.Renderer.Markup(screen.Id);
+        Assert.Contains($"<div class=\"sr-only\" role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">Undone for {QuinnsOrder.Title}.</div>", undoneMarkup);
+        Assert.Equal([
+            ($"not-supplied-undo-{QuinnsOrder.OrderId:N}", "not-supplied-heading"),
+            ($"not-supplied-tell-{QuinnsOrder.OrderId:N}", "not-supplied-heading")
+        ], screen.JS.FocusCalls);
+    }
+
+    [Fact]
+    public async Task Should_MoveFocusToNextCardOrHeading_When_ACardIsRemovedAfterTold()
+    {
+        await using Screen screen = await Screen.OpenAsync(CareysOrder, QuinnsOrder);
+        screen.Tablet.Tell = (_, _) => null;
+
+        // Removing the first card focuses the next card's action button with heading fallback.
+        await screen.Click("Told them", occurrence: 0);
+        Assert.Equal([($"not-supplied-tell-{QuinnsOrder.OrderId:N}", "not-supplied-heading")], screen.JS.FocusCalls);
+        Assert.Contains("<div class=\"sr-only\" role=\"status\" aria-live=\"polite\" aria-atomic=\"true\">Already told. Removed from the list.</div>", screen.Renderer.Markup(screen.Id));
+
+        // Removing the last remaining card falls back to the page heading.
+        await screen.Click("Told them", occurrence: 0);
+        Assert.Equal([
+            ($"not-supplied-tell-{QuinnsOrder.OrderId:N}", "not-supplied-heading"),
+            ("not-supplied-heading", null)
+        ], screen.JS.FocusCalls);
+    }
+
     private sealed class Screen : IAsyncDisposable
     {
         private readonly ServiceProvider services;
         public TabletApp Tablet { get; }
         public TabletTestNavigation Navigation { get; } = new("http://localhost/not-supplied");
+        public DialogJsRuntime JS { get; } = new();
         public TabletTestRenderer Renderer { get; }
         public int Id { get; }
 
@@ -107,7 +160,7 @@ public sealed class NotSuppliedScreenTests
         {
             Tablet = tablet;
             services = new ServiceCollection().AddLogging().AddSingleton(Tablet)
-                .AddSingleton<NavigationManager>(Navigation).BuildServiceProvider();
+                .AddSingleton<NavigationManager>(Navigation).AddSingleton<IJSRuntime>(JS).BuildServiceProvider();
             Renderer = new(services, services.GetRequiredService<ILoggerFactory>());
             Id = Renderer.Attach(typeof(NotSuppliedPage));
         }

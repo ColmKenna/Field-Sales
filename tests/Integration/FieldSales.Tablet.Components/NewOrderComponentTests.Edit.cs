@@ -175,4 +175,60 @@ public sealed partial class NewOrderComponentTests
         Assert.DoesNotContain("product-search", screen.Renderer.AttributeValues(screen.Id, "id"));
         Assert.DoesNotContain("Change Cold & Flu Relief 16s", screen.Renderer.AttributeValues(screen.Id, "aria-label"));
     }
+
+    [Fact]
+    public async Task Should_MoveFocusIntoChangeLineAndRestoreToChangeButton_When_EditingIsCanceledOrSaved()
+    {
+        SavedOrder saved = new(OrderState.InProgress, LineFor(ColdFlu, 24m));
+        Guid lineId = saved.Order.Lines[0].Id;
+        await using Screen screen = await saved.OpenAsync();
+
+        string initialMarkup = screen.Renderer.Markup(screen.Id);
+        Assert.Contains("<h2 id=\"order-lines-heading\" tabindex=\"-1\">On this order</h2>", initialMarkup);
+        Assert.Contains($"id=\"line-change-{lineId:N}\"", initialMarkup);
+
+        await screen.ClickLabelled("Change Cold & Flu Relief 16s");
+        Assert.Equal([("edit-quantity", null)], screen.JS.FocusCalls);
+
+        await screen.Click("Cancel");
+        Assert.Equal([
+            ("edit-quantity", null),
+            ($"line-change-{lineId:N}", "order-lines-heading")
+        ], screen.JS.FocusCalls);
+
+        await screen.ClickLabelled("Change Cold & Flu Relief 16s");
+        await screen.Type("edit-quantity", "36");
+        await screen.Click("Save");
+        await screen.Until(() => screen.Renderer.Text(screen.Id).Contains("1 line · €108.00"));
+
+        Assert.Equal([
+            ("edit-quantity", null),
+            ($"line-change-{lineId:N}", "order-lines-heading"),
+            ("edit-quantity", null),
+            ($"line-change-{lineId:N}", "order-lines-heading")
+        ], screen.JS.FocusCalls);
+    }
+
+    [Fact]
+    public async Task Should_MoveFocusToLineQuantityAndRestoreToPadAddOrSearch_When_AddingAProduct()
+    {
+        (Screen screen, ProductSearchResult[] products, FakeOrders orders) = await OpenPad();
+        await using Screen disposed = screen;
+        ProductSearchResult chosen = products[0];
+
+        await Expand(screen, "Health", "Health > Skincare", Suncare);
+        Assert.Contains($"id=\"pad-add-{chosen.Id:N}\"", screen.Renderer.Markup(screen.Id));
+
+        await screen.ClickLabelled($"Add {chosen.Name}");
+        Assert.Equal([("line-quantity", null)], screen.JS.FocusCalls);
+
+        await screen.Type("line-quantity", "12");
+        await screen.Click("Add to order");
+        await screen.Until(() => orders.Calls.Count == 1);
+
+        Assert.Equal([
+            ("line-quantity", null),
+            ($"pad-add-{chosen.Id:N}", "product-search")
+        ], screen.JS.FocusCalls);
+    }
 }

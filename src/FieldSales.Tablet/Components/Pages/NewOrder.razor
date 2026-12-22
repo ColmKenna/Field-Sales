@@ -98,7 +98,7 @@
             <PriceSheet @key="explained.Id" Line="explained" OnClose="() => priceSheet = null" />
         }
         <section class="order-lines" aria-labelledby="order-lines-heading">
-            <h2 id="order-lines-heading">On this order</h2>
+            <h2 id="@OrderLinesHeadingId" tabindex="-1">On this order</h2>
             @if (order is null || order.Lines.Count == 0) { <p>No products yet.</p> }
             else
             {
@@ -145,7 +145,7 @@
                                     <p class="break-prompt">@prompt</p>
                                 }
                                 <div class="line-actions">
-                                    <button type="button" class="secondary" aria-label="@($"Change {line.ProductName}")" disabled="@busy"
+                                    <button type="button" id="@LineChangeButtonId(line.Id)" class="secondary" aria-label="@($"Change {line.ProductName}")" disabled="@busy"
                                             @onclick="() => StartChange(line)">Change</button>
                                     <button type="button" class="secondary" aria-label="@($"Remove {line.ProductName}")" disabled="@busy"
                                             @onclick="() => RemoveAsync(line)">Remove</button>
@@ -186,7 +186,14 @@
 </section>
 
 @code {
-    private const string EditQuantityId = "edit-quantity", LineQuantityId = "line-quantity", FlagNoteId = "flag-note";
+    private const string EditQuantityId = "edit-quantity", LineQuantityId = "line-quantity", FlagNoteId = "flag-note",
+        OrderLinesHeadingId = "order-lines-heading", ProductSearchId = "product-search";
+
+    private static string LineChangeButtonId(Guid lineId) => $"line-change-{lineId:N}";
+    private static string PadAddButtonId(Guid productId) => $"pad-add-{productId:N}";
+
+    private string? focusAfterRender;
+    private string? focusFallbackAfterRender;
 
     [Parameter] public Guid LocationId { get; set; }
     /// <summary>A saved order to open (T-5.2.1). Absent on the New Order route.</summary>
@@ -392,7 +399,7 @@
         </div>
         <div class="pad-product-quantity">
             @if (OnOrder(product.Id) is decimal quantity) { <span class="pad-on-order">@Quantity(quantity, product.Unit) on order</span> }
-            <button type="button" class="secondary pad-add" aria-label="@($"Add {product.Name}")" disabled="@(product.Price is null || !product.Availability.IsOrderable)"
+            <button type="button" id="@PadAddButtonId(product.Id)" class="secondary pad-add" aria-label="@($"Add {product.Name}")" disabled="@(product.Price is null || !product.Availability.IsOrderable)"
                     @onclick="() => Select(product)">Add</button>
         </div>
         @if (selected?.Id == product.Id) { @AddLine }
@@ -495,7 +502,8 @@
         rep = null; detail = null; index = null; lineProducts = null; prices = LocationPrices.None; order = null; problem = null;
         readStanding = OrderStanding.New; sentUtc = null;
         sentSummary = null; sentRemovals = null; visitTold = null;
-        savedCall = null; carried = null; orderedQuantities = NoQuantities; ResetEntry();
+        savedCall = null; carried = null; orderedQuantities = NoQuantities;
+        focusAfterRender = null; focusFallbackAfterRender = null; ResetEntry();
     }
 
     private IReadOnlyList<AccessibleTabList.Tab> OrderTabs => [new("order-tab-pad", "Order pad"), new("order-tab-low", $"Low ({Low.Outstanding})")];
@@ -712,9 +720,21 @@
     // Device evidence for "search within 1 second": the time to the painted results, read in the WebView (no query text is logged).
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        IJSRuntime? js = Services.GetService<IJSRuntime>();
+        if (focusAfterRender is { } target)
+        {
+            string? fallback = focusFallbackAfterRender;
+            focusAfterRender = null;
+            focusFallbackAfterRender = null;
+            if (js is not null)
+            {
+                if (fallback is null) await js.InvokeVoidAsync("tabletFocus.to", target);
+                else await js.InvokeVoidAsync("tabletFocus.to", target, fallback);
+            }
+        }
         if (searchStarted is not long started) return;
         searchStarted = null;
-        if (Services.GetService<IJSRuntime>() is not { } js) return;
+        if (js is null) return;
         int current = revision, matches = results.Results.Count, total = results.Total;
         try
         {
@@ -729,6 +749,8 @@
     {
         if (!product.Availability.IsOrderable) return;
         selected = product; quantityText = ""; addError = null;
+        focusAfterRender = LineQuantityId;
+        focusFallbackAfterRender = null;
     }
 
     private void QuantityChanged(ChangeEventArgs args) { quantityText = args.Value?.ToString() ?? ""; addError = null; }
@@ -793,7 +815,13 @@
         {
             OrderResult result = await Task.Run(() => Add(repSubject, id, shop, product.Id, quantity, call));
             if (version != Tablet.SessionVersion || orderShop != shop) return;
-            if (result.Succeeded) { Added(result.Order); ResetEntry(); }
+            if (result.Succeeded)
+            {
+                Added(result.Order);
+                ResetEntry();
+                focusAfterRender = PadAddButtonId(product.Id);
+                focusFallbackAfterRender = ProductSearchId;
+            }
             else addError = result.Error;
         }
         catch (Exception error) when (error is InvalidDataException or IOException or Microsoft.Data.Sqlite.SqliteException)
@@ -832,9 +860,20 @@
     {
         if (busy || !CanChangeLines) return;
         editingLine = line.Id; editText = Number(line.Quantity, line.Unit); lineError = null; readyError = null;
+        focusAfterRender = EditQuantityId;
+        focusFallbackAfterRender = null;
     }
 
-    private void CancelChange() { editingLine = null; lineError = null; }
+    private void CancelChange()
+    {
+        Guid? closing = editingLine;
+        editingLine = null; lineError = null;
+        if (closing is Guid lineId)
+        {
+            focusAfterRender = LineChangeButtonId(lineId);
+            focusFallbackAfterRender = OrderLinesHeadingId;
+        }
+    }
 
     private void EditChanged(ChangeEventArgs args) { editText = args.Value?.ToString() ?? ""; lineError = null; }
 
@@ -862,7 +901,12 @@
     {
         decimal quantity = ParseQuantity(editText);
         if (await ActAsync((repSubject, id) => Tablet.ChangeOrderLine(repSubject, id, line.Id, quantity)) is not { } result) return;
-        if (result.Succeeded || Standing != OrderStanding.InProgress) editingLine = null;
+        if (result.Succeeded || Standing != OrderStanding.InProgress)
+        {
+            editingLine = null;
+            focusAfterRender = LineChangeButtonId(line.Id);
+            focusFallbackAfterRender = OrderLinesHeadingId;
+        }
         if (!result.Succeeded) { if (editingLine is null) readyError = result.Error; else lineError = result.Error; }
     }
 
