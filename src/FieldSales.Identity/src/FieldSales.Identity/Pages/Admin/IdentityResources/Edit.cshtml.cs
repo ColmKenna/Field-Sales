@@ -1,7 +1,6 @@
 using FieldSales.Identity.Pages.Shared;
 using FieldSales.Identity.Services.IdentityResources;
 using FieldSales.Identity.Services.Scopes;
-using FieldSales.Identity.Services.Validation;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 
@@ -14,6 +13,8 @@ public sealed class EditModel(IIdentityResourceEditorService editorService) : Pa
     [FromQuery] public string Name { get; set; } = string.Empty;
 
     [BindProperty] public ScopeBasicsInputModel Input { get; set; } = new();
+
+    public string? ClaimType { get; set; }
 
     public IdentityResourceEditorModel Editor { get; private set; } = new()
     {
@@ -124,7 +125,7 @@ public sealed class EditModel(IIdentityResourceEditorService editorService) : Pa
         if (string.IsNullOrWhiteSpace(name)) return NotFound();
 
         IdentityResourceEditResult result = await editorService.AddClaimAsync(ScopeName.Create(name),
-            ClaimType.Create(claimType), cancellationToken);
+            Services.Validation.ClaimType.Create(claimType), cancellationToken);
         return await RenderOutcomeAsync(result, name, cancellationToken);
     }
 
@@ -134,7 +135,7 @@ public sealed class EditModel(IIdentityResourceEditorService editorService) : Pa
         if (string.IsNullOrWhiteSpace(name)) return NotFound();
 
         IdentityResourceEditResult result = await editorService.RemoveClaimAsync(ScopeName.Create(name),
-            ClaimType.Create(claimType), cancellationToken);
+            Services.Validation.ClaimType.Create(claimType), cancellationToken);
         return await RenderOutcomeAsync(result, name, cancellationToken);
     }
 
