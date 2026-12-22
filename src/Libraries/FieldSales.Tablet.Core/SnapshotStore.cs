@@ -18,6 +18,8 @@ public sealed record ExpectedSnapshot(string GzipSha256, string PlainSha256);
 public sealed class SnapshotHooks
 {
     public Action<string>? AtBoundary { get; init; }
+    internal Action<SqliteConnection>? OnConnectionOpened { get; init; }
+    internal Action<string, SqliteConnection>? AtConnectionBoundary { get; init; }
 }
 
 /// <summary>The rep's Morning Snapshots in SQLite generations (1C, from the spike's verified model).</summary>
@@ -30,8 +32,9 @@ public sealed class SnapshotHooks
 /// </remarks>
 public sealed partial class SnapshotStore
 {
-    /// <summary>Rows per staged import transaction. The staged rows are written with synchronous NORMAL: nothing reads a staged
-    /// generation, a crash can lose only its rows, and the next open retires it. Activation runs with FULL.</summary>
+    /// <summary>Row count at which the <c>"import"</c> test boundary fires. Staged rows are written in one transaction with
+    /// synchronous NORMAL: nothing reads a staged generation, a crash can lose only its rows, and the next open retires it.
+    /// Activation runs with FULL.</summary>
     internal const int BatchRows = 2000;
     internal const int PurgeBatchRows = 2000;
     internal const long MaximumPlainBytes = 1L << 30;
