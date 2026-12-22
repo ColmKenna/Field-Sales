@@ -25,17 +25,23 @@ public sealed class IndexModel(CatalogueApiClient catalogue, DirectoryApiClient 
     {
         if (IsTypeList)
         {
-            var type = await directory.TypeItemAsync(ListKey, id, HttpContext.RequestAborted);
+            var typeRead = directory.TypeItemAsync(ListKey, id, HttpContext.RequestAborted);
+            var listRead = directory.TypeListAsync(ListKey, ShowArchived, HttpContext.RequestAborted);
+            await Task.WhenAll(typeRead, listRead);
+            var type = await typeRead;
             if (!type.Success) return type.FailureResult();
             Confirmation = type.Value!;
             Action = ReferenceRetirementPolicy.Decide(Confirmation.IsArchived, Confirmation.Usage);
-            return await ShowAsync();
+            return await ShowAsync(typeListRead: listRead);
         }
-        var read = await catalogue.ReferenceItemAsync(ListKey, id, HttpContext.RequestAborted);
+        var itemRead = catalogue.ReferenceItemAsync(ListKey, id, HttpContext.RequestAborted);
+        var referenceListRead = catalogue.ReferenceListAsync(ListKey, ShowArchived, HttpContext.RequestAborted);
+        await Task.WhenAll(itemRead, referenceListRead);
+        var read = await itemRead;
         if (!read.Found) return read.FailureResult();
         Confirmation = read.Value!;
         Action = ReferenceRetirementPolicy.Decide(Confirmation.IsArchived, Confirmation.Usage);
-        return await ShowAsync();
+        return await ShowAsync(referenceListRead: referenceListRead);
     }
     public async Task<IActionResult> OnPostSaveAsync()
     {
@@ -68,17 +74,19 @@ public sealed class IndexModel(CatalogueApiClient catalogue, DirectoryApiClient 
         ModelState.AddModelError(field, result.FirstError ?? "This change could not be saved. Reload before continuing.");
         return await ShowAsync();
     }
-    private async Task<IActionResult> ShowAsync()
+    private async Task<IActionResult> ShowAsync(
+        Task<DirectoryResult<ReferenceListViewModel>>? typeListRead = null,
+        Task<CatalogueReadResult<ReferenceListViewModel>>? referenceListRead = null)
     {
         if (IsTypeList)
         {
-            var read = await directory.TypeListAsync(ListKey, ShowArchived, HttpContext.RequestAborted);
+            var read = await (typeListRead ?? directory.TypeListAsync(ListKey, ShowArchived, HttpContext.RequestAborted));
             if (!read.Success) return read.FailureResult();
             List = read.Value!;
         }
         else
         {
-            var read = await catalogue.ReferenceListAsync(ListKey, ShowArchived, HttpContext.RequestAborted);
+            var read = await (referenceListRead ?? catalogue.ReferenceListAsync(ListKey, ShowArchived, HttpContext.RequestAborted));
             if (!read.Found) return read.FailureResult();
             List = read.Value!;
         }

@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using FieldSales.Web.Catalogue;
 using FieldSales.Web.Coverage;
 using FieldSales.Web.Directory;
 using Microsoft.AspNetCore.Authentication;
@@ -49,6 +50,8 @@ internal sealed class StaffApiTestHost : IDisposable
     public DirectoryApiClient CreateDirectoryClient() => new(Http, HttpContextAccessor);
 
     public CoverageApiClient CreateCoverageClient() => new(Http, HttpContextAccessor);
+
+    public CatalogueApiClient CreateCatalogueClient() => new(Http, HttpContextAccessor);
 
     public void Dispose()
     {
