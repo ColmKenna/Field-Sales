@@ -34,6 +34,7 @@
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Shared/LiveStatusRegion.razor" Link="Shared/LiveStatusRegion.razor" />
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Shared/SentItemPanel.razor" Link="Shared/SentItemPanel.razor" />
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Pages/LocationDetail.razor" Link="LocationDetail.razor" />
+    <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Pages/LocationSearch.razor" Link="LocationSearch.razor" />
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Pages/NewOrder.razor" Link="NewOrder.razor" />
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Pages/Products.razor" Link="Products.razor" />
     <RazorComponent Include="../../../src/FieldSales.Tablet/Components/Pages/RecordCall.razor" Link="RecordCall.razor" />
