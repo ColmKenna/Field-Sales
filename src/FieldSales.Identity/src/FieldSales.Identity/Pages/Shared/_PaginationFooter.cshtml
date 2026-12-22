@@ -11,7 +11,7 @@
     <div class="pagination-controls">
         @if (!Model.HasPreviousPage)
         {
-            <span data-pagination="previous" class="pagination-btn disabled" aria-disabled="true" aria-label="Previous page">&lsaquo;</span>
+            <button type="button" data-pagination="previous" class="pagination-btn disabled" disabled aria-label="Previous page">&lsaquo;</button>
         }
         else
         {
@@ -20,7 +20,7 @@
         <span class="pagination-page">Page @Model.PageNumber of @Model.TotalPages</span>
         @if (!Model.HasNextPage)
         {
-            <span data-pagination="next" class="pagination-btn disabled" aria-disabled="true" aria-label="Next page">&rsaquo;</span>
+            <button type="button" data-pagination="next" class="pagination-btn disabled" disabled aria-label="Next page">&rsaquo;</button>
         }
         else
         {
