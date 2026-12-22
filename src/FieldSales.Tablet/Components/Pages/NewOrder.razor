@@ -140,7 +140,7 @@
                             @if (editingLine == line.Id) { @ChangeLine(line) }
                             else if (CanChangeLines && confirm is null)
                             {
-                                @if (FindProduct(line.ProductId) is { Availability.IsOrderable: true } product && prices.BreakPrompt(product, line.Quantity, line) is { } prompt)
+                                @if (BreakPromptFor(line.Id) is { } prompt)
                                 {
                                     <p class="break-prompt">@prompt</p>
                                 }
@@ -247,6 +247,25 @@
     private static readonly IReadOnlyDictionary<Guid, IReadOnlyList<OrderedQuantity>> NoQuantities =
         new Dictionary<Guid, IReadOnlyList<OrderedQuantity>>();
 
+    // Derived order render caches, rebuilt only when order, prices, index, or lineProducts changes.
+    private readonly Dictionary<Guid, decimal> lineQuantitiesByProduct = [];
+    private readonly Dictionary<Guid, string> breakPromptsByLine = [];
+    private bool orderDerivedCached;
+    private TabletOrder? cachedOrder;
+    private LocationPrices? cachedPrices;
+    private ProductSearchIndex? cachedIndex;
+    private SnapshotProductLookup? cachedLineProducts;
+
+    // Memoized LowList, reused across OrderTabs, LowTab, and LowRows until an input reference changes.
+    private bool lowCached;
+    private CallDraft? lowCachedDraft;
+    private TabletCall? lowCachedSavedCall;
+    private CarriedLow? lowCachedCarried;
+    private TabletOrder? lowCachedOrder;
+    private ProductSearchIndex? lowCachedIndex;
+    private Guid? lowCachedCallFor;
+    private LowList cachedLow = LowList.None;
+
     private string Heading => OrderId is null ? "New order" : "Order";
 
     /// <summary>T-5.1.6 (D5): the marker while the order can still be changed or reopened — In Progress or Ready to Send. Text
@@ -276,9 +295,36 @@
         ? Tablet.CallDrafts.ReadCall(rep, Tablet.SessionVersion, LocationId, call) : null;
 
     /// <summary>Each Low item's state, worked out from the Call, the order as it is now, and today's availability (D5, T-8.3.2).</summary>
-    private LowList Low => Draft is { } draft ? draft.Low(order, index)
-        : savedCall is { } call && call.Id == CallFor ? LowItems.Of(call.StockEntries ?? [], order, [], index)
-        : CallFor is null && carried is { } gaps ? LowItems.Carried(gaps, order, index) : LowList.None;
+    private LowList Low
+    {
+        get
+        {
+            Guid? callFor = CallFor;
+            CallDraft? draft = Draft;
+            if (lowCached
+                && ReferenceEquals(lowCachedDraft, draft)
+                && ReferenceEquals(lowCachedSavedCall, savedCall)
+                && ReferenceEquals(lowCachedCarried, carried)
+                && ReferenceEquals(lowCachedOrder, order)
+                && ReferenceEquals(lowCachedIndex, index)
+                && lowCachedCallFor == callFor)
+            {
+                return cachedLow;
+            }
+
+            lowCached = true;
+            lowCachedDraft = draft;
+            lowCachedSavedCall = savedCall;
+            lowCachedCarried = carried;
+            lowCachedOrder = order;
+            lowCachedIndex = index;
+            lowCachedCallFor = callFor;
+            cachedLow = draft is not null ? draft.Low(order, index)
+                : savedCall is { } call && call.Id == callFor ? LowItems.Of(call.StockEntries ?? [], order, [], index)
+                : callFor is null && carried is { } gaps ? LowItems.Carried(gaps, order, index) : LowList.None;
+            return cachedLow;
+        }
+    }
 
     private bool HasCall => Draft is not null || (savedCall is { } call && call.Id == CallFor);
 
@@ -495,7 +541,66 @@
         rep = null; detail = null; index = null; lineProducts = null; prices = LocationPrices.None; order = null; problem = null;
         readStanding = OrderStanding.New; sentUtc = null;
         sentSummary = null; sentRemovals = null; visitTold = null;
-        savedCall = null; carried = null; orderedQuantities = NoQuantities; ResetEntry();
+        savedCall = null; carried = null; orderedQuantities = NoQuantities;
+        ClearDerivedCaches();
+        ResetEntry();
+    }
+
+    private void ClearDerivedCaches()
+    {
+        orderDerivedCached = false;
+        cachedOrder = null;
+        cachedPrices = null;
+        cachedIndex = null;
+        cachedLineProducts = null;
+        lineQuantitiesByProduct.Clear();
+        breakPromptsByLine.Clear();
+
+        lowCached = false;
+        lowCachedDraft = null;
+        lowCachedSavedCall = null;
+        lowCachedCarried = null;
+        lowCachedOrder = null;
+        lowCachedIndex = null;
+        lowCachedCallFor = null;
+        cachedLow = LowList.None;
+    }
+
+    private void EnsureOrderDerived()
+    {
+        if (orderDerivedCached
+            && ReferenceEquals(cachedOrder, order)
+            && ReferenceEquals(cachedPrices, prices)
+            && ReferenceEquals(cachedIndex, index)
+            && ReferenceEquals(cachedLineProducts, lineProducts))
+        {
+            return;
+        }
+
+        orderDerivedCached = true;
+        cachedOrder = order;
+        cachedPrices = prices;
+        cachedIndex = index;
+        cachedLineProducts = lineProducts;
+        lineQuantitiesByProduct.Clear();
+        breakPromptsByLine.Clear();
+
+        if (order is null) return;
+        foreach (OrderLine line in order.Lines)
+        {
+            lineQuantitiesByProduct[line.ProductId] = lineQuantitiesByProduct.GetValueOrDefault(line.ProductId) + line.Quantity;
+            if (FindProduct(line.ProductId) is { Availability.IsOrderable: true } product
+                && prices.BreakPrompt(product, line.Quantity, line) is { } prompt)
+            {
+                breakPromptsByLine[line.Id] = prompt;
+            }
+        }
+    }
+
+    private string? BreakPromptFor(Guid lineId)
+    {
+        EnsureOrderDerived();
+        return breakPromptsByLine.GetValueOrDefault(lineId);
     }
 
     private IReadOnlyList<AccessibleTabList.Tab> OrderTabs => [new("order-tab-pad", "Order pad"), new("order-tab-low", $"Low ({Low.Outstanding})")];
@@ -565,8 +670,11 @@
 
     private void Toggle(Guid category) { if (!expanded.Remove(category)) expanded.Add(category); }
 
-    private decimal? OnOrder(Guid product) =>
-        order?.Lines.Where(line => line.ProductId == product).Select(line => line.Quantity).DefaultIfEmpty().Sum() is decimal sum and > 0 ? sum : null;
+    private decimal? OnOrder(Guid product)
+    {
+        EnsureOrderDerived();
+        return lineQuantitiesByProduct.TryGetValue(product, out decimal sum) && sum > 0 ? sum : null;
+    }
 
     private void ResetEntry()
     {

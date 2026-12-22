@@ -7,7 +7,10 @@ namespace FieldSales.Tablet.Components.Pages;
 
 public partial class Sync
 {
+    private static readonly UnsentSection[] Sections = Enum.GetValues<UnsentSection>();
+
     private IReadOnlyList<UnsentView>? items;
+    private (UnsentSection Section, UnsentView[] Entries)[] groupedItems = [];
     private UnsentView? reviewing;
     private UnsentView? deleting;
     private bool changing;
@@ -42,6 +45,24 @@ public partial class Sync
         reviewing = null; deleting = null;
         unsentVersion = version;
         (items, listProblem) = (list.Items, list.Problem);
+        groupedItems = GroupItems(list.Items);
+    }
+
+    private static (UnsentSection Section, UnsentView[] Entries)[] GroupItems(IReadOnlyList<UnsentView>? source)
+    {
+        if (source is null) return [];
+        List<UnsentView>[] buckets = new List<UnsentView>[Sections.Length];
+        for (int i = 0; i < Sections.Length; i++) buckets[i] = [];
+        for (int i = 0; i < source.Count; i++)
+        {
+            UnsentView view = source[i];
+            int index = Array.IndexOf(Sections, view.Section);
+            if (index >= 0) buckets[index].Add(view);
+        }
+        (UnsentSection, UnsentView[])[] result = new (UnsentSection, UnsentView[])[Sections.Length];
+        for (int i = 0; i < Sections.Length; i++)
+            result[i] = (Sections[i], buckets[i].Count == 0 ? [] : [.. buckets[i]]);
+        return result;
     }
 
     private const string SyncHeadingId = "sync-heading";

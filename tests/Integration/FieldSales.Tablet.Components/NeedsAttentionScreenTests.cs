@@ -47,7 +47,11 @@ public sealed partial class TabletSessionScreenTests
         await using Screen screen = new(typeof(Sync));
         UnsentView rejected = WaitingItem(), another = WaitingItem(UnsentKind.Call);
         UnsentView ready = rejected with { Item = rejected.Item with { Id = Guid.NewGuid(), Rejection = null } };
-        UnsentView building = ready with { Item = ready.Item with { Id = Guid.NewGuid(), Json = """{"state":"InProgress"}""" } };
+        UnsentView building = ready with
+        {
+            Item = ready.Item with { Id = Guid.NewGuid(), Json = """{"state":"InProgress"}""" },
+            Order = ready.Order! with { State = OrderState.InProgress }
+        };
         screen.Tablet.ReadViews = _ => [building, ready, rejected, another];
         screen.Tablet.ReadSummary = _ => new(4, 1, 1, 2);
 

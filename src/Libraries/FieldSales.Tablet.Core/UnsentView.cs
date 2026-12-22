@@ -9,31 +9,68 @@ public enum UnsentSection { NeedsAttention, ReadyToSend, InProgress, Other }
 /// <summary>The captured work T-01 can name and review, without exposing its raw JSON or server response.</summary>
 public sealed record UnsentView(UnsentItem Item, string LocationName, TabletOrder? Order, string? CallChannel)
 {
+    private readonly UnsentItem? cachedSectionItem;
+    private readonly TabletOrder? cachedSectionOrder;
+    private readonly UnsentSection cachedSection;
+
+    internal UnsentSection? PrecomputedSection
+    {
+        init
+        {
+            if (value is { } section)
+            {
+                cachedSectionItem = Item;
+                cachedSectionOrder = Order;
+                cachedSection = section;
+            }
+        }
+    }
+
     public IReadOnlySet<Guid> MissingProductIds { get; init; } = new HashSet<Guid>();
     /// <summary>The shop the item is for, when its body names one (a Call's page is reached through it, T-5.6.1).</summary>
     public Guid? LocationId { get; init; }
     public string KindLabel => Item.Kind == UnsentKind.ScheduleChange ? "Schedule change" : Item.Kind.ToString();
-    public UnsentSection Section
-    {
-        get
-        {
-            if (Item.Rejection is not null) return UnsentSection.NeedsAttention;
-            if (Item.Kind == UnsentKind.Call) return UnsentSection.ReadyToSend;
-            if (Item.Kind == UnsentKind.Order)
-            {
-                using JsonDocument body = JsonDocument.Parse(Item.Json);
-                if (body.RootElement.TryGetProperty("state", out JsonElement state) && state.ValueKind == JsonValueKind.String)
-                {
-                    if (state.ValueEquals(nameof(OrderState.ReadyToSend))) return UnsentSection.ReadyToSend;
-                    if (state.ValueEquals(nameof(OrderState.InProgress))) return UnsentSection.InProgress;
-                }
-            }
-            return UnsentSection.Other;
-        }
-    }
+    public UnsentSection Section =>
+        ReferenceEquals(cachedSectionItem, Item) && ReferenceEquals(cachedSectionOrder, Order)
+            ? cachedSection
+            : Classify(Item, Order);
 
     public bool CanMarkReady => Item.Kind == UnsentKind.Order && Order is { Lines.Count: > 0 } order
         && (Item.Rejection is null ? order.State == OrderState.InProgress : order.State == OrderState.ReadyToSend);
+
+    internal static UnsentSection Classify(UnsentItem item, JsonElement root)
+    {
+        if (item.Rejection is not null) return UnsentSection.NeedsAttention;
+        if (item.Kind == UnsentKind.Call) return UnsentSection.ReadyToSend;
+        if (item.Kind == UnsentKind.Order
+            && root.TryGetProperty("state", out JsonElement state) && state.ValueKind == JsonValueKind.String)
+        {
+            if (state.ValueEquals(nameof(OrderState.ReadyToSend))) return UnsentSection.ReadyToSend;
+            if (state.ValueEquals(nameof(OrderState.InProgress))) return UnsentSection.InProgress;
+        }
+        return UnsentSection.Other;
+    }
+
+    private static UnsentSection Classify(UnsentItem item, TabletOrder? order)
+    {
+        if (item.Rejection is not null) return UnsentSection.NeedsAttention;
+        if (item.Kind == UnsentKind.Call) return UnsentSection.ReadyToSend;
+        if (item.Kind == UnsentKind.Order)
+        {
+            if (order is not null)
+            {
+                return order.State switch
+                {
+                    OrderState.ReadyToSend => UnsentSection.ReadyToSend,
+                    OrderState.InProgress => UnsentSection.InProgress,
+                    _ => UnsentSection.Other
+                };
+            }
+            using JsonDocument body = JsonDocument.Parse(item.Json);
+            return Classify(item, body.RootElement);
+        }
+        return UnsentSection.Other;
+    }
 }
 
 public sealed partial class UnsentStore
@@ -59,7 +96,8 @@ public sealed partial class UnsentStore
         IReadOnlySet<Guid> productIds = snapshot?.ReadProductIds() ?? new HashSet<Guid>();
         UnsentItem[] items = Read().OrderBy(item => item.SavedUtc).ThenBy(item => item.Id).ToArray();
         HashSet<Guid> locationIds = [];
-        (UnsentItem Item, Guid? LocationId, string? Channel)[] parsed = new (UnsentItem, Guid?, string?)[items.Length];
+        (UnsentItem Item, Guid? LocationId, string? Channel, UnsentSection Section)[] parsed =
+            new (UnsentItem, Guid?, string?, UnsentSection)[items.Length];
         for (int i = 0; i < items.Length; i++)
         {
             UnsentItem item = items[i];
@@ -72,7 +110,7 @@ public sealed partial class UnsentStore
                 && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
             // A recorded Call names its channel as the rep reads it; an older body keeps whatever it held.
             if (Enum.TryParse(channel, out CallChannel recorded)) channel = CallContract.Label(recorded);
-            parsed[i] = (item, locationId, channel);
+            parsed[i] = (item, locationId, channel, UnsentView.Classify(item, root));
         }
         IReadOnlyDictionary<Guid, string>? locationNames = snapshot is null || locationIds.Count == 0
             ? null
@@ -80,7 +118,7 @@ public sealed partial class UnsentStore
         UnsentView[] views = new UnsentView[parsed.Length];
         for (int i = 0; i < parsed.Length; i++)
         {
-            var (item, locationId, channel) = parsed[i];
+            var (item, locationId, channel, section) = parsed[i];
             string location = locationId is Guid known && locationNames is not null
                 && locationNames.TryGetValue(known, out string? name)
                 ? name
@@ -90,6 +128,7 @@ public sealed partial class UnsentStore
             views[i] = new UnsentView(item, location, order, channel)
             {
                 LocationId = locationId,
+                PrecomputedSection = section,
                 MissingProductIds = order?.Lines.Where(line => !productIds.Contains(line.ProductId))
                     .Select(line => line.ProductId).ToHashSet() ?? []
             };
