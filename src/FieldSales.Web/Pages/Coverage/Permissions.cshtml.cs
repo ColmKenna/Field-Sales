@@ -15,12 +15,16 @@ public sealed class PermissionsModel(CoverageApiClient coverage, PermissionRemov
     public IReadOnlyList<PermissionRepChoice> Reps { get; private set; } = [];
     public RepPermissionsPage? Permissions { get; private set; }
     public PermissionRemovalReview? RemovalReview { get; private set; }
+    public Guid? SubmittedGroupId { get; private set; }
+    public string? SubmittedReason { get; private set; }
 
     public async Task<IActionResult> OnGetAsync() => await LoadAsync() ?? Page();
 
     public async Task<IActionResult> OnPostChangeAsync(Guid groupId, RestrictionPermissionChangeKind change, string? reason,
         Guid? expectedLastChangeId)
     {
+        SubmittedGroupId = groupId;
+        SubmittedReason = reason;
         if (!ModelState.IsValid || string.IsNullOrWhiteSpace(RepSubject) || groupId == Guid.Empty || !Enum.IsDefined(change)) return BadRequest();
         if (change == RestrictionPermissionChangeKind.Granted)
             return await SaveAsync(groupId, new(change, reason, expectedLastChangeId));

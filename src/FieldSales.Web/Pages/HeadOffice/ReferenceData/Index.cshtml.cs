@@ -83,9 +83,15 @@ public sealed class IndexModel(CatalogueApiClient catalogue, DirectoryApiClient 
             List = read.Value!;
         }
         List = List with { AvailableLists = ReferenceListKeys.SwitcherLists };
-        if (Request.Method == "POST" && Id is Guid id && !ModelState.IsValid && ModelState.ContainsKey(nameof(Name)))
-            List = List with { Items = List.Items.Select(item => item.Id == id
-                ? item with { Name = Name, Description = IsTypeList ? Description : item.Description, Version = IsTypeList ? Version : item.Version } : item).ToArray() };
+        if (Request.Method == "POST" && Id is Guid id && !ModelState.IsValid)
+            List = List with
+            {
+                ActiveItemId = id,
+                Items = ModelState.ContainsKey(nameof(Name))
+                    ? List.Items.Select(item => item.Id == id
+                        ? item with { Name = Name, Description = IsTypeList ? Description : item.Description, Version = IsTypeList ? Version : item.Version } : item).ToArray()
+                    : List.Items
+            };
         return Page();
     }
     private async Task<IActionResult> TypeResultAsync<T>(DirectoryResult<T> result, string field)

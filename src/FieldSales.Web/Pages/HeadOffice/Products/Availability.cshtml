@@ -32,11 +32,11 @@
         <legend>Availability</legend>
         <span asp-validation-for="State" role="alert"></span>
         <div class="availability-choice">
-            <input type="radio" id="state-active" name="State" value="@ProductAvailabilityState.Active" required checked="@(Model.State == ProductAvailabilityState.Active)" />
+            <input type="radio" id="state-active" name="State" value="@ProductAvailabilityState.Active" required checked="@(Model.State == ProductAvailabilityState.Active)" asp-error-for="State" />
             <label for="state-active">Active</label>
         </div>
         <div class="availability-choice">
-            <input type="radio" id="state-temporarily" name="State" value="@ProductAvailabilityState.TemporarilyUnavailable" checked="@temporarily" />
+            <input type="radio" id="state-temporarily" name="State" value="@ProductAvailabilityState.TemporarilyUnavailable" checked="@temporarily" asp-error-for="State" />
             <label for="state-temporarily">Temporarily unavailable</label>
             <div class="choice-extra">
                 <label asp-for="ExpectedBack">Expected back (optional)</label>
@@ -48,7 +48,7 @@
         @if (Model.Current.State != ProductAvailabilityState.Unavailable)
         {
             <div class="availability-choice">
-                <input type="radio" id="state-unavailable" name="State" value="Unavailable" checked="@(Model.State == ProductAvailabilityState.Unavailable)" />
+                <input type="radio" id="state-unavailable" name="State" value="Unavailable" checked="@(Model.State == ProductAvailabilityState.Unavailable)" asp-error-for="State" />
                 <label for="state-unavailable">Unavailable</label>
                 <p class="choice-extra">Review the impact before retiring this product.</p>
             </div>

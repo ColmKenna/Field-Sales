@@ -80,6 +80,7 @@ else
                 <div class="permission-cohort-action">
                     <label asp-for="Reason">Reason for all selected reps (optional)</label>
                     <textarea asp-for="Reason" maxlength="1000" rows="2"></textarea>
+                    <span asp-validation-for="Reason"></span>
                     <button type="submit" class="button">@(Model.Remove ? "Review removal" : "Grant to selected reps")</button>
                 </div>
             }

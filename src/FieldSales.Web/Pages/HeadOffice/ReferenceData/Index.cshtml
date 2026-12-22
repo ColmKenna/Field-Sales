@@ -19,11 +19,13 @@ else
         <input type="hidden" name="ListKey" value="@Model.ListKey" />
         <input type="hidden" name="ShowArchived" value="@Model.ShowArchived" />
         <label asp-for="Name">New @Model.List.SelectedList.SingularLabel.ToLowerInvariant() name</label>
-        <input asp-for="Name" maxlength="200" required />
+        <input asp-for="Name" maxlength="200" required asp-error-active="@(Model.Id is null)" />
+        <span asp-validation-for="Name" asp-error-active="@(Model.Id is null)"></span>
         @if (Model.IsTypeList)
         {
             <label asp-for="Description">Description (optional)</label>
-            <textarea asp-for="Description" maxlength="2000" rows="3"></textarea>
+            <textarea asp-for="Description" maxlength="2000" rows="3" asp-error-active="@(Model.Id is null)"></textarea>
+            <span asp-validation-for="Description" asp-error-active="@(Model.Id is null)"></span>
         }
         <button type="submit">Add @Model.List.SelectedList.SingularLabel.ToLowerInvariant()</button>
     </form>

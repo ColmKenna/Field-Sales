@@ -61,8 +61,10 @@ else
                     @foreach (var target in Model.Options.Targets)
                     { <option value="@FieldSales.Web.Pages.Coverage.AssignmentsModel.Key(target)" disabled="@(target.Holder?.Rep.Subject == Model.RepSubject)">@target.Label@(target.Holder?.Rep.Subject == Model.RepSubject ? " · Already assigned" : "")</option> }
                 </select>
+                <span asp-validation-for="TargetKey"></span>
                 <label asp-for="Reason">Reason (optional)</label>
                 <input asp-for="Reason" maxlength="1000" />
+                <span asp-validation-for="Reason"></span>
                 <button type="submit">Review assignment</button>
             </form>
         }

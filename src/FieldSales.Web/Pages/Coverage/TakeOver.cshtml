@@ -19,6 +19,7 @@ else
             <option value="">Choose a rep</option>
             @foreach (var rep in Model.Options.GivingReps) { <option value="@rep.Subject">@rep.Name</option> }
         </select>
+        <span asp-validation-for="GivingRepSubject"></span>
         <button class="button" type="submit">Review assignments</button>
         <a asp-page="./Territory" asp-route-repSubject="@Model.RepSubject">Cancel</a>
     </form>

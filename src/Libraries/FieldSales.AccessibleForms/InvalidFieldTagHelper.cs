@@ -15,16 +15,32 @@ namespace FieldSales.AccessibleForms;
 [HtmlTargetElement("input", Attributes = ForAttributeName)]
 [HtmlTargetElement("select", Attributes = ForAttributeName)]
 [HtmlTargetElement("textarea", Attributes = ForAttributeName)]
+[HtmlTargetElement("input", Attributes = ErrorForAttributeName)]
+[HtmlTargetElement("select", Attributes = ErrorForAttributeName)]
+[HtmlTargetElement("textarea", Attributes = ErrorForAttributeName)]
+[HtmlTargetElement("fieldset", Attributes = ErrorForAttributeName)]
 public sealed class InvalidFieldTagHelper : TagHelper
 {
     private const string ForAttributeName = "asp-for";
+    private const string ErrorForAttributeName = "asp-error-for";
+    private const string ErrorActiveAttributeName = "asp-error-active";
+    private const string ErrorIdAttributeName = "asp-error-id";
     private const string DescribedBy = "aria-describedby";
 
     // After the framework's input, select and textarea helpers (order -1000), which write the type and id.
     public override int Order => 0;
 
     [HtmlAttributeName(ForAttributeName)]
-    public ModelExpression For { get; set; } = null!;
+    public ModelExpression? For { get; set; }
+
+    [HtmlAttributeName(ErrorForAttributeName)]
+    public string? ErrorFor { get; set; }
+
+    [HtmlAttributeName(ErrorActiveAttributeName)]
+    public bool ErrorActive { get; set; } = true;
+
+    [HtmlAttributeName(ErrorIdAttributeName)]
+    public string? ErrorId { get; set; }
 
     [ViewContext]
     [HtmlAttributeNotBound]
@@ -38,7 +54,18 @@ public sealed class InvalidFieldTagHelper : TagHelper
             return;
         }
 
-        string fullName = FieldErrors.FullName(ViewContext, For.Name);
+        if (!ErrorActive)
+        {
+            return;
+        }
+
+        string? expression = !string.IsNullOrWhiteSpace(ErrorFor) ? ErrorFor : For?.Name;
+        if (string.IsNullOrWhiteSpace(expression))
+        {
+            return;
+        }
+
+        string fullName = FieldErrors.FullName(ViewContext, expression);
         if (!FieldErrors.Has(ViewContext, fullName))
         {
             return;
@@ -52,7 +79,11 @@ public sealed class InvalidFieldTagHelper : TagHelper
             return;
         }
 
-        string messageId = HtmlEncoder.Default.Encode(FieldErrors.MessageId(ViewContext, fullName));
+        string rawMessageId = !string.IsNullOrWhiteSpace(ErrorId)
+            ? ErrorId.Trim()
+            : FieldErrors.MessageId(ViewContext, fullName);
+        string messageId = HtmlEncoder.Default.Encode(rawMessageId);
         output.Attributes.SetAttribute(DescribedBy, new HtmlString($"{existing} {messageId}".Trim()));
+        FormErrorScope.Current(ViewContext, context)?.TrackDescribedBy(messageId);
     }
 }
