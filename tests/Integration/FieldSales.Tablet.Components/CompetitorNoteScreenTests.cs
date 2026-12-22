@@ -1,4 +1,5 @@
 using FieldSales.Calls.Contracts;
+using FieldSales.Catalogue.Contracts;
 using FieldSales.Tablet.Components.Pages;
 using FieldSales.Tablet.Core;
 
@@ -263,5 +264,25 @@ public sealed partial class TabletSessionScreenTests
             [$"Competitor 250ml SPF30 on shelf — {Spf30Small.Name}, {Spf30Large.Name}", "Rival suncare stand by the till — Category: Health > Suncare"],
             screen.Renderer.AttributeValues(screen.Id, "data-competitor-note"));
         Assert.Contains("1 counted · 2 competitor notes", screen.Renderer.Text(screen.Id));
+    }
+
+    [Theory]
+    [InlineData(ProductAvailabilityState.Unavailable, "Unavailable — retired")]
+    [InlineData(ProductAvailabilityState.TemporarilyUnavailable, "Temporarily out of stock")]
+    public async Task Should_IncludeVisibleAvailabilityTextInAccessibleName_When_ProductToggleIsUnavailable(
+        ProductAvailabilityState state, string expectedAvailability)
+    {
+        ProductSearchResult unavailable = Spf30Small with { Availability = ProductOrderability.Of(new(state)) };
+        await using Screen screen = await CallAtMurphysAsync(new(), new(), unavailable);
+        await screen.Click("In person");
+        await CountAsync(screen, unavailable, "2");
+
+        int note = await AddNoteAsync(screen, "Competitor pack on shelf");
+        await screen.ClickLabelled($"Link note {note} to Products");
+
+        string expectedLabel = $"Link {unavailable.Name} {expectedAvailability} to note {note}";
+        Assert.Equal("false", screen.Renderer.LabelledAttribute(screen.Id, expectedLabel, "aria-pressed"));
+        await screen.ClickLabelled(expectedLabel);
+        Assert.Equal("true", screen.Renderer.LabelledAttribute(screen.Id, expectedLabel, "aria-pressed"));
     }
 }

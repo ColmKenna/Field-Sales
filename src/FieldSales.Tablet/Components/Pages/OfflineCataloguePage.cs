@@ -13,9 +13,12 @@ public abstract class OfflineCataloguePage : ComponentBase, IDisposable
     protected bool Ready { get; private set; }
     private DateOnly? availabilityAsOf;
 
+    protected string? AvailabilityText(Orderability? status, bool captured = false) =>
+        TabletAvailability.Label(status, availabilityAsOf, captured);
+
     protected RenderFragment? Availability(Orderability? status, bool captured = false)
     {
-        if (TabletAvailability.Label(status, availabilityAsOf, captured) is not { } text) return null;
+        if (AvailabilityText(status, captured) is not { } text) return null;
         return builder =>
         {
             builder.OpenElement(0, "span");

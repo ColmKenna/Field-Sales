@@ -17,6 +17,16 @@ public sealed class TabletContrastTests
     }
 
     [Fact]
+    public void Should_ReadTheAvailabilityLabelOnItsOwnSurface_When_AToggleIsPressed()
+    {
+        const string selector = ".mark-option[aria-pressed=\"true\"] .availability-label";
+        Contrast.AtLeast(Contrast.Text, App.Value(selector, "color"), App.Value(selector, "background"),
+            "Availability label on a pressed toggle");
+        Contrast.AtLeast(Contrast.NonText, App.Value(selector, "background"), App.Value(".mark-option[aria-pressed=\"true\"]", "background"),
+            "Availability label's surface against a pressed toggle");
+    }
+
+    [Fact]
     public void Should_MeasureTheAppBarsColoursAsTheBrowserWould_When_TheHelperReadsThem()
     {
         // The red text straight on the blue bar is what failed: the helper must see that pair as unreadable.
